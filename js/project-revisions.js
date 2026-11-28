@@ -5,6 +5,7 @@ import { validateWovenALineSkirtConfiguration } from './skirt-configurator.js';
 import { validateWovenBasicBodiceConfiguration } from './bodice-configurator.js';
 import { validateWovenBasicDressConfiguration } from './dress-configurator.js';
 import { validateWovenBasicTrousersConfiguration } from './trouser-configurator.js';
+import { validateMakerSampleApprovals } from './maker-sample-review.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -36,6 +37,10 @@ export function migrateProject(input) {
   if (source.projectMeta != null && (!record(source.projectMeta) || typeof source.projectMeta.id !== 'string' || !source.projectMeta.id || !Number.isSafeInteger(source.projectMeta.revision) || source.projectMeta.revision < 0)) fail('projectInvalid');
   if (source.multimodalProposal != null) {
     try { validateMultimodalProposal(source.multimodalProposal); }
+    catch { fail('projectInvalid'); }
+  }
+  if (source.makerSampleApprovals != null) {
+    try { validateMakerSampleApprovals(source.makerSampleApprovals); }
     catch { fail('projectInvalid'); }
   }
   if (source.patternConfiguration != null) {
@@ -72,7 +77,13 @@ function execute(project, commands) {
   const next = clone(project);
   for (const command of commands) {
     if (!record(command)) fail('commandInvalid');
-    const keys = { translate: ['type', 'pieceId', 'dx', 'dy'], rename: ['type', 'pieceId', 'name'], color: ['type', 'pieceId', 'color'] }[command.type];
+    const keys = {
+      translate: ['type', 'pieceId', 'dx', 'dy'],
+      rename: ['type', 'pieceId', 'name'],
+      color: ['type', 'pieceId', 'color'],
+      lengthenHem: ['type', 'pieceId', 'deltaCm'],
+      widenSeam: ['type', 'pieceId', 'deltaCm'],
+    }[command.type];
     if (!keys || Object.keys(command).some(k => !keys.includes(k))) fail('commandInvalid');
     const p = next.pieces.find(piece => piece.clothLabId === command.pieceId);
     if (!p) fail('commandPieceMissing');
@@ -86,6 +97,36 @@ function execute(project, commands) {
     } else if (command.type === 'rename') {
       if (typeof command.name !== 'string' || !command.name.trim() || command.name.length > 120 || /[<>]/.test(command.name) || [...command.name].some(c => c.charCodeAt(0) < 32)) fail('commandInvalid');
       p.name = { en: command.name.trim(), ar: command.name.trim() };
+    } else if (command.type === 'lengthenHem') {
+      if (!Number.isFinite(command.deltaCm) || command.deltaCm === 0 || command.deltaCm < -30 || command.deltaCm > 40) fail('commandInvalid');
+      const ys = p.outline.map(pt => pt[1]);
+      const minY = Math.min(...ys), maxY = Math.max(...ys), h = maxY - minY;
+      if (h + command.deltaCm < 4) fail('commandInvalid');
+      const hemBandY = minY + h * 0.70;
+      const moveHem = ([x, y]) => y >= hemBandY ? [x, +(y + command.deltaCm).toFixed(4)] : [x, y];
+      p.outline = p.outline.map(moveHem);
+      if (p.notches) p.notches = p.notches.map(moveHem);
+      if (p.darts) p.darts = p.darts.map(d => d.map(moveHem));
+      if (p.curves) p.curves = p.curves.map(c => ({ ...c, c1: moveHem(c.c1), c2: moveHem(c.c2) }));
+      if (Array.isArray(p.grain) && p.grain.length === 2) {
+        const hi = p.grain[0][1] >= p.grain[1][1] ? 0 : 1;
+        if (p.grain[hi][1] >= minY + h * 0.5) p.grain[hi] = [p.grain[hi][0], +(p.grain[hi][1] + command.deltaCm).toFixed(4)];
+      }
+    } else if (command.type === 'widenSeam') {
+      if (!Number.isFinite(command.deltaCm) || command.deltaCm === 0 || command.deltaCm < -8 || command.deltaCm > 12) fail('commandInvalid');
+      const xs = p.outline.map(pt => pt[0]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), w = maxX - minX;
+      if (w + command.deltaCm < 4) fail('commandInvalid');
+      const anchorX = minX + w * 0.15;
+      const spanX = Math.max(1e-4, w * 0.85);
+      const widen = ([x, y]) => {
+        const t = x <= anchorX ? 0 : Math.min(1, (x - anchorX) / spanX);
+        return [+(x + command.deltaCm * t).toFixed(4), y];
+      };
+      p.outline = p.outline.map(widen);
+      if (p.notches) p.notches = p.notches.map(widen);
+      if (p.darts) p.darts = p.darts.map(d => d.map(widen));
+      if (p.curves) p.curves = p.curves.map(c => ({ ...c, c1: widen(c.c1), c2: widen(c.c2) }));
     } else {
       if (typeof command.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(command.color)) fail('commandInvalid');
       p.color = command.color;

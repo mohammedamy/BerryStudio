@@ -1,5 +1,5 @@
 /* BerryStudio — service worker (offline-capable, update-friendly) */
-const CACHE = "berrystudio-v119";
+const CACHE = "berrystudio-v120";
 const ASSETS = [
   "./", "./index.html",
   "./css/styles.css",
@@ -8,6 +8,7 @@ const ASSETS = [
   "./js/vendor/pattern-spec-validate.generated.js",
   "./js/cloth-workflow-contract.js", "./js/responsive-workspace.js",
   "./js/project-revisions.js", "./js/project-review.js",
+  "./js/maker-sample-review.js", "./js/concept-draft-compare.js", "./js/quality-scorecard.js",
   "./js/design-brief.js", "./js/design-brief-panel.js",
   "./js/image-studio.js", "./js/image-studio-panel.js",
   "./js/multimodal-proposal.js",

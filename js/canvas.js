@@ -16,6 +16,7 @@ import {
 import { ensureClothPieceIds } from './cloth-workflow-contract.js';
 import { acceptCommands, projectContext } from './project-revisions.js';
 import { validateImageStudio } from './image-studio.js';
+import { validateMakerSampleApprovals } from './maker-sample-review.js';
 export const Canvas = (() => {
   let cv, ctx, dpr = 1;
   let resizeObserver;
@@ -295,6 +296,12 @@ export const Canvas = (() => {
     validateImageStudio(next);
     pushUndo(); projectData.imageStudio=next;
     projectMeta={...projectMeta,revision:projectMeta.revision+1,status:'draft',approval:null};
+  }
+  function setMakerSampleApprovals(approvals){
+    if(approvals!==null) validateMakerSampleApprovals(approvals);
+    pushUndo();
+    if(approvals===null) delete projectData.makerSampleApprovals;
+    else projectData.makerSampleApprovals=JSON.parse(JSON.stringify(approvals));
   }
   function getHistory(){ return { undo: undo.slice(), redo: redo.slice() }; }
   function setHistory(h){ undo.length=0; redo.length=0; if (h){ if (h.undo) undo.push(...h.undo); if (h.redo) redo.push(...h.redo); } }
@@ -2815,7 +2822,7 @@ export const Canvas = (() => {
            addText, updateText, removeText, getTexts, onTextRequest,
            addPiece, removePiece, renamePiece, setPieceProps, nudgePiece, nudgePieces, importPieces,
            onZoomChange, exportSVG, exportDXF, exportHPGL, exportRaster, exportPDF, loadPieces, clearAll, screenOf, snapAngle45,
-           snapshotState, restoreState, getHistory, setHistory, acceptProposal, setDesignBrief, setImageStudio,
+           snapshotState, restoreState, getHistory, setHistory, acceptProposal, setDesignBrief, setImageStudio, setMakerSampleApprovals,
            // construction geometry
            addPoint, removePoint, getPointById, getPoints, setPointName, setPointXY, setPointFormula, onPointRequest,
            getCons, removeCons, onPromoteRequest, finishPromotePiece, cancelPromote, onWarnRequest,

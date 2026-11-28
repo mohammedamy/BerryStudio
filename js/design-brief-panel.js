@@ -1,4 +1,4 @@
-import { applyBriefAlternative, getBriefAlternatives, updateDesignBrief, prepareBriefDraft, toggleDesignBriefFieldLock } from './design-brief.js';
+import { applyBriefAlternative, getBriefAlternatives, getGroundedBriefGuidance, updateDesignBrief, prepareBriefDraft, toggleDesignBriefFieldLock } from './design-brief.js';
 
 const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 export function mountDesignBrief(container,{t,language,getBrief,saveBrief,measurements,generate}) {
@@ -46,6 +46,12 @@ export function mountDesignBrief(container,{t,language,getBrief,saveBrief,measur
     if(prepared.decision==='propose') {
       summary.append(node('p',t('briefSizeNote')));
       for(const [key,field] of Object.entries(prepared.provenance)) summary.append(node('p',`${t('brief_'+key)}: ${field.value} cm (${t(field.source==='user'?'briefUser':'briefCurrentSize')})`));
+      const guidance=getGroundedBriefGuidance(brief,language);
+      if(guidance) {
+        const gp=node('p',`${guidance.tradeoff} [${guidance.sourceRef}]`);
+        gp.className='help-note';
+        summary.append(gp);
+      }
     }
     draft.disabled=prepared.decision!=='propose' || !!input.value.trim();
   }

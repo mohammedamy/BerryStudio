@@ -38,14 +38,20 @@ export function mountCommandReview(body, project, { t, accept, close }) {
     option.value = p.clothLabId; piece.append(option);
   }
   const type = field(t('reviewAction'), node('select'));
-  for (const key of ['translate', 'rename', 'color']) { const option = node('option', t(`review_${key}`)); option.value = key; type.append(option); }
+  for (const key of ['translate', 'rename', 'color', 'lengthenHem', 'widenSeam']) { const option = node('option', t(`review_${key}`)); option.value = key; type.append(option); }
   const dx = field(t('reviewDx'), node('input')); dx.type = 'number'; dx.value = '0'; dx.min = '-1000'; dx.max = '1000'; dx.step = 'any';
   const dy = field(t('reviewDy'), node('input')); dy.type = 'number'; dy.value = '0'; dy.min = '-1000'; dy.max = '1000'; dy.step = 'any';
+  const deltaCm = field(t('reviewDeltaCm'), node('input')); deltaCm.type = 'number'; deltaCm.value = '2'; deltaCm.min = '-30'; deltaCm.max = '40'; deltaCm.step = '0.5';
   const name = field(t('reviewName'), node('input')); name.maxLength = 120;
   const color = field(t('reviewColor'), node('input')); color.type = 'color'; color.value = '#6d5efc';
-  const toggle = () => { dx.parentElement.hidden = dy.parentElement.hidden = type.value !== 'translate'; name.parentElement.hidden = type.value !== 'rename'; color.parentElement.hidden = type.value !== 'color'; };
+  const toggle = () => {
+    dx.parentElement.hidden = dy.parentElement.hidden = type.value !== 'translate';
+    deltaCm.parentElement.hidden = !['lengthenHem', 'widenSeam'].includes(type.value);
+    name.parentElement.hidden = type.value !== 'rename';
+    color.parentElement.hidden = type.value !== 'color';
+  };
   // Inline display must not override the hidden attribute.
-  for (const input of [dx, dy, name, color]) input.parentElement.style.removeProperty('display');
+  for (const input of [dx, dy, deltaCm, name, color]) input.parentElement.style.removeProperty('display');
   type.onchange = toggle; toggle();
   const preview = node('button', t('reviewPreview')); preview.type = 'submit'; preview.className = 'big-btn'; form.append(preview);
   const result = node('div'); result.setAttribute('aria-live', 'polite');
@@ -57,13 +63,20 @@ export function mountCommandReview(body, project, { t, accept, close }) {
     try {
       const command = { type: type.value, pieceId: piece.value };
       if (type.value === 'translate') { command.dx = Number(dx.value); command.dy = Number(dy.value); }
+      else if (type.value === 'lengthenHem' || type.value === 'widenSeam') { command.deltaCm = Number(deltaCm.value); }
       else if (type.value === 'rename') command.name = name.value;
       else command.color = color.value;
       const proposal = previewCommands(project, [command]);
       const before = proposal.before.pieces.find(p => p.clothLabId === piece.value);
       const after = proposal.after.pieces.find(p => p.clothLabId === piece.value);
       result.append(node('p', t('reviewOverlay')), patternPreview([before, after], true));
-      const summary = type.value === 'translate' ? `${command.dx}, ${command.dy} cm` : type.value === 'rename' ? `${before.name?.[t('dir') === 'rtl' ? 'ar' : 'en'] || ''} → ${command.name}` : `${before.color || ''} → ${command.color}`;
+      const summary = type.value === 'translate'
+        ? `${command.dx}, ${command.dy} cm`
+        : (type.value === 'lengthenHem' || type.value === 'widenSeam')
+          ? `${command.deltaCm > 0 ? '+' : ''}${command.deltaCm} cm`
+          : type.value === 'rename'
+            ? `${before.name?.[t('dir') === 'rtl' ? 'ar' : 'en'] || ''} → ${command.name}`
+            : `${before.color || ''} → ${command.color}`;
       result.append(node('p', `${t(`review_${type.value}`)}: ${summary}`));
       const yes = node('button', t('reviewAccept')); yes.className = 'big-btn';
       const no = node('button', t('reviewReject')); no.className = 'big-btn ghost';

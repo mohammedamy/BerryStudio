@@ -136,3 +136,38 @@ export function briefMatchesStyle(session, style) {
   return !!style && style.type===session.fields.family?.value &&
     style.lengthF===({short:0.7,regular:1,long:1.35}[session.fields.length?.value]);
 }
+
+const GROUNDED_GUIDANCE = {
+  skirt: {
+    sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-a-line-skirt)',
+    en: 'A-line woven skirt balances hip sweep against straight waist dart suppression and requires 3–4 cm waistband ease verification.',
+    ar: 'التنورة المنسوجة توازن وسع الأرداف مع تصريف الخصر وتستلزم التحقق من مطابقة الكمر بزيادة 3–4 سم.',
+  },
+  bodice: {
+    sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-basic-bodice)',
+    en: 'Woven basic bodice fixes shoulder slope and chest/waist darts first; armscye/sleeve ease and closures require maker sign-off.',
+    ar: 'الصدّار المنسوج يضبط ميل الكتف وبنس الصدر والخصر أولاً، وتتطلب حردة الإبط والإغلاق مراجعة صانع الباترون.',
+  },
+  dress: {
+    sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-basic-dress)',
+    en: 'Woven dress separates bodice and skirt side-seam verification (`dress-bodice-side` & `dress-skirt-side`) and checks waist circumference alignment.',
+    ar: 'الفستان المنسوج يتحقق من تطابق دروز الجنب للصدّار والتنورة ووصلة الخصر قبل التجميع النهائي.',
+  },
+  trousers: {
+    sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-basic-trousers)',
+    en: 'Woven trousers scale outseam/inseam from explicit `inseam`; seat curve rise ease requires physical test stitching before production.',
+    ar: 'البنطلون المنسوج يضبط طول الساق من قياس الساق الداخلي، بينما تتطلب راحة حجر الخلف تجربة عينة مخيطة.',
+  },
+};
+
+export function getGroundedBriefGuidance(session, lang = 'en') {
+  const family = session?.fields?.family?.value;
+  if (!family || !Object.hasOwn(GROUNDED_GUIDANCE, family)) return null;
+  const g = GROUNDED_GUIDANCE[family];
+  const ar = lang === 'ar' || session?.language === 'ar';
+  return {
+    family,
+    tradeoff: ar ? g.ar : g.en,
+    sourceRef: g.sourceRef,
+  };
+}

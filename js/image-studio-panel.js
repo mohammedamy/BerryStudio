@@ -1,8 +1,9 @@
 import { appendStudioConcept, emptyImageStudio, selectStudioConcept, setStudioSource, validateImageStudio } from './image-studio.js';
+import { compareConceptToPatternDraft } from './concept-draft-compare.js';
 
 const node = (tag, text) => { const element = document.createElement(tag); if (text != null) element.textContent = text; return element; };
 
-export function mountImageStudio(container, { t, getStudio, saveStudio, provider, generate, projectKey, useSelected }) {
+export function mountImageStudio(container, { t, getStudio, saveStudio, provider, generate, projectKey, useSelected, getPieces = () => [], getBrief = () => null, language = 'en' }) {
   const section = node('section'); section.className = 'image-studio'; section.style.cssText = 'display:grid;gap:10px;margin-top:24px';
   section.append(node('h3', t('imageStudioTitle')), node('p', t('imageStudioScope')));
   const capability = node('p'); capability.className = 'help-note';
@@ -17,7 +18,9 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
   const status = node('p'); status.setAttribute('aria-live', 'polite');
   const gallery = node('div'); gallery.className = 'image-studio-gallery'; gallery.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';
   const useConcept = node('button', t('imageStudioUseSelected')); useConcept.className = 'big-btn ghost'; useConcept.type = 'button';
-  let uploaded = null, requestId = 0, busy = false;
+  const compareBtn = node('button', t('imageStudioCompareBtn')); compareBtn.className = 'big-btn ghost'; compareBtn.type = 'button';
+  const compareBox = node('div'); compareBox.className = 'image-studio-compare help-note';
+  let uploaded = null, requestId = 0, busy = false, showCompare = false;
   const currentStudio = () => {
     const studio = getStudio() || emptyImageStudio();
     validateImageStudio(studio);
@@ -51,7 +54,16 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
     const selected=studio.concepts.find(concept=>concept.id===studio.selectedId);
     useConcept.hidden=!selected; useConcept.disabled=busy;
     useConcept.onclick=()=>{ if(!selected) return; try { useSelected?.(selected); status.textContent=t('imageStudioSelectedForPattern'); } catch(error) { status.textContent=t(error.message); } };
+    compareBtn.hidden = !selected && !studio.source;
+    compareBox.replaceChildren();
+    if (!compareBtn.hidden && showCompare) {
+      const cmp = compareConceptToPatternDraft({ concept: selected, hasSourceImage: Boolean(studio.source), pieces: getPieces(), brief: getBrief(), lang: language });
+      if (cmp.presentInDraft.length) compareBox.append(node('p', `${t('imageStudioComparePresent')}: ${cmp.presentInDraft.join(' · ')}`));
+      if (cmp.absentFromDraft.length) compareBox.append(node('p', `${t('imageStudioCompareAbsent')}: ${cmp.absentFromDraft.join(' · ')}`));
+      if (cmp.unresolvedVisuals.length) compareBox.append(node('p', cmp.unresolvedVisuals.join(' ')));
+    }
   }
+  compareBtn.onclick = () => { showCompare = !showCompare; paint(); };
   upload.onclick = () => file.click();
   file.onchange = () => {
     const item = file.files?.[0]; if (!item) return;
@@ -83,6 +95,6 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
   };
   const remove = node('button', t('removeImg')); remove.type = 'button'; remove.className = 'big-btn ghost';
   remove.onclick = () => { if(busy) return; try { const studio=currentStudio(); studio.source=null; saveStudio(studio); paint(); } catch(error) { status.textContent=t(error.message); } };
-  section.append(capability, sourcePreview, remove, rights, file, upload, promptLabel, prompt, generateButton, cancel, status, gallery, useConcept);
+  section.append(capability, sourcePreview, remove, rights, file, upload, promptLabel, prompt, generateButton, cancel, status, gallery, useConcept, compareBtn, compareBox);
   container.append(section); paint(); return paint;
 }
