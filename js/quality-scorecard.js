@@ -12,6 +12,7 @@ function resolveProjectFamily(project) {
   if (roles.has('trouser-front') || roles.has('trouser-back')) return 'woven-basic-trousers';
   if (roles.has('bodice-front') && roles.has('skirt-front')) return 'woven-basic-dress';
   if (roles.has('skirt-front')) return 'woven-a-line-skirt';
+  if (roles.has('bodice-front') && roles.has('sleeve') && roles.has('collar-stand')) return 'woven-basic-shirt';
   if (roles.has('bodice-front')) return 'woven-basic-bodice';
   return 'custom-or-library';
 }

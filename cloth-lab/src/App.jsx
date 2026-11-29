@@ -427,6 +427,8 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
   const placementHints = imported ? imported.placementHints : undefined
   const seamEditor = useSeamEditor(rawPieces, roles, seedEdges, seedSeams, placementHints, restored, { autoPlace: true })
   const [paused, setPaused] = useState(false)
+  const [fitMapMode, setFitMapMode] = useState('none')
+  const [turntable, setTurntable] = useState(false)
   const [restartVersion, setRestartVersion] = useState(0)
   const [tab, setTab] = useState('fabric')
   const editorChangedRef = useRef(onEditorChange)
@@ -601,6 +603,18 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
               <button onClick={() => setPaused(v => !v)}>{paused ? (ar ? 'تشغيل' : 'Resume') : (ar ? 'إيقاف مؤقت' : 'Pause')}</button>
               <button onClick={() => { setPaused(false); setRestartVersion(v => v + 1) }}>{ar ? 'إعادة المعاينة' : 'Restart drape'}</button>
             </div>}
+            {!bodyOnly && view === 'cloth' && <div className="cl-tool-group">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, paddingInlineStart: 4 }}>
+                <span>{t(lang, 'fitMapLabel')}</span>
+                <select data-testid="cl-fitmap-select" value={fitMapMode} onChange={e => setFitMapMode(e.target.value)}>
+                  <option value="none">{t(lang, 'fitMapNone')}</option>
+                  <option value="strain">{t(lang, 'fitMapStrain')}</option>
+                  <option value="pressure">{t(lang, 'fitMapPressure')}</option>
+                  <option value="xray">{t(lang, 'fitMapXray')}</option>
+                </select>
+              </label>
+              <button type="button" data-testid="cl-turntable-btn" aria-pressed={turntable} aria-label={t(lang, 'turntable360Hint')} title={t(lang, 'turntable360Hint')} onClick={() => setTurntable(v => !v)}>{t(lang, 'turntable360')}</button>
+            </div>}
             {!bodyOnly && <label className="cl-tool-group cl-view-select">
               <span>{text('Show', 'عرض')}</span>
               <select value={view} onChange={e => onViewChange(e.target.value)}>
@@ -635,11 +649,20 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
               </button>
             </div>}
           </div>
-          {!bodyOnly && <p className="cl-simulation-note">{t(lang, 'simulationIndicative')}</p>}
+          {!bodyOnly && (
+            <div className="cl-preview-notes">
+              {view === 'cloth' && fitMapMode !== 'none' && (
+                <p className="cl-simulation-note cl-fitmap-legend" data-testid="cl-fitmap-legend">
+                  {t(lang, fitMapMode === 'strain' ? 'fitMapLegendStrain' : fitMapMode === 'pressure' ? 'fitMapLegendPressure' : 'fitMapLegendXray')}
+                </p>
+              )}
+              <p className="cl-simulation-note">{t(lang, 'simulationIndicative')}</p>
+            </div>
+          )}
           <SceneBoundary key={`${view}-${garment?.pieces?.length}`} lang={lang} onRecover={() => onStep('sew')}>
             <div className="cl-canvas">
               <Canvas key={restartVersion} shadows camera={{ position: [1.6, dims.H * 0.6, 2.2], fov: 40 }}>
-                <Scene dims={dims} lang={lang} debugView={bodyOnly ? 'off' : view} fabricId={fabricId} qualityTier={qualityTier} print={print} stitchConfig={stitchConfig} skinToneId={skinToneId} mannequin={mannequin} poseId={poseId} garment={garment} seamEditor={seamEditor} avatarGLBUrl={avatarGLBUrl} statsRef={statsRef} exportRef={exportRef} onPoseWarning={onPoseWarning} controlsRef={controlsRef} paused={paused} />
+                <Scene dims={dims} lang={lang} debugView={bodyOnly ? 'off' : view} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} turntable={turntable} print={print} stitchConfig={stitchConfig} skinToneId={skinToneId} mannequin={mannequin} poseId={poseId} garment={garment} seamEditor={seamEditor} avatarGLBUrl={avatarGLBUrl} statsRef={statsRef} exportRef={exportRef} onPoseWarning={onPoseWarning} controlsRef={controlsRef} paused={paused} />
               </Canvas>
             </div>
           </SceneBoundary>

@@ -4,6 +4,7 @@
 const clone = value => JSON.parse(JSON.stringify(value));
 const skirtRoles = new Set(['skirt-front', 'skirt-back', 'waistband']);
 const bodiceRoles = new Set(['bodice-front', 'bodice-back']);
+const shirtRoles = new Set(['bodice-front', 'bodice-back', 'sleeve', 'collar-stand', 'collar']);
 const dressRoles = new Set(['bodice-front', 'bodice-back', 'skirt-front', 'skirt-back']);
 const trouserRoles = new Set(['trouser-front', 'trouser-back', 'waistband']);
 const STANDARD_LIMITATIONS = [
@@ -103,8 +104,57 @@ export function createConstructionPacket(project) {
     });
   }
 
-  const bodicePieces = rawPieces.filter(piece => bodiceRoles.has(piece?.role));
+  const shirtPieces = rawPieces.filter(piece => shirtRoles.has(piece?.role));
   const hasLowerRoles = rawPieces.some(piece => skirtRoles.has(piece?.role) || trouserRoles.has(piece?.role));
+  const shirtSupported = !hasLowerRoles && (
+    configFamily === 'woven-basic-shirt'
+    || programFamily === 'woven-basic-shirt'
+    || (
+      shirtPieces.some(piece => piece.role === 'bodice-front')
+      && shirtPieces.some(piece => piece.role === 'bodice-back')
+      && shirtPieces.some(piece => piece.role === 'sleeve')
+      && shirtPieces.some(piece => piece.role === 'collar-stand')
+      && shirtPieces.some(piece => piece.role === 'collar')
+    )
+  );
+
+  if (shirtSupported) {
+    const seams = declaredSeams(shirtPieces);
+    const shirtShoulder = seams.find(seam => seam.id === 'shirt-shoulder');
+    const shirtSide = seams.find(seam => seam.id === 'shirt-side');
+    const collarTop = seams.find(seam => seam.id === 'collar-stand-top');
+    const checked = !!(shirtShoulder?.declared && shirtSide?.declared && collarTop?.declared);
+    return clone({
+      schema: 'berrystudio.construction-packet.v1',
+      supported: true,
+      family: 'woven-basic-shirt',
+      seamAllowanceCm,
+      patternConfiguration: project?.patternConfiguration || null,
+      cutList: buildCutList(shirtPieces),
+      declaredSeams: seams,
+      instructions: [
+        { step: 1, instruction: 'Cut the shirt front and back on the fold, plus 2 sleeves, 2 collar stands, and 2 shirt collar leaves respecting grainlines.' },
+        { step: 2, instruction: 'Fuse interfacing to the upper collar leaf and outer collar stand before assembly.' },
+        { step: 3, instruction: checked ? 'Sew the declared collar-stand top seam (`collar-stand-top`) and join the declared front/back shoulder seam (`shirt-shoulder`).' : 'Review declared shoulder and collar-stand seam pairings before sewing.' },
+        { step: 4, instruction: 'Setting the sleeves into the armscye and easing sleeve-cap fullness remain unverified construction steps requiring maker checks.' },
+        { step: 5, instruction: checked ? 'Match underarm notches and sew the declared shirt side seams (`shirt-side`).' : 'Align shirt side-seam notches before closing side seams.' },
+        { step: 6, instruction: 'Center-front button placket spacing, neckband attachment, and sewn-sample fit remain unverified until reviewed on fabric.' },
+      ],
+      readiness: {
+        stage: checked ? 'geometry-checked' : 'draft',
+        geometry: checked ? 'declared-shirt-seams' : 'incomplete',
+        armholeSleeveEase: 'not-verified',
+        neckbandJoin: 'not-verified',
+        buttonPlacket: 'not-verified',
+        makerApproval: null,
+        sampleApproval: null,
+        productionEligible: false,
+      },
+      limitations: STANDARD_LIMITATIONS,
+    });
+  }
+
+  const bodicePieces = rawPieces.filter(piece => bodiceRoles.has(piece?.role));
   const bodiceSupported = !hasLowerRoles && (
     configFamily === 'woven-basic-bodice'
     || programFamily === 'woven-basic-bodice'

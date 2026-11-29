@@ -31,6 +31,9 @@ export const POSES = [
   { id: 'apose', label: 'A-pose' },
   { id: 'tpose', label: 'T-pose' },
   { id: 'contrapposto', label: 'Contrapposto' },
+  { id: 'editorial', label: 'Editorial' },
+  { id: 'showcase', label: 'Showcase' },
+  { id: 'arms_up', label: 'Arms-Up Check' },
   { id: 'seated', label: 'Seated' },
   { id: 'walk', label: 'Walk' },
 ]
@@ -40,7 +43,8 @@ export const POSES = [
 // there rather than here.
 const POSE_I18N_KEYS = {
   standing: 'pose_standing', apose: 'pose_apose', tpose: 'pose_tpose',
-  contrapposto: 'pose_contrapposto', seated: 'pose_seated', walk: 'pose_walk',
+  contrapposto: 'pose_contrapposto', editorial: 'pose_editorial',
+  showcase: 'pose_showcase', arms_up: 'pose_arms_up', seated: 'pose_seated', walk: 'pose_walk',
 }
 
 export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange }) {

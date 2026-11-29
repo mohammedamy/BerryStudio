@@ -29,6 +29,7 @@ export function validatePatternProgram(program) {
     'woven-basic-bodice':['bodice-front','bodice-back'],
     'woven-basic-dress':['bodice-front','bodice-back','skirt-front','skirt-back'],
     'woven-basic-trousers':['trouser-front','trouser-back','waistband'],
+    'woven-basic-shirt':['bodice-front','bodice-back','sleeve','collar-stand','collar'],
   };
   if (!program || program.version !== 1 || Object.keys(program).some(key => !['version','family','operations'].includes(key)) || !Object.hasOwn(rolesByFamily,program.family) || !Array.isArray(program.operations) || program.operations.length < 1 || program.operations.length > 60) fail('programInvalid');
   const known = new Set(['waist','hips','chest','height','inseam']); const points = new Set(); const pieces = new Set();
@@ -57,7 +58,7 @@ export function validatePatternProgram(program) {
 
 export function executePatternProgram(program, measurements) {
   validatePatternProgram(program);
-  const required = program.family === 'woven-basic-bodice'
+  const required = (program.family === 'woven-basic-bodice' || program.family === 'woven-basic-shirt')
     ? ['chest', 'waist']
     : program.family === 'woven-a-line-skirt'
       ? ['waist', 'hips']
@@ -223,6 +224,141 @@ export function createWovenBasicTrousersProgram(length = 'regular') {
         grain: ['wbGrainL', 'wbGrainR'],
       },
       { op: 'setPieceRole', piece: 'waistband', role: 'waistband', cutOnFold: false, quantity: 2 },
+    ],
+  };
+}
+
+export function createWovenBasicShirtProgram(length = 'regular', sleeve = 'long') {
+  const shirtLen = ({ short: 56, regular: 64, long: 74 })[length];
+  const sleeveLen = ({ short: 24, long: 58 })[sleeve];
+  if (!shirtLen || !sleeveLen) fail('programInvalid');
+  return {
+    version: 1,
+    family: 'woven-basic-shirt',
+    operations: [
+      { op: 'defineVariable', name: 'chestQuarter', formula: 'chest/4+2.5' },
+      { op: 'defineVariable', name: 'hemQuarter', formula: 'waist/4+3.5' },
+      { op: 'defineVariable', name: 'shirtLen', formula: String(shirtLen) },
+      { op: 'defineVariable', name: 'armDepth', formula: '18' },
+      { op: 'defineVariable', name: 'sleeveLen', formula: String(sleeveLen) },
+      { op: 'defineVariable', name: 'sleeveHalf', formula: 'chestQuarter*0.68' },
+      { op: 'defineVariable', name: 'neckFull', formula: 'chest*0.36+6' },
+
+      { op: 'placePoint', name: 'frontNeck', x: '0', y: '7' },
+      { op: 'placePoint', name: 'frontHps', x: 'chestQuarter*0.32', y: '0' },
+      { op: 'placePoint', name: 'frontShoulderTip', x: 'chestQuarter-2.5', y: '2.5' },
+      { op: 'placePoint', name: 'frontUnderarm', x: 'chestQuarter', y: 'armDepth' },
+      { op: 'placePoint', name: 'frontSideHem', x: 'hemQuarter', y: 'shirtLen' },
+      { op: 'placePoint', name: 'frontFoldHem', x: '0', y: 'shirtLen' },
+      { op: 'placePoint', name: 'frontGrainTop', x: 'chestQuarter*0.45', y: '11' },
+      { op: 'placePoint', name: 'frontGrainBottom', x: 'chestQuarter*0.45', y: 'shirtLen-6' },
+      {
+        op: 'promotePiece',
+        id: 'front',
+        name: 'Basic woven shirt front',
+        nameAr: 'أمام قميص منسوج أساسي',
+        pointLoop: ['frontNeck', 'frontHps', 'frontShoulderTip', 'frontUnderarm', 'frontSideHem', 'frontFoldHem'],
+        grain: ['frontGrainTop', 'frontGrainBottom'],
+      },
+      { op: 'setPieceRole', piece: 'front', role: 'bodice-front', cutOnFold: true, quantity: 1 },
+      {
+        op: 'setPieceConstruction',
+        piece: 'front',
+        notchPoints: ['frontUnderarm'],
+        edges: [
+          { from: 'frontHps', to: 'frontShoulderTip', seamId: 'shirt-shoulder' },
+          { from: 'frontUnderarm', to: 'frontSideHem', seamId: 'shirt-side' },
+        ],
+      },
+
+      { op: 'placePoint', name: 'backNeck', x: '0', y: 'shirtLen+16.5' },
+      { op: 'placePoint', name: 'backHps', x: 'chestQuarter*0.32', y: 'shirtLen+14' },
+      { op: 'placePoint', name: 'backShoulderTip', x: 'chestQuarter-2.5', y: 'shirtLen+16.5' },
+      { op: 'placePoint', name: 'backUnderarm', x: 'chestQuarter', y: 'shirtLen+14+armDepth' },
+      { op: 'placePoint', name: 'backSideHem', x: 'hemQuarter', y: 'shirtLen*2+14' },
+      { op: 'placePoint', name: 'backFoldHem', x: '0', y: 'shirtLen*2+14' },
+      { op: 'placePoint', name: 'backGrainTop', x: 'chestQuarter*0.45', y: 'shirtLen+24' },
+      { op: 'placePoint', name: 'backGrainBottom', x: 'chestQuarter*0.45', y: 'shirtLen*2+8' },
+      {
+        op: 'promotePiece',
+        id: 'back',
+        name: 'Basic woven shirt back',
+        nameAr: 'خلف قميص منسوج أساسي',
+        pointLoop: ['backNeck', 'backHps', 'backShoulderTip', 'backUnderarm', 'backSideHem', 'backFoldHem'],
+        grain: ['backGrainTop', 'backGrainBottom'],
+      },
+      { op: 'setPieceRole', piece: 'back', role: 'bodice-back', cutOnFold: true, quantity: 1 },
+      {
+        op: 'setPieceConstruction',
+        piece: 'back',
+        notchPoints: ['backUnderarm'],
+        edges: [
+          { from: 'backHps', to: 'backShoulderTip', seamId: 'shirt-shoulder' },
+          { from: 'backUnderarm', to: 'backSideHem', seamId: 'shirt-side' },
+        ],
+      },
+
+      { op: 'placePoint', name: 'slvCrown', x: 'chestQuarter+16+sleeveHalf', y: '0' },
+      { op: 'placePoint', name: 'slvBicepR', x: 'chestQuarter+16+sleeveHalf*2', y: '11.5' },
+      { op: 'placePoint', name: 'slvWristR', x: 'chestQuarter+16+sleeveHalf+chestQuarter*0.48', y: 'sleeveLen' },
+      { op: 'placePoint', name: 'slvWristL', x: 'chestQuarter+16+sleeveHalf-chestQuarter*0.48', y: 'sleeveLen' },
+      { op: 'placePoint', name: 'slvBicepL', x: 'chestQuarter+16', y: '11.5' },
+      { op: 'placePoint', name: 'slvGrainTop', x: 'chestQuarter+16+sleeveHalf', y: '13.5' },
+      { op: 'placePoint', name: 'slvGrainBottom', x: 'chestQuarter+16+sleeveHalf', y: 'sleeveLen-3' },
+      {
+        op: 'promotePiece',
+        id: 'sleeve',
+        name: 'Shirt sleeve',
+        nameAr: 'كم القميص',
+        pointLoop: ['slvCrown', 'slvBicepR', 'slvWristR', 'slvWristL', 'slvBicepL'],
+        grain: ['slvGrainTop', 'slvGrainBottom'],
+      },
+      { op: 'setPieceRole', piece: 'sleeve', role: 'sleeve', cutOnFold: false, quantity: 2 },
+      { op: 'setPieceConstruction', piece: 'sleeve', notchPoints: ['slvCrown'], edges: [] },
+
+      { op: 'placePoint', name: 'standTopL', x: 'chestQuarter+16', y: 'shirtLen+14' },
+      { op: 'placePoint', name: 'standTopR', x: 'chestQuarter+16+neckFull', y: 'shirtLen+14' },
+      { op: 'placePoint', name: 'standBotR', x: 'chestQuarter+17.5+neckFull', y: 'shirtLen+17.2' },
+      { op: 'placePoint', name: 'standBotL', x: 'chestQuarter+14.5', y: 'shirtLen+17.2' },
+      { op: 'placePoint', name: 'standGrainL', x: 'chestQuarter+19', y: 'shirtLen+15.6' },
+      { op: 'placePoint', name: 'standGrainR', x: 'chestQuarter+13+neckFull', y: 'shirtLen+15.6' },
+      {
+        op: 'promotePiece',
+        id: 'collar_stand',
+        name: 'Collar stand',
+        nameAr: 'قاعدة الياقة',
+        pointLoop: ['standTopL', 'standTopR', 'standBotR', 'standBotL'],
+        grain: ['standGrainL', 'standGrainR'],
+      },
+      { op: 'setPieceRole', piece: 'collar_stand', role: 'collar-stand', cutOnFold: false, quantity: 2 },
+      {
+        op: 'setPieceConstruction',
+        piece: 'collar_stand',
+        notchPoints: [],
+        edges: [{ from: 'standTopL', to: 'standTopR', seamId: 'collar-stand-top' }],
+      },
+
+      { op: 'placePoint', name: 'leafBaseL', x: 'chestQuarter+16', y: 'shirtLen+24' },
+      { op: 'placePoint', name: 'leafBaseR', x: 'chestQuarter+16+neckFull', y: 'shirtLen+24' },
+      { op: 'placePoint', name: 'leafTipR', x: 'chestQuarter+18.5+neckFull', y: 'shirtLen+30.5' },
+      { op: 'placePoint', name: 'leafTipL', x: 'chestQuarter+13.5', y: 'shirtLen+30.5' },
+      { op: 'placePoint', name: 'leafGrainL', x: 'chestQuarter+19', y: 'shirtLen+27.2' },
+      { op: 'placePoint', name: 'leafGrainR', x: 'chestQuarter+13+neckFull', y: 'shirtLen+27.2' },
+      {
+        op: 'promotePiece',
+        id: 'collar_leaf',
+        name: 'Shirt collar',
+        nameAr: 'ياقة القميص',
+        pointLoop: ['leafBaseL', 'leafBaseR', 'leafTipR', 'leafTipL'],
+        grain: ['leafGrainL', 'leafGrainR'],
+      },
+      { op: 'setPieceRole', piece: 'collar_leaf', role: 'collar', cutOnFold: false, quantity: 2 },
+      {
+        op: 'setPieceConstruction',
+        piece: 'collar_leaf',
+        notchPoints: [],
+        edges: [{ from: 'leafBaseL', to: 'leafBaseR', seamId: 'collar-stand-top' }],
+      },
     ],
   };
 }

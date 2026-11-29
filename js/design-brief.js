@@ -1,7 +1,7 @@
 // Bounded local brief capture. This is not an LLM or construction/fit approval.
 const copy = value => JSON.parse(JSON.stringify(value));
 const tokens = {
-  family: { skirt: /\bskirt\b|تنورة|جيبة/u, bodice: /\b(?:bodice|top)\b|صدّار|صدارة/u, dress: /\bdress\b|فستان/u, trousers: /\b(?:trousers|pants)\b|بنطلون|سروال/u },
+  family: { skirt: /\bskirt\b|تنورة|جيبة/u, bodice: /\b(?:bodice|top)\b|صدّار|صدارة/u, dress: /\bdress\b|فستان/u, trousers: /\b(?:trousers|pants)\b|بنطلون|سروال/u, shirt: /\b(?:shirt|blouse)\b|قميص|بلوزة|شميز/u },
   length: { short: /\b(?:short|mini)\b|قصير/u, regular: /\b(?:regular|medium|knee)[ -]length\b|طول عادي|طول متوسط/u, long: /\b(?:long|maxi)\b|طويل/u },
   fabric: { woven: /\bwoven\b|منسوج/u, stretch: /\b(?:stretch|knit|jersey)\b|مطاط|تريكو/u },
 };
@@ -97,7 +97,7 @@ export function applyBriefAlternative(previous, id) {
   const { family, fabric } = previous.fields;
   const arabic = previous.language === 'ar';
   const copy = arabic
-    ? `${{ short: 'قصير', regular: 'طول عادي', long: 'طويل' }[alternative.value]} منسوجة ${ { skirt: 'تنورة', dress: 'فستان', trousers: 'سروال' }[family.value] }`
+    ? `${{ short: 'قصير', regular: 'طول عادي', long: 'طويل' }[alternative.value]} ${['skirt', 'dress'].includes(family.value) ? 'منسوجة' : 'منسوج'} ${{ skirt: 'تنورة', bodice: 'صدّار', dress: 'فستان', trousers: 'سروال', shirt: 'قميص' }[family.value]}`
     : `${alternative.value === 'regular' ? 'regular-length' : alternative.value} ${fabric.value} ${family.value}`;
   return updateDesignBrief(previous, copy, previous.language);
 }
@@ -120,7 +120,7 @@ export function prepareBriefDraft(session, defaults) {
   }
   const required=session.fields.family?.value==='dress'
     ? ['waist','hips','chest']
-    : session.fields.family?.value==='bodice'
+    : (session.fields.family?.value==='bodice' || session.fields.family?.value==='shirt')
       ? ['waist','chest']
       : session.fields.family?.value==='trousers'
         ? ['waist','hips','inseam']
@@ -157,6 +157,11 @@ const GROUNDED_GUIDANCE = {
     sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-basic-trousers)',
     en: 'Woven trousers scale outseam/inseam from explicit `inseam`; seat curve rise ease requires physical test stitching before production.',
     ar: 'البنطلون المنسوج يضبط طول الساق من قياس الساق الداخلي، بينما تتطلب راحة حجر الخلف تجربة عينة مخيطة.',
+  },
+  shirt: {
+    sourceRef: 'docs/pattern-program-contract.md · construction-packet.js (woven-basic-shirt)',
+    en: 'Classic woven shirt matches shoulder and side-seam lengths and separates collar-stand and leaf with `collar-stand-top`; sleeve cap ease and button placket require maker verification.',
+    ar: 'القميص المنسوج الكلاسيكي يطابق درزَي الكتف والجنب ويفصل قاعدة الياقة عن الياقة مع درز مشترك، وتتطلب راحة الكم ومرد الأزرار مراجعة صانع الباترون.',
   },
 };
 

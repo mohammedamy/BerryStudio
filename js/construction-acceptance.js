@@ -57,11 +57,21 @@ export function assessWovenTrouserConstruction(pieces) {
   });
 }
 
+export function assessWovenShirtConstruction(pieces) {
+  return assessNamedFamilyConstruction(pieces, {
+    family: 'woven-basic-shirt',
+    decision: 'shirt-seams-checked',
+    requiredRoles: ['bodice-front', 'bodice-back', 'sleeve', 'collar-stand', 'collar'],
+    requiredSeams: ['shirt-shoulder', 'shirt-side', 'collar-stand-top'],
+  });
+}
+
 const GEOMETRY_CHECKED_DECISIONS = new Set([
   'side-seam-checked',
   'bodice-seams-checked',
   'dress-seams-checked',
   'trouser-seams-checked',
+  'shirt-seams-checked',
   'declared-seams-checked',
 ]);
 

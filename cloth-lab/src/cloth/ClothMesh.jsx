@@ -22,11 +22,12 @@ import { normalizeStitchConfig } from '../../../js/stitch-config.js'
 // about the steady-state render loop — grab-and-drag below does a ONE-TIME
 // readback per pointerdown, which is a rare, user-paced event, not a
 // per-frame cost).
-export default function ClothMesh({ paused = false, dims, pose = 'standing', fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
+export default function ClothMesh({ paused = false, dims, pose = 'standing', fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
   // Keep the current texture bound across first compile and fabric-map recompiles.
   const positionUniform = useRef({ value: null })
+  const fitMapUniform = useRef({ value: 0 })
   const emptyPrintTex = useMemo(() => createEmptyPrintTexture(), [])
   const printUniforms = useRef({
     tex: { value: emptyPrintTex },
@@ -202,6 +203,13 @@ varying float vStitchVis;
     const nbrUV0 = new Float32Array(cloth.renderVertexCount * 4)
     const nbrUV1 = new Float32Array(cloth.renderVertexCount * 4)
     const nbrUV2 = new Float32Array(cloth.renderVertexCount * 4)
+    const restRingDistSum = new Float32Array(cloth.renderVertexCount)
+    const rp = cloth.simRestPositions
+    const dist3 = (a, b) => Math.hypot(
+      rp[a * 3] - rp[b * 3],
+      rp[a * 3 + 1] - rp[b * 3 + 1],
+      rp[a * 3 + 2] - rp[b * 3 + 2],
+    )
     for (let i = 0; i < cloth.renderVertexCount; i++) {
       const sp = cloth.renderVertexToSimParticle[i]
       const r0 = normalRing6[sp * ringSize], r1 = normalRing6[sp * ringSize + 1]
@@ -213,10 +221,12 @@ varying float vStitchVis;
       nbrUV1[i * 4 + 2] = toU(r3); nbrUV1[i * 4 + 3] = toV(r3)
       nbrUV2[i * 4] = toU(r4); nbrUV2[i * 4 + 1] = toV(r4)
       nbrUV2[i * 4 + 2] = toU(r5); nbrUV2[i * 4 + 3] = toV(r5)
+      restRingDistSum[i] = dist3(sp, r0) + dist3(sp, r1) + dist3(sp, r2) + dist3(sp, r3) + dist3(sp, r4) + dist3(sp, r5)
     }
     geom.setAttribute('aNbrUV0', new THREE.BufferAttribute(nbrUV0, 4))
     geom.setAttribute('aNbrUV1', new THREE.BufferAttribute(nbrUV1, 4))
     geom.setAttribute('aNbrUV2', new THREE.BufferAttribute(nbrUV2, 4))
+    geom.setAttribute('aRestRingDistSum', new THREE.BufferAttribute(restRingDistSum, 1))
 
     return geom
   }, [assembled])
@@ -258,6 +268,8 @@ varying float vStitchVis;
     })
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uSimPositionTex = positionUniform.current
+      shader.uniforms.uFitMapMode = fitMapUniform.current
+      shader.uniforms.uStiffFactor = { value: fabric.structStiff ?? 0.9 }
       shader.uniforms.uWeaveScale = { value: fabric.weaveScale ?? 1.2 }
       shader.uniforms.uVelvetFactor = { value: isVelvet ? 1.0 : 0.0 }
       shader.uniforms.uLusterFactor = { value: isLuster ? (fabricId === 'satin' ? 1.0 : 0.78) : 0.0 }
@@ -273,11 +285,13 @@ attribute vec4 aNbrUV0;
 attribute vec4 aNbrUV1;
 attribute vec4 aNbrUV2;
 attribute vec4 aPieceStyle;
+attribute float aRestRingDistSum;
 uniform sampler2D uSimPositionTex;
 uniform float uWeaveScale;
 varying vec4 vPieceStyle;
 varying vec2 vFabricUV;
 varying vec2 vPrintUv;
+varying float vLiveStrain;
 #include <common>
 ` + SAFE_CLOTH_NORMAL_GLSL
         )
@@ -290,6 +304,8 @@ varying vec2 vPrintUv;
           vec3 rn3 = texture2D( uSimPositionTex, aNbrUV1.zw ).xyz - selfPos;
           vec3 rn4 = texture2D( uSimPositionTex, aNbrUV2.xy ).xyz - selfPos;
           vec3 rn5 = texture2D( uSimPositionTex, aNbrUV2.zw ).xyz - selfPos;
+          float liveDistSum = length(rn0) + length(rn1) + length(rn2) + length(rn3) + length(rn4) + length(rn5);
+          vLiveStrain = aRestRingDistSum > 0.0001 ? (liveDistSum / aRestRingDistSum - 1.0) : 0.0;
           vec3 smoothNormal = cross(rn0, rn1) + cross(rn1, rn2) + cross(rn2, rn3) + cross(rn3, rn4) + cross(rn4, rn5) + cross(rn5, rn0);
           vNormal = clothSafeNormal(normalMatrix * clothSafeNormal(smoothNormal, normal), vec3(0.0, 0.0, 1.0));
           vPieceStyle = aPieceStyle;
@@ -306,9 +322,22 @@ uniform float uPrintRepeat;
 uniform float uVelvetFactor;
 uniform float uLusterFactor;
 uniform float uThicknessFactor;
+uniform float uFitMapMode;
+uniform float uStiffFactor;
 varying vec4 vPieceStyle;
 varying vec2 vFabricUV;
 varying vec2 vPrintUv;
+varying float vLiveStrain;
+vec3 sampleHeatRamp(float t) {
+  float x = clamp(t, 0.0, 1.0);
+  vec3 c0 = vec3(0.145, 0.388, 0.922);
+  vec3 c1 = vec3(0.063, 0.725, 0.506);
+  vec3 c2 = vec3(0.961, 0.620, 0.043);
+  vec3 c3 = vec3(0.937, 0.267, 0.267);
+  if (x < 0.3333) return mix(c0, c1, x * 3.0);
+  if (x < 0.6667) return mix(c1, c2, (x - 0.3333) * 3.0);
+  return mix(c2, c3, (x - 0.6667) * 3.0);
+}
 #include <common>`
         )
         .replace(
@@ -339,6 +368,15 @@ varying vec2 vPrintUv;
           vec4 printSample = (uHasPrint > 0.5) ? texture2D(uPrintTex, vPrintUv * uPrintRepeat) : vec4(0.0);
           if (printSample.a > 0.01) {
             diffuseColor.rgb = mix(diffuseColor.rgb, printSample.rgb, clamp(printSample.a, 0.0, 1.0) * 0.92);
+          }
+          if (uFitMapMode > 0.5 && uFitMapMode < 1.5) {
+            float sNorm = (vLiveStrain + 0.005) / 0.12;
+            diffuseColor.rgb = mix(diffuseColor.rgb, sampleHeatRamp(sNorm), 0.86) * (1.0 - 0.08 * seamAO);
+          } else if (uFitMapMode >= 1.5 && uFitMapMode < 2.5) {
+            float pNorm = max(0.0, vLiveStrain) * uStiffFactor * 14.0 + seamAO * 0.18 + interlinedMask * 0.10;
+            diffuseColor.rgb = mix(diffuseColor.rgb, sampleHeatRamp(pNorm), 0.86);
+          } else if (uFitMapMode >= 2.5) {
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.72, 0.98), 0.35 + 0.35 * fres);
           }`
         )
         .replace(
@@ -367,6 +405,21 @@ varying vec2 vPrintUv;
   useEffect(() => () => {
     material.dispose()
   }, [material])
+
+  useEffect(() => {
+    const fabric = FABRIC_PRESETS[fabricId] || FABRIC_PRESETS[DEFAULT_FABRIC]
+    const modeCode = ({ none: 0, strain: 1, pressure: 2, xray: 3 })[fitMapMode] || 0
+    fitMapUniform.current.value = modeCode
+    const isXray = modeCode === 3
+    const nextTransparent = isXray || fabric.om < 1
+    const nextOpacity = isXray ? 0.44 : fabric.om
+    const nextDepthWrite = !isXray
+    const flipped = material.transparent !== nextTransparent || material.depthWrite !== nextDepthWrite
+    material.transparent = nextTransparent
+    material.opacity = nextOpacity
+    material.depthWrite = nextDepthWrite
+    if (flipped) material.needsUpdate = true
+  }, [fitMapMode, material, fabricId])
 
   const printKey = print ? JSON.stringify(print) : ''
   useEffect(() => {

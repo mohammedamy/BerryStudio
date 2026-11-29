@@ -82,6 +82,18 @@
       "messages": ["regular-length woven trousers, waist 76 cm, hips 100 cm, inseam 78 cm", "inseam 84 cm"],
       "lockBeforeMessage": { "messageIndex": 1, "field": "inseam" },
       "expect": { "decision": "clarify", "issue": "locked", "fields": { "inseam": 78 } }
+    },
+    {
+      "id": "en-supported-shirt",
+      "language": "en",
+      "messages": ["regular-length woven shirt, chest 96 cm, waist 82 cm"],
+      "expect": { "decision": "propose", "fields": { "family": "shirt", "length": "regular", "fabric": "woven", "chest": 96, "waist": 82 } }
+    },
+    {
+      "id": "ar-supported-shirt",
+      "language": "ar",
+      "messages": ["قميص منسوج بطول عادي، صدر ٩٦ سم، خصر ٨٢ سم"],
+      "expect": { "decision": "propose", "fields": { "family": "shirt", "length": "regular", "fabric": "woven", "chest": 96, "waist": 82 } }
     }
   ]
 }

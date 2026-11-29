@@ -5,6 +5,7 @@ import { createWovenALineSkirtConfiguration, configurationToWovenALineSkirtProgr
 import { createWovenBasicBodiceConfiguration, configurationToWovenBasicBodiceProgram, summarizeWovenBasicBodiceConfiguration } from './bodice-configurator.js';
 import { createWovenBasicDressConfiguration, configurationToWovenBasicDressProgram, diffWovenBasicDressConfiguration, summarizeWovenBasicDressConfiguration } from './dress-configurator.js';
 import { createWovenBasicTrousersConfiguration, configurationToWovenBasicTrousersProgram, diffWovenBasicTrousersConfiguration, summarizeWovenBasicTrousersConfiguration } from './trouser-configurator.js';
+import { createWovenBasicShirtConfiguration, configurationToWovenBasicShirtProgram, diffWovenBasicShirtConfiguration, summarizeWovenBasicShirtConfiguration } from './shirt-configurator.js';
 
 const node=(tag,text)=>{const element=document.createElement(tag);if(text!=null) element.textContent=text;return element;};
 
@@ -18,6 +19,9 @@ export function mountPatternProgram(container,{t,getBrief,getStudio,category,mea
   // alternate lengths require an intentional change before review.
   for(const value of ['regular','short','long']) { const option=node('option',t(`programLength_${value}`)); option.value=value; length.append(option); }
   label.append(labelText,length); form.append(label);
+  const sleeveLabel=node('label'); const sleeveLabelText=node('span',t('programShirtSleeve')); const sleeve=node('select'); sleeve.name='pattern-sleeve';
+  for(const value of ['long','short']) { const option=node('option',t(`programShirtSleeve_${value}`)); option.value=value; sleeve.append(option); }
+  sleeveLabel.append(sleeveLabelText,sleeve); sleeveLabel.hidden=true; form.append(sleeveLabel);
   const specification=node('p'); specification.className='help-note';
   const pieces=node('p'); pieces.className='help-note'; pieces.textContent=t('programPieces'); form.append(specification,pieces);
   const button=node('button',t('programDraft')); button.className='big-btn'; button.type='button';
@@ -25,12 +29,15 @@ export function mountPatternProgram(container,{t,getBrief,getStudio,category,mea
   container.addEventListener('input', paint);
   function paint(){
     status.textContent=''; button.disabled=true;
-    const family=getBrief()?.fields?.family?.value, isBodice=family==='bodice', isDress=family==='dress', isTrousers=family==='trousers';
+    const family=getBrief()?.fields?.family?.value, isBodice=family==='bodice', isDress=family==='dress', isTrousers=family==='trousers', isShirt=family==='shirt';
     label.hidden=isBodice;
+    sleeveLabel.hidden=!isShirt;
     labelText.textContent=isTrousers?t('programTrouserLength'):t('programLength');
     for(const option of length.options) option.textContent=t(`${isTrousers?'programTrouserLength':'programLength'}_${option.value}`);
-    pieces.textContent=isBodice?t('programPiecesBodice'):isDress?t('programPiecesDress'):isTrousers?t('programPiecesTrousers'):t('programPieces');
-    button.textContent=isBodice?t('programDraftBodice'):isDress?t('programDraftDress'):isTrousers?t('programDraftTrousers'):t('programDraft');
+    sleeveLabelText.textContent=t('programShirtSleeve');
+    for(const option of sleeve.options) option.textContent=t(`programShirtSleeve_${option.value}`);
+    pieces.textContent=isBodice?t('programPiecesBodice'):isDress?t('programPiecesDress'):isTrousers?t('programPiecesTrousers'):isShirt?t('programPiecesShirt'):t('programPieces');
+    button.textContent=isBodice?t('programDraftBodice'):isDress?t('programDraftDress'):isTrousers?t('programDraftTrousers'):isShirt?t('programDraftShirt'):t('programDraft');
     try {
       const profileId=measurementProfileId?.()||null, lang=language?.()||'en';
       specification.textContent=isBodice
@@ -39,20 +46,22 @@ export function mountPatternProgram(container,{t,getBrief,getStudio,category,mea
           ? summarizeWovenBasicDressConfiguration(createWovenBasicDressConfiguration({length:length.value,measurementProfileId:profileId}),lang)
           : isTrousers
             ? summarizeWovenBasicTrousersConfiguration(createWovenBasicTrousersConfiguration({length:length.value,measurementProfileId:profileId}),lang)
-            : summarizeWovenALineSkirtConfiguration(createWovenALineSkirtConfiguration({length:length.value,measurementProfileId:profileId}),lang);
+            : isShirt
+              ? summarizeWovenBasicShirtConfiguration(createWovenBasicShirtConfiguration({length:length.value,sleeve:sleeve.value,measurementProfileId:profileId}),lang)
+              : summarizeWovenALineSkirtConfiguration(createWovenALineSkirtConfiguration({length:length.value,measurementProfileId:profileId}),lang);
     } catch { specification.textContent=''; }
     try {
       const next=prepared();
       if(next.decision!=='propose') { status.textContent=t('programNeedBrief'); return; }
-      if(!next.prompt.endsWith('woven skirt')&&!next.prompt.endsWith('woven bodice')&&!next.prompt.endsWith('woven dress')&&!next.prompt.endsWith('woven trousers')) { status.textContent=t('programNeedSkirt'); return; }
-      button.disabled=false; status.textContent=isBodice?t('programReadyBodice'):isDress?t('programReadyDress'):isTrousers?t('programReadyTrousers'):t('programReady');
+      if(!next.prompt.endsWith('woven skirt')&&!next.prompt.endsWith('woven bodice')&&!next.prompt.endsWith('woven dress')&&!next.prompt.endsWith('woven trousers')&&!next.prompt.endsWith('woven shirt')) { status.textContent=t('programNeedSkirt'); return; }
+      button.disabled=false; status.textContent=isBodice?t('programReadyBodice'):isDress?t('programReadyDress'):isTrousers?t('programReadyTrousers'):isShirt?t('programReadyShirt'):t('programReady');
     } catch { status.textContent=t('programNeedBrief'); }
   }
   button.onclick=()=>{
     try {
       const next=prepared();
-      const isBodice=next.prompt.endsWith('woven bodice'), isDress=next.prompt.endsWith('woven dress'), isTrousers=next.prompt.endsWith('woven trousers');
-      if(next.decision!=='propose' || (!next.prompt.endsWith('woven skirt')&&!isBodice&&!isDress&&!isTrousers)) { paint(); return; }
+      const isBodice=next.prompt.endsWith('woven bodice'), isDress=next.prompt.endsWith('woven dress'), isTrousers=next.prompt.endsWith('woven trousers'), isShirt=next.prompt.endsWith('woven shirt');
+      if(next.decision!=='propose' || (!next.prompt.endsWith('woven skirt')&&!isBodice&&!isDress&&!isTrousers&&!isShirt)) { paint(); return; }
       const profileId=measurementProfileId?.()||null, lang=language?.()||'en';
       const configuration=isBodice
         ? createWovenBasicBodiceConfiguration({measurementProfileId:profileId})
@@ -60,21 +69,27 @@ export function mountPatternProgram(container,{t,getBrief,getStudio,category,mea
           ? createWovenBasicDressConfiguration({length:length.value,measurementProfileId:profileId})
           : isTrousers
             ? createWovenBasicTrousersConfiguration({length:length.value,measurementProfileId:profileId})
-            : createWovenALineSkirtConfiguration({length:length.value,measurementProfileId:profileId});
+            : isShirt
+              ? createWovenBasicShirtConfiguration({length:length.value,sleeve:sleeve.value,measurementProfileId:profileId})
+              : createWovenALineSkirtConfiguration({length:length.value,measurementProfileId:profileId});
       const baseline=isBodice
         ? configuration
         : isDress
           ? createWovenBasicDressConfiguration({measurementProfileId:profileId})
           : isTrousers
             ? createWovenBasicTrousersConfiguration({measurementProfileId:profileId})
-            : createWovenALineSkirtConfiguration({measurementProfileId:profileId});
+            : isShirt
+              ? createWovenBasicShirtConfiguration({measurementProfileId:profileId})
+              : createWovenALineSkirtConfiguration({measurementProfileId:profileId});
       const program=isBodice
         ? configurationToWovenBasicBodiceProgram(configuration)
         : isDress
           ? configurationToWovenBasicDressProgram(configuration)
           : isTrousers
             ? configurationToWovenBasicTrousersProgram(configuration)
-            : configurationToWovenALineSkirtProgram(configuration);
+            : isShirt
+              ? configurationToWovenBasicShirtProgram(configuration)
+              : configurationToWovenALineSkirtProgram(configuration);
       const output=executePatternProgram(program,next.measurements), report=validate(output.pieces,next.measurements);
       if(report.summary.fail) { status.textContent=t('programRejected'); return; }
       const multimodalProposal=prepareMultimodalProposal({brief:getBrief(),measurements:next.measurements,studio:getStudio?.()||null,category:category?.()||null});
@@ -85,18 +100,23 @@ export function mountPatternProgram(container,{t,getBrief,getStudio,category,mea
           ? diffWovenBasicDressConfiguration(baseline,configuration)
           : isTrousers
             ? diffWovenBasicTrousersConfiguration(baseline,configuration)
-            : diffWovenALineSkirtConfiguration(baseline,configuration);
-      const summaryLead=isBodice?t('programReviewBodice'):isDress?t('programReviewDress'):isTrousers?t('programReviewTrousers'):t('programReview');
+            : isShirt
+              ? diffWovenBasicShirtConfiguration(baseline,configuration)
+              : diffWovenALineSkirtConfiguration(baseline,configuration);
+      const summaryLead=isBodice?t('programReviewBodice'):isDress?t('programReviewDress'):isTrousers?t('programReviewTrousers'):isShirt?t('programReviewShirt'):t('programReview');
       const summaryDetail=isBodice
         ? summarizeWovenBasicBodiceConfiguration(configuration,lang)
         : isDress
           ? summarizeWovenBasicDressConfiguration(configuration,lang)
           : isTrousers
             ? summarizeWovenBasicTrousersConfiguration(configuration,lang)
-            : summarizeWovenALineSkirtConfiguration(configuration,lang);
+            : isShirt
+              ? summarizeWovenBasicShirtConfiguration(configuration,lang)
+              : summarizeWovenALineSkirtConfiguration(configuration,lang);
       review({pieces:output.pieces,colors:['#6d5efc','#00c2a8','#e2a52b'],summary:`${summaryLead} ${summaryDetail}`,brief:structuredClone(getBrief()),multimodalProposal,patternConfiguration:configuration,configurationDiff:changes,patternProgram:{version:1,family:program.family,operations:program.operations,measurements:next.measurements,provenance:next.provenance,validation:report}});
     } catch { status.textContent=t('programRejected'); }
   };
   length.addEventListener('change',paint);
+  sleeve.addEventListener('change',paint);
   section.append(form,status,button); container.append(section); paint(); return paint;
 }

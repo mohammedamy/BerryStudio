@@ -5,6 +5,7 @@ import { validateWovenALineSkirtConfiguration } from './skirt-configurator.js';
 import { validateWovenBasicBodiceConfiguration } from './bodice-configurator.js';
 import { validateWovenBasicDressConfiguration } from './dress-configurator.js';
 import { validateWovenBasicTrousersConfiguration } from './trouser-configurator.js';
+import { validateWovenBasicShirtConfiguration } from './shirt-configurator.js';
 import { validateMakerSampleApprovals } from './maker-sample-review.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -49,6 +50,7 @@ export function migrateProject(input) {
       else if(source.patternConfiguration.family==='woven-basic-bodice') validateWovenBasicBodiceConfiguration(source.patternConfiguration);
       else if(source.patternConfiguration.family==='woven-basic-dress') validateWovenBasicDressConfiguration(source.patternConfiguration);
       else if(source.patternConfiguration.family==='woven-basic-trousers') validateWovenBasicTrousersConfiguration(source.patternConfiguration);
+      else if(source.patternConfiguration.family==='woven-basic-shirt') validateWovenBasicShirtConfiguration(source.patternConfiguration);
       else fail('projectInvalid');
     }
     catch { fail('projectInvalid'); }

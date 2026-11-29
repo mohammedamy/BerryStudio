@@ -112,6 +112,27 @@ export function computeMannequinPoseJoints(dims, pose = 'standing') {
     armCfg[-1] = { z: -0.09, elbowX: -0.22 }
     legCfg[1] = { x: -Math.PI / 2, z: 0, kneeX: Math.PI / 2 }
     legCfg[-1] = { x: -Math.PI / 2, z: 0, kneeX: Math.PI / 2 }
+  } else if (p === 'editorial') {
+    pelvisRotZ = -0.045
+    spineRotZ = 0.035
+    chestRotZ = 0.025
+    headRotZ = -0.015
+    armCfg[1] = { z: 0.165, elbowX: -0.24 }
+    armCfg[-1] = { z: -0.145, elbowX: -0.18 }
+    legCfg[1] = { x: -0.11, z: 0.045, kneeX: 0.21 }
+    legCfg[-1] = { x: 0.02, z: 0.032, kneeX: 0.02 }
+  } else if (p === 'showcase') {
+    pelvisRotZ = -0.022
+    spineRotZ = 0.018
+    armCfg[1] = { z: 0.28, elbowX: -0.22 }
+    armCfg[-1] = { z: -0.28, elbowX: -0.22 }
+    legCfg[1] = { x: -0.04, z: 0.05, kneeX: 0.08 }
+    legCfg[-1] = { x: 0, z: -0.05, kneeX: 0 }
+  } else if (p === 'arms_up') {
+    armCfg[1] = { z: 1.06, elbowX: -0.38 }
+    armCfg[-1] = { z: -1.06, elbowX: -0.38 }
+    legCfg[1] = { x: 0, z: 0.035, kneeX: 0 }
+    legCfg[-1] = { x: 0, z: -0.035, kneeX: 0 }
   }
 
   const pelvisPos = [0, hipY, 0]

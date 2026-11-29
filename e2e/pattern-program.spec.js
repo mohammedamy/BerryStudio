@@ -105,3 +105,25 @@ test('a basic woven trousers brief previews length diff, declared seams, and per
   await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternProgram?.family)).toBe('woven-basic-trousers');
   await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.family)).toBe('woven-basic-trousers');
 });
+
+test('a collared woven shirt brief previews sleeve diff, declared seams, and persists after reload',async({page})=>{
+  await start(page);
+  const brief=page.locator('.design-brief');
+  await brief.locator('#briefMessage').fill('regular-length woven shirt, chest 96 cm, waist 82 cm');
+  await brief.getByRole('button',{name:'Update brief',exact:true}).click();
+  const program=page.locator('.pattern-program');
+  await expect(program.getByText('Ready to create a typed collared woven shirt program.',{exact:true})).toBeVisible();
+  await program.locator('select[name="pattern-sleeve"]').selectOption('short');
+  await program.getByRole('button',{name:'Preview shirt program',exact:true}).click();
+  await expect(page.getByText('Configuration changes',{exact:true})).toBeVisible();
+  await expect(page.getByText('Sleeve: Long sleeve — 58 cm → Short sleeve — 24 cm',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Declared shirt shoulder, side, and collar-stand seams match\./)).toBeVisible();
+  await page.getByRole('button',{name:'Accept as new project',exact:true}).click();
+  const state=await page.evaluate(()=>window.Canvas.snapshotState());
+  expect(state.patternProgram.family).toBe('woven-basic-shirt');
+  expect(state.patternConfiguration).toMatchObject({family:'woven-basic-shirt',length:'regular',sleeve:'short'});
+  expect(state.pieces.map(piece=>piece.role)).toEqual(['bodice-front','bodice-back','sleeve','collar-stand','collar']);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternProgram?.family)).toBe('woven-basic-shirt');
+  await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.sleeve)).toBe('short');
+});

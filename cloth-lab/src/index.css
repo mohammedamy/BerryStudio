@@ -218,11 +218,13 @@
 .cloth-lab-root .cl-preview { min-width: 0; min-height: 0; height: 100%; position: relative; overflow: hidden; }
 .cloth-lab-root .cl-canvas { position: absolute; inset: 0; }
 .cloth-lab-root .cl-canvas canvas { width: 100%; height: 100%; display: block; }
-.cloth-lab-root .cl-preview-tools { position: absolute; top: 12px; inset-inline: 12px; z-index: 4; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
-.cloth-lab-root .cl-tool-group { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--border); pointer-events: auto; backdrop-filter: blur(6px); }
-.cloth-lab-root .cl-tool-group button, .cloth-lab-root .cl-tool-group select { min-height: 32px; padding: 4px 10px; font-size: 12.5px; }
-.cloth-lab-root .cl-view-select { margin-inline-start: auto; font-size: 12px; color: var(--text-2); padding-inline-start: 10px; }
-.cloth-lab-root .cl-simulation-note { position: absolute; z-index: 4; inset-inline: 12px; bottom: 10px; margin: 0; max-width: 620px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--text-2); font-size: 12px; line-height: 1.4; pointer-events: none; }
+.cloth-lab-root .cl-preview-tools { position: absolute; top: 10px; inset-inline: 10px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
+.cloth-lab-root .cl-tool-group { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--border); pointer-events: auto; backdrop-filter: blur(6px); font-size: 11.5px; color: var(--text-2); }
+.cloth-lab-root .cl-tool-group button, .cloth-lab-root .cl-tool-group select { min-height: 28px; padding: 3px 7px; font-size: 11.5px; }
+.cloth-lab-root .cl-view-select { margin-inline-start: auto; font-size: 11.5px; color: var(--text-2); padding-inline-start: 8px; }
+.cloth-lab-root .cl-preview-notes { position: absolute; z-index: 4; inset-inline: 12px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; max-width: 640px; pointer-events: none; }
+.cloth-lab-root .cl-simulation-note { margin: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--text-2); font-size: 12px; line-height: 1.4; pointer-events: none; }
+.cloth-lab-root .cl-fitmap-legend { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--text); }
 .cloth-lab-root .cl-loading { height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text-2); }
 .cloth-lab-root .cl-spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: cl-spin 0.8s linear infinite; }
 @keyframes cl-spin { to { transform: rotate(360deg); } }

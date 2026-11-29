@@ -1,5 +1,5 @@
 /* BerryStudio — service worker (offline-capable, update-friendly) */
-const CACHE = "berrystudio-v120";
+const CACHE = "berrystudio-v121";
 const ASSETS = [
   "./", "./index.html",
   "./css/styles.css",
@@ -8,11 +8,11 @@ const ASSETS = [
   "./js/vendor/pattern-spec-validate.generated.js",
   "./js/cloth-workflow-contract.js", "./js/responsive-workspace.js",
   "./js/project-revisions.js", "./js/project-review.js",
-  "./js/maker-sample-review.js", "./js/concept-draft-compare.js", "./js/quality-scorecard.js",
+  "./js/maker-sample-review.js", "./js/concept-draft-compare.js", "./js/quality-scorecard.js", "./js/release-manifest.js",
   "./js/design-brief.js", "./js/design-brief-panel.js",
   "./js/image-studio.js", "./js/image-studio-panel.js",
   "./js/multimodal-proposal.js",
-  "./js/pattern-program.js", "./js/skirt-configurator.js", "./js/bodice-configurator.js", "./js/dress-configurator.js", "./js/trouser-configurator.js", "./js/pattern-program-panel.js",
+  "./js/pattern-program.js", "./js/skirt-configurator.js", "./js/bodice-configurator.js", "./js/dress-configurator.js", "./js/trouser-configurator.js", "./js/shirt-configurator.js", "./js/pattern-program-panel.js",
   "./js/construction-acceptance.js",
   "./js/construction-packet.js",
   "./js/construction-evidence-record.js",

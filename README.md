@@ -43,6 +43,8 @@ in the app's own header.
 | Layers: **add / delete / rename (EN+AR)**, per-layer **properties** (colour, own fill opacity), **lock/unlock**, show/hide | ✅ Working (locked pieces are non-interactive) |
 | **Text tool** — place formatted labels (size, bold, italic, colour), drag to move, double-click to edit; included in SVG export & project files | ✅ Working |
 | **Help** — ? button with quick start, all tools explained, keyboard shortcuts (bilingual) | ✅ Working |
+| **Typed MTM programs (`P7-03..P7-09`)** — bounded Skirt, Bodice, Dress, Trousers & Collared Shirt blocks + bilingual brief, revision locks, construction packets & Quality Scorecard | ✅ Working |
+| **3D Cloth Lab** — GPU fabric sim, `editorial/showcase/arms_up/walk` poses, live GPU Strain % / Pressure / X-Ray Fit maps & 3D stitches | ✅ Working |
 | **Fabric & material**: 8 material presets, per-piece colour, **per-part 3D material** (bodice/sleeve/skirt/trousers) + adjustable fill transparency | ✅ Working |
 | **Custom fabric photo upload** (Tailornova feature study, WP-39, Layers pane) — a real uploaded swatch photo, tiled as an actual `createPattern` fill on the 2D piece and mapped onto the 3D/Cloth Lab material (not just a flat colour), scoped to the selected piece or every piece | ✅ Working — verified live: a checkerboard test swatch tiled correctly on both the 2D canvas and the live 3D avatar simultaneously |
 | **Illustrated body-measurement diagram** — a numbered reference figure in the Measures pane showing where each of the 11 measurements is taken | ✅ Working (collapsible, EN/AR) |

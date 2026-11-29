@@ -48,6 +48,9 @@ const ARM_POSE_TARGET = {
   apose: { out: 0.55, down: 0.85 },
   tpose: { out: 1.0, down: 0.05 },
   contrapposto: { out: RESIDUAL_LEAN, down: 1.0 },
+  editorial: { out: 0.22, down: 0.96 },
+  showcase: { out: 0.34, down: 0.92 },
+  arms_up: { out: 0.88, down: -0.35 },
   seated: { out: RESIDUAL_LEAN, down: 1.0 },
 }
 

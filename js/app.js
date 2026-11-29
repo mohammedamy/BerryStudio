@@ -38,10 +38,11 @@ import { mountDesignBrief } from './design-brief-panel.js';
 import { mountImageStudio } from './image-studio-panel.js';
 import { mountPatternProgram } from './pattern-program-panel.js';
 import { briefMatchesStyle } from './design-brief.js';
-import { assessWovenSkirtConstruction, assessWovenBodiceConstruction, assessWovenDressConstruction, assessWovenTrouserConstruction } from './construction-acceptance.js';
+import { assessWovenSkirtConstruction, assessWovenBodiceConstruction, assessWovenDressConstruction, assessWovenTrouserConstruction, assessWovenShirtConstruction } from './construction-acceptance.js';
 import { createConstructionEvidenceRecord } from './construction-evidence-record.js';
 import { recordMakerReview, recordSampleApproval } from './maker-sample-review.js';
 import { computeQualityScorecard, createBlankPilotSessionRecord } from './quality-scorecard.js';
+import { buildReleaseManifest } from './release-manifest.js';
 import { Billboard } from './billboard.js';
 import './library.js'; // side-effect only — populates PATTERNS/LIBRARY, exports nothing
 import './girls-leotards.js'; // side-effect only — adds the 100-pattern Girls' Gymnastics Leotards collection
@@ -355,7 +356,7 @@ import {
   // one is already open updates it live, without the user having to click
   // away and back. Cloth Lab's own tab is re-synced the same way if it's
   // the active view.
-  function refreshGatedUI(){
+  function refreshGatedUI() {
     renderLibraryPane(); renderAIPane(); renderBuilderPane(); renderExportPane();
     if (!gateAllowed()) teardownClothLab();
     if (state.view === "clothlab") setView("clothlab");
@@ -2007,14 +2008,14 @@ import {
         return generatePatternFrom(prepared.prompt, null, button, 'generated', { measurements: prepared.measurements, brief: { ...brief, draftInputs: { measurements: prepared.measurements, provenance: prepared.provenance, category: state.category } } });
       },
     });
-    refreshImageStudio=mountImageStudio(c,{
-      t:T,projectKey:()=>state.activeProjectId,
-      getPieces:()=>Canvas.getPieces(),
-      getBrief:()=>Canvas.snapshotState().brief || null,
-      language:state.lang,
-      getStudio:()=>Canvas.snapshotState().imageStudio || null,
-      saveStudio:studio=>{
-        const before=Canvas.snapshotState(), history=Canvas.getHistory();
+    refreshImageStudio = mountImageStudio(c, {
+      t: T, projectKey: () => state.activeProjectId,
+      getPieces: () => Canvas.getPieces(),
+      getBrief: () => Canvas.snapshotState().brief || null,
+      language: state.lang,
+      getStudio: () => Canvas.snapshotState().imageStudio || null,
+      saveStudio: studio => {
+        const before = Canvas.snapshotState(), history = Canvas.getHistory();
         Canvas.setImageStudio(studio);
         if (!save()) { Canvas.restoreState(before); Canvas.setHistory(history); syncActiveProjectSnapshot(); throw new Error('projectStorageFailed'); }
       },
@@ -2841,20 +2842,20 @@ import {
       toast(T("exported") + " · PDF (S–XL)");
     };
     c.appendChild(nxBtn);
-    const tp=el("button","big-btn ghost",T("techPack")); tp.style.marginTop="8px"; tp.onclick=()=>techPack(); c.appendChild(tp);
-    const ps=el("button","big-btn ghost",IC.printer+T("patternSummary")); ps.style.marginTop="8px"; ps.onclick=()=>exportSummary(); c.appendChild(ps);
-    c.appendChild(el("div","help-note",T("patternSummaryD"))).style.marginTop="6px";
-    const bo=el("button","big-btn ghost",T("bom")); bo.style.marginTop="10px"; bo.onclick=()=>exportBom(); c.appendChild(bo);
-    const si=el("button","big-btn ghost",T("sewInstrTitle")); si.style.marginTop="8px"; si.onclick=()=>exportSewingInstructions(); c.appendChild(si);
-    c.appendChild(el("div","help-note",T("sewInstrD"))).style.marginTop="6px";
-    const fc=el("button","big-btn ghost",T("fitChartTitle")); fc.style.marginTop="8px"; fc.onclick=()=>openFitChartModal(); c.appendChild(fc);
-    c.appendChild(el("div","help-note",T("fitChartD"))).style.marginTop="6px";
-    const cp=el("button","big-btn ghost",T("checkPattern")); cp.style.marginTop="8px"; cp.onclick=()=>runCheckPattern(); c.appendChild(cp);
-    const ws=el("button","big-btn ghost",T("walkSeam")); ws.style.marginTop="8px"; ws.onclick=()=>openWalkSeamModal(); c.appendChild(ws);
-    const reviewEvidence=el("button","big-btn ghost",T("constructionEvidenceReview")); reviewEvidence.style.marginTop="8px"; reviewEvidence.onclick=openConstructionEvidenceModal; c.appendChild(reviewEvidence);
-    const scorecardBtn=el("button","big-btn ghost",T("scorecardTitle")); scorecardBtn.style.marginTop="8px"; scorecardBtn.onclick=openQualityScorecardModal; c.appendChild(scorecardBtn);
-    const evidence=el("button","big-btn ghost",T("constructionEvidenceExport")); evidence.style.marginTop="8px"; evidence.onclick=exportConstructionEvidence; c.appendChild(evidence);
-    c.appendChild(el("div","help-note",T("constructionEvidenceExportHint"))).style.marginTop="6px";
+    const tp = el("button", "big-btn ghost", T("techPack")); tp.style.marginTop = "8px"; tp.onclick = () => techPack(); c.appendChild(tp);
+    const ps = el("button", "big-btn ghost", IC.printer + T("patternSummary")); ps.style.marginTop = "8px"; ps.onclick = () => exportSummary(); c.appendChild(ps);
+    c.appendChild(el("div", "help-note", T("patternSummaryD"))).style.marginTop = "6px";
+    const bo = el("button", "big-btn ghost", T("bom")); bo.style.marginTop = "10px"; bo.onclick = () => exportBom(); c.appendChild(bo);
+    const si = el("button", "big-btn ghost", T("sewInstrTitle")); si.style.marginTop = "8px"; si.onclick = () => exportSewingInstructions(); c.appendChild(si);
+    c.appendChild(el("div", "help-note", T("sewInstrD"))).style.marginTop = "6px";
+    const fc = el("button", "big-btn ghost", T("fitChartTitle")); fc.style.marginTop = "8px"; fc.onclick = () => openFitChartModal(); c.appendChild(fc);
+    c.appendChild(el("div", "help-note", T("fitChartD"))).style.marginTop = "6px";
+    const cp = el("button", "big-btn ghost", T("checkPattern")); cp.style.marginTop = "8px"; cp.onclick = () => runCheckPattern(); c.appendChild(cp);
+    const ws = el("button", "big-btn ghost", T("walkSeam")); ws.style.marginTop = "8px"; ws.onclick = () => openWalkSeamModal(); c.appendChild(ws);
+    const reviewEvidence = el("button", "big-btn ghost", T("constructionEvidenceReview")); reviewEvidence.style.marginTop = "8px"; reviewEvidence.onclick = openConstructionEvidenceModal; c.appendChild(reviewEvidence);
+    const scorecardBtn = el("button", "big-btn ghost", T("scorecardTitle")); scorecardBtn.style.marginTop = "8px"; scorecardBtn.onclick = openQualityScorecardModal; c.appendChild(scorecardBtn);
+    const evidence = el("button", "big-btn ghost", T("constructionEvidenceExport")); evidence.style.marginTop = "8px"; evidence.onclick = exportConstructionEvidence; c.appendChild(evidence);
+    c.appendChild(el("div", "help-note", T("constructionEvidenceExportHint"))).style.marginTop = "6px";
   }
 
   // Phase 1: Interactive Seam Balance & Walker — powered by analyzeSeamBalance()
@@ -3146,66 +3147,66 @@ import {
       ? T("constructionEvidenceEligible")
       : T("constructionEvidenceNotEligible");
     body.append(
-      el("p",null,`${T("constructionEvidenceReadiness")}: ${T(stageKey)}`),
-      el("p",null,`${T("constructionEvidenceMaker")}: ${makerTxt}`),
-      el("p",null,`${T("constructionEvidenceSample")}: ${sampleTxt}`),
-      el("p",null,`${T("constructionEvidenceProduction")}: ${prodTxt}`),
-      el("p","help-note",T("constructionEvidenceReviewHint")),
+      el("p", null, `${T("constructionEvidenceReadiness")}: ${T(stageKey)}`),
+      el("p", null, `${T("constructionEvidenceMaker")}: ${makerTxt}`),
+      el("p", null, `${T("constructionEvidenceSample")}: ${sampleTxt}`),
+      el("p", null, `${T("constructionEvidenceProduction")}: ${prodTxt}`),
+      el("p", "help-note", T("constructionEvidenceReviewHint")),
     );
-    if(report.approvals?.expiredOnGeometryChange){
-      body.appendChild(el("p","help-note",T("approvalExpiredNotice")));
+    if (report.approvals?.expiredOnGeometryChange) {
+      body.appendChild(el("p", "help-note", T("approvalExpiredNotice")));
     }
-    if(['geometry-checked','maker-reviewed','sample-approved'].includes(report.readinessStage)){
-      const det=el("details"); det.style.cssText="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2)";
-      if(expandApprovals) det.open=true;
-      const sum=el("summary",null,T("makerSampleSectionTitle")); sum.style.cssText="cursor:pointer;font-weight:700;font-size:13px";
+    if (['geometry-checked', 'maker-reviewed', 'sample-approved'].includes(report.readinessStage)) {
+      const det = el("details"); det.style.cssText = "margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2)";
+      if (expandApprovals) det.open = true;
+      const sum = el("summary", null, T("makerSampleSectionTitle")); sum.style.cssText = "cursor:pointer;font-weight:700;font-size:13px";
       det.appendChild(sum);
-      const wrap=el("div"); wrap.style.cssText="display:grid;gap:8px;margin-top:10px";
-      const revIn=el("input","input"); revIn.type="text"; revIn.placeholder=T("approvalReviewerPh");
-      revIn.value=report.approvals?.makerApproval?.reviewerId || "";
-      const verdictSel=el("select","select");
-      verdictSel.innerHTML=`<option value="approved">${T("approvalVerdictApproved")}</option><option value="changes-requested">${T("approvalVerdictChanges")}</option>`;
-      const fabIn=el("input","input"); fabIn.type="text"; fabIn.placeholder=T("approvalFabricPh");
-      fabIn.value=report.approvals?.sampleApproval?.fabricUsed || "";
-      const fitSel=el("select","select");
-      fitSel.innerHTML=`<option value="approved">${T("sampleVerdictApproved")}</option><option value="retest-needed">${T("sampleVerdictRetest")}</option>`;
-      const btnRow=el("div"); btnRow.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
-      const saveMakerBtn=el("button","big-btn ghost",T("approvalSaveMaker")); saveMakerBtn.type="button";
-      const saveSampleBtn=el("button","big-btn ghost",T("approvalSaveSample")); saveSampleBtn.type="button";
-      const clearBtn=el("button","big-btn ghost",T("approvalClearBtn")); clearBtn.type="button";
-      saveMakerBtn.onclick=()=>{
-        try{
-          const next=recordMakerReview(projectPayload(),{reviewerId:revIn.value,verdict:verdictSel.value});
-          Canvas.setMakerSampleApprovals(next); save(); openConstructionEvidenceModal({expandApprovals:true}); toast("✓");
-        }catch(e){ toast(T(e.message)||e.message); }
+      const wrap = el("div"); wrap.style.cssText = "display:grid;gap:8px;margin-top:10px";
+      const revIn = el("input", "input"); revIn.type = "text"; revIn.placeholder = T("approvalReviewerPh");
+      revIn.value = report.approvals?.makerApproval?.reviewerId || "";
+      const verdictSel = el("select", "select");
+      verdictSel.innerHTML = `<option value="approved">${T("approvalVerdictApproved")}</option><option value="changes-requested">${T("approvalVerdictChanges")}</option>`;
+      const fabIn = el("input", "input"); fabIn.type = "text"; fabIn.placeholder = T("approvalFabricPh");
+      fabIn.value = report.approvals?.sampleApproval?.fabricUsed || "";
+      const fitSel = el("select", "select");
+      fitSel.innerHTML = `<option value="approved">${T("sampleVerdictApproved")}</option><option value="retest-needed">${T("sampleVerdictRetest")}</option>`;
+      const btnRow = el("div"); btnRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+      const saveMakerBtn = el("button", "big-btn ghost", T("approvalSaveMaker")); saveMakerBtn.type = "button";
+      const saveSampleBtn = el("button", "big-btn ghost", T("approvalSaveSample")); saveSampleBtn.type = "button";
+      const clearBtn = el("button", "big-btn ghost", T("approvalClearBtn")); clearBtn.type = "button";
+      saveMakerBtn.onclick = () => {
+        try {
+          const next = recordMakerReview(projectPayload(), { reviewerId: revIn.value, verdict: verdictSel.value });
+          Canvas.setMakerSampleApprovals(next); save(); openConstructionEvidenceModal({ expandApprovals: true }); toast("✓");
+        } catch (e) { toast(T(e.message) || e.message); }
       };
-      saveSampleBtn.onclick=()=>{
-        try{
-          const next=recordSampleApproval(projectPayload(),{reviewerId:revIn.value,fabricUsed:fabIn.value,fitVerdict:fitSel.value});
-          Canvas.setMakerSampleApprovals(next); save(); openConstructionEvidenceModal({expandApprovals:true}); toast("✓");
-        }catch(e){ toast(T(e.message)||e.message); }
+      saveSampleBtn.onclick = () => {
+        try {
+          const next = recordSampleApproval(projectPayload(), { reviewerId: revIn.value, fabricUsed: fabIn.value, fitVerdict: fitSel.value });
+          Canvas.setMakerSampleApprovals(next); save(); openConstructionEvidenceModal({ expandApprovals: true }); toast("✓");
+        } catch (e) { toast(T(e.message) || e.message); }
       };
-      clearBtn.onclick=()=>{
-        Canvas.setMakerSampleApprovals(null); save(); openConstructionEvidenceModal({expandApprovals:true});
+      clearBtn.onclick = () => {
+        Canvas.setMakerSampleApprovals(null); save(); openConstructionEvidenceModal({ expandApprovals: true });
       };
-      btnRow.append(saveMakerBtn,saveSampleBtn,clearBtn);
-      wrap.append(revIn,verdictSel,fabIn,fitSel,btnRow);
+      btnRow.append(saveMakerBtn, saveSampleBtn, clearBtn);
+      wrap.append(revIn, verdictSel, fabIn, fitSel, btnRow);
       det.appendChild(wrap);
       body.appendChild(det);
     }
     const close = el("button", "big-btn ghost", T("okLbl")); close.onclick = () => closeModal("#genericModal"); body.appendChild(close);
   }
-  function openQualityScorecardModal(){
+  function openQualityScorecardModal() {
     syncActiveProjectSnapshot();
-    const projectList=state.projects.length
-      ? state.projects.map(p=>migrateProject(p.snapshot || {pieces:[]}))
+    const projectList = state.projects.length
+      ? state.projects.map(p => migrateProject(p.snapshot || { pieces: [] }))
       : [projectPayload()];
-    const sc=computeQualityScorecard({projects:projectList,activeProviderId:state.aiProvider || "none",lang:state.lang});
+    const sc = computeQualityScorecard({ projects: projectList, activeProviderId: state.aiProvider || "none", lang: state.lang });
     openModal(T("scorecardTitle"), "", true);
-    const body=$("#genericModal .modal-body");
-    body.appendChild(el("p","help-note",T("scorecardSubtitle")));
-    const tbl=el("table","seam-balance-list");
-    tbl.innerHTML=`<thead><tr><th>${T("scorecardMetricCol")}</th><th>${T("scorecardValueCol")}</th></tr></thead><tbody>
+    const body = $("#genericModal .modal-body");
+    body.appendChild(el("p", "help-note", T("scorecardSubtitle")));
+    const tbl = el("table", "seam-balance-list");
+    tbl.innerHTML = `<thead><tr><th>${T("scorecardMetricCol")}</th><th>${T("scorecardValueCol")}</th></tr></thead><tbody>
       <tr><td>${T("scorecardProjects")}</td><td>${sc.totals.totalProjects}</td></tr>
       <tr><td>${T("scorecardValidGeometry")}</td><td>${sc.totals.validGeometryCount} / ${sc.totals.totalProjects}</td></tr>
       <tr><td>${T("scorecardReadinessMix")}</td><td>${sc.readinessCounts['geometry-checked']} geom · ${sc.readinessCounts['maker-reviewed']} maker · ${sc.readinessCounts['sample-approved']} sample (${sc.totals.expiredApprovals} expired)</td></tr>
@@ -3214,17 +3215,22 @@ import {
       <tr><td>${T("scorecardConceptGaps")}</td><td>${sc.totals.conceptGapsCount}</td></tr>
     </tbody>`;
     body.appendChild(tbl);
-    const btnRow=el("div"); btnRow.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px";
-    const dlSc=el("button","big-btn ghost",T("scorecardDownloadJson")); dlSc.type="button";
-    dlSc.onclick=()=>{ download("berrystudio-quality-scorecard.json","application/json",JSON.stringify(sc,null,2)); toast("✓"); };
-    const dlPilot=el("button","big-btn ghost",T("pilotSessionDownload")); dlPilot.type="button";
-    dlPilot.onclick=()=>{
-      const rec=createBlankPilotSessionRecord({language:state.lang==="ar"?"ar":"en"});
-      download("berrystudio-pilot-session-template.json","application/json",JSON.stringify(rec,null,2));
+    const btnRow = el("div"); btnRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:12px";
+    const dlSc = el("button", "big-btn ghost", T("scorecardDownloadJson")); dlSc.type = "button";
+    dlSc.onclick = () => { download("berrystudio-quality-scorecard.json", "application/json", JSON.stringify(sc, null, 2)); toast("✓"); };
+    const dlPilot = el("button", "big-btn ghost", T("pilotSessionDownload")); dlPilot.type = "button";
+    dlPilot.onclick = () => {
+      const rec = createBlankPilotSessionRecord({ language: state.lang === "ar" ? "ar" : "en" });
+      download("berrystudio-pilot-session-template.json", "application/json", JSON.stringify(rec, null, 2));
+      toast("✓");
+    };
+    const dlManifest=el("button","big-btn ghost",T("releaseManifestBtn")); dlManifest.type="button";
+    dlManifest.onclick=()=>{
+      download("berrystudio-release-manifest.json","application/json",JSON.stringify(buildReleaseManifest(),null,2));
       toast("✓");
     };
     const close=el("button","big-btn ghost",T("okLbl")); close.onclick=()=>closeModal("#genericModal");
-    btnRow.append(dlSc,dlPilot,close);
+    btnRow.append(dlSc,dlPilot,dlManifest,close);
     body.appendChild(btnRow);
   }
 
@@ -3415,15 +3421,21 @@ import {
     const body = $("#genericModal .modal-body");
     const hint = el("p"); hint.textContent = T("reviewGeneratedHint");
     const summary = el("p"); summary.textContent = typeof res.summary === 'string' ? res.summary : '';
-    const acceptance = (res.style?.type === 'skirt' || res.patternProgram?.family === 'woven-a-line-skirt') ? assessWovenSkirtConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-bodice' ? assessWovenBodiceConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-dress' ? assessWovenDressConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-trousers' ? assessWovenTrouserConstruction(draft.pieces) : null;
+    const acceptance = (res.style?.type === 'skirt' || res.patternProgram?.family === 'woven-a-line-skirt') ? assessWovenSkirtConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-bodice' ? assessWovenBodiceConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-dress' ? assessWovenDressConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-trousers' ? assessWovenTrouserConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-shirt' ? assessWovenShirtConstruction(draft.pieces) : null;
     body.append(hint, summary);
     if (res.patternConfiguration) {
       const configuration = el('section', 'help-note');
       const title = el('strong'); title.textContent = T('configurationReviewTitle'); configuration.append(title);
       const changes = res.configurationDiff || [];
       if (!changes.length) configuration.append(el('p', '', T('configurationReviewBaseline')));
-      const valPrefix = res.patternConfiguration.family === 'woven-basic-trousers' ? 'programTrouserLength_' : 'programLength_';
-      for (const change of changes) configuration.append(el('p', '', `${T(`configurationField_${change.field}`)}: ${T(`${valPrefix}${change.before}`)} → ${T(`${valPrefix}${change.after}`)}`));
+      for (const change of changes) {
+        const valPrefix = change.field === 'sleeve'
+          ? 'programShirtSleeve_'
+          : res.patternConfiguration.family === 'woven-basic-trousers'
+            ? 'programTrouserLength_'
+            : 'programLength_';
+        configuration.append(el('p', '', `${T(`configurationField_${change.field}`)}: ${T(`${valPrefix}${change.before}`)} → ${T(`${valPrefix}${change.after}`)}`));
+      }
       body.append(configuration);
     }
     if (res.multimodalProposal?.reference) {
@@ -3437,7 +3449,7 @@ import {
     }
     if (acceptance) {
       const evidence = el("p", "help-note");
-      evidence.textContent = acceptance.decision === 'side-seam-checked' ? T('constructionEvidenceReady') : acceptance.decision === 'bodice-seams-checked' ? T('constructionEvidenceBodiceReady') : acceptance.decision === 'dress-seams-checked' ? T('constructionEvidenceDressReady') : acceptance.decision === 'trouser-seams-checked' ? T('constructionEvidenceTrouserReady') : `${T('constructionEvidenceMissing')}: ${acceptance.blockers.map(key => T(key)).join(', ')}`;
+      evidence.textContent = acceptance.decision === 'side-seam-checked' ? T('constructionEvidenceReady') : acceptance.decision === 'bodice-seams-checked' ? T('constructionEvidenceBodiceReady') : acceptance.decision === 'dress-seams-checked' ? T('constructionEvidenceDressReady') : acceptance.decision === 'trouser-seams-checked' ? T('constructionEvidenceTrouserReady') : acceptance.decision === 'shirt-seams-checked' ? T('constructionEvidenceShirtReady') : `${T('constructionEvidenceMissing')}: ${acceptance.blockers.map(key => T(key)).join(', ')}`;
       body.append(evidence);
     }
     body.append(patternPreview(draft.pieces));
@@ -3590,30 +3602,31 @@ import {
     w.document.close();
   }
   // ---- lightweight dropdown menu ----
-  function projectMenuItems(){ return [
-    { icon:IC.newdoc,  label:T("newProject"),    run:newProject },
-    { icon:IC.edit,    label:T("reviewTitle"),   run:reviewProjectChange },
-    { icon:IC.importf, label:T("importProject"), run:importProject },
-    { icon:IC.importf, label:T("importPattern"), run:importPatternFile },
-    "sep",
-    { icon:IC.download,label:T("exportSVG"),     run:()=>exportAs("SVG") },
-    { icon:IC.download,label:T("exportDXF"),     run:()=>exportAs("DXF") },
-    { icon:IC.pdf,     label:T("savePDF"),       run:()=>exportAs("PDF") },
-    { icon:IC.folder,  label:T("saveProject"),   run:()=>exportAs("JSON") },
-    { icon:IC.download,label:T("constructionEvidenceExport"), run:exportConstructionEvidence },
-    { icon:IC.cube,    label:T("scorecardTitle"),             run:openQualityScorecardModal },
-    { icon:IC.printer, label:T("patternSummary"),run:exportSummary },
-    { icon:IC.printer, label:T("sewInstrTitle"), run:exportSewingInstructions },
-    { icon:IC.printer, label:T("fitChartTitle"), run:openFitChartModal },
-    { icon:IC.cube,    label:T("createMarker"),  run:openMarkerModal },
-    { icon:IC.magnet,  label:T("snapshotMenu"),  run:openSnapshotPanel },
-    ...(state.cloudSync ? [
+  function projectMenuItems() {
+    return [
+      { icon: IC.newdoc, label: T("newProject"), run: newProject },
+      { icon: IC.edit, label: T("reviewTitle"), run: reviewProjectChange },
+      { icon: IC.importf, label: T("importProject"), run: importProject },
+      { icon: IC.importf, label: T("importPattern"), run: importPatternFile },
       "sep",
-      { icon: IC.cloudUp, label: T("syncSaveTo"), run: cloudSyncSave },
-      { icon: IC.cloudDown, label: T("syncLoadFrom"), run: cloudSyncLoad },
-    ] : []),
-    "sep",
-    { icon: IC.printer, label: T("printProject"), run: printPattern },
+      { icon: IC.download, label: T("exportSVG"), run: () => exportAs("SVG") },
+      { icon: IC.download, label: T("exportDXF"), run: () => exportAs("DXF") },
+      { icon: IC.pdf, label: T("savePDF"), run: () => exportAs("PDF") },
+      { icon: IC.folder, label: T("saveProject"), run: () => exportAs("JSON") },
+      { icon: IC.download, label: T("constructionEvidenceExport"), run: exportConstructionEvidence },
+      { icon: IC.cube, label: T("scorecardTitle"), run: openQualityScorecardModal },
+      { icon: IC.printer, label: T("patternSummary"), run: exportSummary },
+      { icon: IC.printer, label: T("sewInstrTitle"), run: exportSewingInstructions },
+      { icon: IC.printer, label: T("fitChartTitle"), run: openFitChartModal },
+      { icon: IC.cube, label: T("createMarker"), run: openMarkerModal },
+      { icon: IC.magnet, label: T("snapshotMenu"), run: openSnapshotPanel },
+      ...(state.cloudSync ? [
+        "sep",
+        { icon: IC.cloudUp, label: T("syncSaveTo"), run: cloudSyncSave },
+        { icon: IC.cloudDown, label: T("syncLoadFrom"), run: cloudSyncLoad },
+      ] : []),
+      "sep",
+      { icon: IC.printer, label: T("printProject"), run: printPattern },
     ];
   }
   function openMenu(btn, items) {
@@ -5656,7 +5669,7 @@ import {
     const g = document.getElementById("clothLabGate");
     if (g) g.remove();
   }
-  function loadClothLab(){
+  function loadClothLab() {
     if (!gateAllowed()) { teardownClothLab(); renderClothLabGate(); return; }
     hideClothLabGate();
     if (clothLabActiveEngine !== state.clothLabEngine) teardownClothLab();
@@ -5743,7 +5756,7 @@ import {
   // .claude/launch.json) rather than re-deriving isLocal independently, so
   // this can never drift out of sync with whatever loadClothLab() actually
   // pointed the iframe at.
-  function clothLabOrigin(){
+  function clothLabOrigin() {
     const frame = $("#clothLabFrame");
     return frame && frame.src ? new URL(frame.src).origin : location.origin;
   }
