@@ -356,7 +356,7 @@ import {
   // one is already open updates it live, without the user having to click
   // away and back. Cloth Lab's own tab is re-synced the same way if it's
   // the active view.
-  function refreshGatedUI() {
+  function refreshGatedUI(){
     renderLibraryPane(); renderAIPane(); renderBuilderPane(); renderExportPane();
     if (!gateAllowed()) teardownClothLab();
     if (state.view === "clothlab") setView("clothlab");
@@ -5669,7 +5669,7 @@ import {
     const g = document.getElementById("clothLabGate");
     if (g) g.remove();
   }
-  function loadClothLab() {
+  function loadClothLab(){
     if (!gateAllowed()) { teardownClothLab(); renderClothLabGate(); return; }
     hideClothLabGate();
     if (clothLabActiveEngine !== state.clothLabEngine) teardownClothLab();
@@ -5756,7 +5756,7 @@ import {
   // .claude/launch.json) rather than re-deriving isLocal independently, so
   // this can never drift out of sync with whatever loadClothLab() actually
   // pointed the iframe at.
-  function clothLabOrigin() {
+  function clothLabOrigin(){
     const frame = $("#clothLabFrame");
     return frame && frame.src ? new URL(frame.src).origin : location.origin;
   }
