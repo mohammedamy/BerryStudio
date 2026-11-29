@@ -1,6 +1,6 @@
 // P7-01 machine-readable release truth & compatibility manifest.
 
-export const RELEASE_CACHE_VERSION = 'berrystudio-v121';
+export const RELEASE_CACHE_VERSION = 'berrystudio-v122';
 
 export function buildReleaseManifest({ generatedAt = new Date().toISOString() } = {}) {
   return JSON.parse(JSON.stringify({
@@ -14,6 +14,16 @@ export function buildReleaseManifest({ generatedAt = new Date().toISOString() } 
       'woven-basic-trousers',
       'woven-basic-shirt',
     ],
+    programCapabilities: [
+      'defineVariable',
+      'placePoint',
+      'lineBetween',
+      'promotePiece',
+      'setPieceRole',
+      'setPieceConstruction',
+      'addDart',
+      'addCurve',
+    ],
     mannequinCatalog: {
       totalCount: 44,
       categories: ['women', 'men', 'girls', 'boys'],
@@ -22,7 +32,7 @@ export function buildReleaseManifest({ generatedAt = new Date().toISOString() } 
     clothLab: {
       qualityTiers: ['default', 'high'],
       fitMaps: ['none', 'strain', 'pressure', 'xray'],
-      poses: ['standing', 'apose', 'tpose', 'contrapposto', 'editorial', 'showcase', 'arms_up', 'seated', 'walk'],
+      poses: ['standing', 'apose', 'tpose', 'contrapposto', 'editorial', 'showcase', 'arms_up', 'seated', 'walk', 'catwalk'],
       interliningSupported: true,
     },
     exports: {

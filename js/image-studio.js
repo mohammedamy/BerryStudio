@@ -40,3 +40,30 @@ export function selectStudioConcept(previous, id) {
   if (!studio.concepts.some(item => item.id === id)) throw new Error('imageStudioInvalid');
   studio.selectedId = id; return studio;
 }
+
+const CATEGORY_CONTEXT_EN = { women: 'womenswear', men: 'menswear', girls: 'girlswear', boys: 'boyswear' };
+const CATEGORY_CONTEXT_AR = { women: 'أزياء نسائية', men: 'أزياء رجالية', girls: 'أزياء بنات', boys: 'أزياء أولاد' };
+const BRIEF_FAMILY_EN = { skirt: 'A-line skirt', bodice: 'tailored sleeveless bodice', dress: 'waisted A-line dress', trousers: 'straight-leg tailored trousers', shirt: 'collared button-front shirt' };
+const BRIEF_FAMILY_AR = { skirt: 'تنورة بقصة A', bodice: 'صدّار مفصّل بدون أكمام', dress: 'فستان بقصة A عند الخصر', trousers: 'بنطلون بقصة مستقيمة', shirt: 'قميص بياقة وأزرار أمامية' };
+const BRIEF_LENGTH_EN = { short: 'short knee-above', regular: 'classic regular-length', long: 'full ankle-length' };
+const BRIEF_LENGTH_AR = { short: 'قصير', regular: 'بطول كلاسيكي متوسط', long: 'طويل' };
+
+export function buildBriefAwareConceptPrompt({ brief = null, category = 'women', lang = 'en' } = {}) {
+  const family = brief?.fields?.family?.value;
+  if (!family || !Object.hasOwn(BRIEF_FAMILY_EN, family)) return '';
+  const length = brief?.fields?.length?.value || 'regular';
+  const fabric = brief?.fields?.fabric?.value || 'woven';
+  const ar = lang === 'ar';
+  if (ar) {
+    const catTxt = CATEGORY_CONTEXT_AR[category] || CATEGORY_CONTEXT_AR.women;
+    const famTxt = BRIEF_FAMILY_AR[family];
+    const lenTxt = BRIEF_LENGTH_AR[length] || BRIEF_LENGTH_AR.regular;
+    const fabTxt = fabric === 'stretch' ? 'من قماش مطاط مرن' : 'من قماش منسوج محكم';
+    return `${catTxt}: ${famTxt} ${lenTxt} ${fabTxt}، تفاصيل دروز واضحة، عرض استوديو نظيف من الأمام وثلاثة أرباع`.slice(0, 280);
+  }
+  const catTxt = CATEGORY_CONTEXT_EN[category] || CATEGORY_CONTEXT_EN.women;
+  const famTxt = BRIEF_FAMILY_EN[family];
+  const lenTxt = BRIEF_LENGTH_EN[length] || BRIEF_LENGTH_EN.regular;
+  const fabTxt = fabric === 'stretch' ? 'matte stretch knit fabric' : 'crisp woven tailored fabric';
+  return `${catTxt} ${lenTxt} ${famTxt} in ${fabTxt}, clean construction seamlines, crisp studio three-quarter garment presentation`.slice(0, 280);
+}

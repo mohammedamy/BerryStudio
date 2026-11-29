@@ -1,9 +1,9 @@
-import { appendStudioConcept, emptyImageStudio, selectStudioConcept, setStudioSource, validateImageStudio } from './image-studio.js';
+import { appendStudioConcept, buildBriefAwareConceptPrompt, emptyImageStudio, selectStudioConcept, setStudioSource, validateImageStudio } from './image-studio.js';
 import { compareConceptToPatternDraft } from './concept-draft-compare.js';
 
 const node = (tag, text) => { const element = document.createElement(tag); if (text != null) element.textContent = text; return element; };
 
-export function mountImageStudio(container, { t, getStudio, saveStudio, provider, generate, projectKey, useSelected, getPieces = () => [], getBrief = () => null, language = 'en' }) {
+export function mountImageStudio(container, { t, getStudio, saveStudio, provider, generate, projectKey, useSelected, getPieces = () => [], getBrief = () => null, category = () => 'women', language = 'en' }) {
   const section = node('section'); section.className = 'image-studio'; section.style.cssText = 'display:grid;gap:10px;margin-top:24px';
   section.append(node('h3', t('imageStudioTitle')), node('p', t('imageStudioScope')));
   const capability = node('p'); capability.className = 'help-note';
@@ -11,6 +11,7 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
   const rights = node('label'); const permission = node('input'); permission.type = 'checkbox'; rights.append(permission, document.createTextNode(' ' + t('imageStudioRights')));
   const file = node('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; file.style.display = 'none';
   const upload = node('button', t('imageStudioUpload')); upload.className = 'big-btn ghost'; upload.type = 'button';
+  const fillBriefBtn = node('button', t('imageStudioFillFromBrief')); fillBriefBtn.className = 'big-btn ghost'; fillBriefBtn.type = 'button';
   const promptLabel = node('label', t('imageStudioPrompt')); promptLabel.htmlFor = 'imageStudioPrompt';
   const prompt = node('textarea'); prompt.id = 'imageStudioPrompt'; prompt.className = 'textarea'; prompt.maxLength = 1200; prompt.placeholder = t('imageStudioPromptPh');
   const generateButton = node('button', t('imageStudioGenerate')); generateButton.className = 'big-btn'; generateButton.type = 'button';
@@ -54,10 +55,19 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
     const selected=studio.concepts.find(concept=>concept.id===studio.selectedId);
     useConcept.hidden=!selected; useConcept.disabled=busy;
     useConcept.onclick=()=>{ if(!selected) return; try { useSelected?.(selected); status.textContent=t('imageStudioSelectedForPattern'); } catch(error) { status.textContent=t(error.message); } };
+    const activeBrief = getBrief();
+    const resolvedLang = typeof language === 'function' ? language() : language;
+    const resolvedCat = typeof category === 'function' ? category() : category;
+    fillBriefBtn.hidden = !activeBrief?.fields?.family?.value;
+    fillBriefBtn.disabled = busy;
+    fillBriefBtn.onclick = () => {
+      const built = buildBriefAwareConceptPrompt({ brief: activeBrief, category: resolvedCat, lang: resolvedLang });
+      if (built) { prompt.value = built; paint(); }
+    };
     compareBtn.hidden = !selected && !studio.source;
     compareBox.replaceChildren();
     if (!compareBtn.hidden && showCompare) {
-      const cmp = compareConceptToPatternDraft({ concept: selected, hasSourceImage: Boolean(studio.source), pieces: getPieces(), brief: getBrief(), lang: language });
+      const cmp = compareConceptToPatternDraft({ concept: selected, hasSourceImage: Boolean(studio.source), pieces: getPieces(), brief: activeBrief, lang: resolvedLang });
       if (cmp.presentInDraft.length) compareBox.append(node('p', `${t('imageStudioComparePresent')}: ${cmp.presentInDraft.join(' · ')}`));
       if (cmp.absentFromDraft.length) compareBox.append(node('p', `${t('imageStudioCompareAbsent')}: ${cmp.absentFromDraft.join(' · ')}`));
       if (cmp.unresolvedVisuals.length) compareBox.append(node('p', cmp.unresolvedVisuals.join(' ')));
@@ -95,6 +105,6 @@ export function mountImageStudio(container, { t, getStudio, saveStudio, provider
   };
   const remove = node('button', t('removeImg')); remove.type = 'button'; remove.className = 'big-btn ghost';
   remove.onclick = () => { if(busy) return; try { const studio=currentStudio(); studio.source=null; saveStudio(studio); paint(); } catch(error) { status.textContent=t(error.message); } };
-  section.append(capability, sourcePreview, remove, rights, file, upload, promptLabel, prompt, generateButton, cancel, status, gallery, useConcept, compareBtn, compareBox);
+  section.append(capability, sourcePreview, remove, rights, file, upload, fillBriefBtn, promptLabel, prompt, generateButton, cancel, status, gallery, useConcept, compareBtn, compareBox);
   container.append(section); paint(); return paint;
 }

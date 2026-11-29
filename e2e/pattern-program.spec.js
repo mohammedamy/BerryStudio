@@ -127,3 +127,22 @@ test('a collared woven shirt brief previews sleeve diff, declared seams, and per
   await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternProgram?.family)).toBe('woven-basic-shirt');
   await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.sleeve)).toBe('short');
 });
+
+test('a waist-darted woven bodice previews configuration diff and preserves darts after reload',async({page})=>{
+  await start(page);
+  const brief=page.locator('.design-brief');
+  await brief.locator('#briefMessage').fill('regular-length woven bodice, chest 92 cm, waist 74 cm');
+  await brief.getByRole('button',{name:'Update brief',exact:true}).click();
+  const program=page.locator('.pattern-program');
+  await program.locator('select[name="pattern-darts"]').selectOption('waist');
+  await program.getByRole('button',{name:'Preview bodice program',exact:true}).click();
+  await expect(page.getByText('Configuration changes',{exact:true})).toBeVisible();
+  await expect(page.getByText('Darts: Dartless (relaxed) → Waist darts (front & back)',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Accept as new project',exact:true}).click();
+  const state=await page.evaluate(()=>window.Canvas.snapshotState());
+  expect(state.patternProgram.family).toBe('woven-basic-bodice');
+  expect(state.patternConfiguration.darts).toBe('waist');
+  expect(state.pieces.map(piece=>piece.darts.length)).toEqual([1,1]);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.darts)).toBe('waist');
+});

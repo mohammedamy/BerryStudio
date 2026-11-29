@@ -76,6 +76,8 @@ import {
   createWorkingMeasurementSnapshot,
   parseMeasurementProfiles,
   serializeMeasurementProfiles,
+  auditMeasurementPlausibility,
+  getRequiredMeasurementsForFamily,
 } from './measurement-profiles.js';
 import { consumeBodyFormHandoff } from './body-handoff.js';
 import { nest as nestTruePolygon, cancelNest } from './nesting.js';
@@ -865,6 +867,12 @@ import {
     body.appendChild(table);
     const context = el("div", "help-note"); context.textContent = `${T("measurementProfileEase")}: ${profile.easeCm} cm · ${T("measurementProfileStretch")}: ${profile.stretchPercent}% · ${T("measurementProfileFit")}: ${T("opt_" + profile.fitPreference)}`; body.appendChild(context);
     if (profile.notes) { const notes = el("p"); notes.textContent = profile.notes; body.appendChild(notes); }
+    const plausibility = auditMeasurementPlausibility(profile.measurements, { category: profile.category, lang: state.lang });
+    if (plausibility.warnings.length) {
+      const warnBox = el("div", "help-note");
+      warnBox.textContent = `${T("measPlausibilityTitle")}: ${plausibility.warnings.map(w => w.message).join(" · ")}`;
+      body.appendChild(warnBox);
+    }
   }
 
   // MEASURE PANE — the numeric fields + reference diagram themselves live in
@@ -904,6 +912,25 @@ import {
       onToggleDiagram: (v) => { state.showMeasDiagram = v; save(); },
       onFieldChange: (k, v) => { detachMeasurementProfile(); state.custom[k] = v; grade(); },
     });
+
+    const livePlausibility = auditMeasurementPlausibility(currentMeas(), { category: guideCat, lang: state.lang });
+    if (livePlausibility.warnings.length) {
+      const pWarn = el("div", "help-note");
+      pWarn.setAttribute("data-testid", "meas-plausibility-note");
+      pWarn.textContent = `${T("measPlausibilityTitle")}: ${livePlausibility.warnings.map(w => w.message).join(" · ")}`;
+      pWarn.style.marginTop = "8px";
+      c.appendChild(pWarn);
+    }
+    const activeSnap = Canvas.snapshotState();
+    const activeFamily = activeSnap?.brief?.fields?.family?.value || activeSnap?.patternProgram?.family || null;
+    if (activeFamily) {
+      const reqInfo = getRequiredMeasurementsForFamily(activeFamily, activeSnap?.brief || null, state.lang);
+      const reqNote = el("div", "help-note");
+      reqNote.setAttribute("data-testid", "meas-required-checklist");
+      reqNote.textContent = `${T("measRequiredForGarment")}: ${reqInfo.items.map(it => `${T("m_" + it.key)} (${it.source === "user" ? T("measSourceUser") : T("measSourceChart")})`).join(" · ")}`;
+      reqNote.style.marginTop = "6px";
+      c.appendChild(reqNote);
+    }
 
     const b = el("button", "big-btn", IC.check + T("applyMeas")); b.style.marginTop = "14px"; b.onclick = () => { grade(); toast(T("measurementsRecalculated")); }; c.appendChild(b);
     const r = el("button", "big-btn ghost", T("cancel")); r.style.marginTop = "8px"; r.onclick = () => { detachMeasurementProfile(); state.custom = {}; grade(); renderMeasurePane(); }; c.appendChild(r);
@@ -2012,7 +2039,8 @@ import {
       t: T, projectKey: () => state.activeProjectId,
       getPieces: () => Canvas.getPieces(),
       getBrief: () => Canvas.snapshotState().brief || null,
-      language: state.lang,
+      category: () => state.category,
+      language: () => state.lang,
       getStudio: () => Canvas.snapshotState().imageStudio || null,
       saveStudio: studio => {
         const before = Canvas.snapshotState(), history = Canvas.getHistory();
@@ -3224,13 +3252,13 @@ import {
       download("berrystudio-pilot-session-template.json", "application/json", JSON.stringify(rec, null, 2));
       toast("✓");
     };
-    const dlManifest=el("button","big-btn ghost",T("releaseManifestBtn")); dlManifest.type="button";
-    dlManifest.onclick=()=>{
-      download("berrystudio-release-manifest.json","application/json",JSON.stringify(buildReleaseManifest(),null,2));
+    const dlManifest = el("button", "big-btn ghost", T("releaseManifestBtn")); dlManifest.type = "button";
+    dlManifest.onclick = () => {
+      download("berrystudio-release-manifest.json", "application/json", JSON.stringify(buildReleaseManifest(), null, 2));
       toast("✓");
     };
-    const close=el("button","big-btn ghost",T("okLbl")); close.onclick=()=>closeModal("#genericModal");
-    btnRow.append(dlSc,dlPilot,dlManifest,close);
+    const close = el("button", "big-btn ghost", T("okLbl")); close.onclick = () => closeModal("#genericModal");
+    btnRow.append(dlSc, dlPilot, dlManifest, close);
     body.appendChild(btnRow);
   }
 
@@ -3431,9 +3459,11 @@ import {
       for (const change of changes) {
         const valPrefix = change.field === 'sleeve'
           ? 'programShirtSleeve_'
-          : res.patternConfiguration.family === 'woven-basic-trousers'
-            ? 'programTrouserLength_'
-            : 'programLength_';
+          : change.field === 'darts'
+            ? 'programBodiceDarts_'
+            : res.patternConfiguration.family === 'woven-basic-trousers'
+              ? 'programTrouserLength_'
+              : 'programLength_';
         configuration.append(el('p', '', `${T(`configurationField_${change.field}`)}: ${T(`${valPrefix}${change.before}`)} → ${T(`${valPrefix}${change.after}`)}`));
       }
       body.append(configuration);

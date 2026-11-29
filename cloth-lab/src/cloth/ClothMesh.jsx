@@ -37,8 +37,9 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', fab
   useEffect(() => () => emptyPrintTex.dispose(), [emptyPrintTex])
 
   const assembled = useMemo(() => {
+    const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
     const triangulated = triangulateAll(pieces, seams, adaptiveSpacingCm(pieces, { qualityTier }))
-    const cloth = assembleCloth(triangulated, dims, seams, pose)
+    const cloth = assembleCloth(triangulated, dims, seams, restPose)
     const neighbors = deriveNeighbors(cloth, 8)
     const normalRing = deriveNormalRing(cloth, neighbors, 4)
     const normalRing6 = deriveNormalRing(cloth, neighbors, 6)
@@ -443,7 +444,8 @@ vec3 sampleHeatRamp(float t) {
     // rig (written by BodyAvatar/GLBAvatar into meshFitRigRef — see
     // Scene.jsx's header comment) over the procedural avatar's exact rig.
     const procCollider = meshFitRigRef?.current ? null : bodyColliderRef?.current
-    const collisionRig = meshFitRigRef?.current || procCollider?.collisionRig || deriveCollisionRig(dims, pose)
+    const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
+    const collisionRig = meshFitRigRef?.current || procCollider?.collisionRig || deriveCollisionRig(dims, restPose)
     const bodyEnvelope = procCollider?.bodyEnvelope || null
     const envelopeFrames = procCollider?.envelopeFrames || null
     const pinnedMask = deriveGarmentPinMask(assembled.cloth, assembled.triangulated, dims)
@@ -471,7 +473,7 @@ vec3 sampleHeatRamp(float t) {
     if (!sim) return
     if (!paused) {
       const liveCollider = meshFitRigRef?.current ? null : bodyColliderRef?.current
-      if (liveCollider && pose === 'walk') {
+      if (liveCollider && (pose === 'walk' || pose === 'catwalk')) {
         sim.updateBodyCollider(liveCollider.collisionRig, liveCollider.envelopeFrames, liveCollider.pinOffset, liveCollider.pinTransforms)
       }
       sim.step(delta)

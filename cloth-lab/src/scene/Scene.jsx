@@ -22,6 +22,21 @@ function TurntableController({ groupRef, active }) {
   return null
 }
 
+function CatwalkStageController({ groupRef, bodyColliderRef, active }) {
+  useFrame(() => {
+    if (!groupRef.current) return
+    if (!active) {
+      groupRef.current.rotation.y = 0
+      groupRef.current.position.z = 0
+      return
+    }
+    const cw = bodyColliderRef?.current?.catwalkTransform
+    groupRef.current.rotation.y = cw?.yawRad || 0
+    groupRef.current.position.z = cw?.zOffsetM || 0
+  })
+  return null
+}
+
 // The actual <Canvas> contents: lighting, ground, avatar, orbit camera.
 export default function Scene({ paused = false, dims, lang = 'en', debugView, fabricId, qualityTier, fitMapMode = 'none', turntable = false, print = null, stitchConfig = null, skinToneId, mannequin = null, poseId, garment, seamEditor, avatarGLBUrl, statsRef, exportRef, onPoseWarning, controlsRef }) {
   // Disabled while grabbing a cloth particle — otherwise dragging the mouse
@@ -38,6 +53,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
   // visual result (subject spins in place) without fighting user-driven
   // orbit input mid-capture.
   const turntableGroupRef = useRef(null)
+  const catwalkGroupRef = useRef(null)
   const skinColor = skinToneId ? resolveSkinToneHex(skinToneId) : (mannequin?.skinHex || resolveSkinToneHex())
   const hairColor = mannequin?.hairColor ?? mannequin?.hairHex ?? null
   const hairStyle = mannequin?.hairStyle ?? null
@@ -76,6 +92,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
       </mesh>
 
       <group ref={turntableGroupRef}>
+        <group ref={catwalkGroupRef}>
         {debugView !== 'seams' && (
           <BodyAvatar
             dims={dims}
@@ -106,8 +123,10 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
           <ClothMesh paused={paused} dims={dims} pose={poseId} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} print={print} stitchConfig={stitchConfig} onDragStateChange={setDragging} pieces={garment?.pieces} seams={garment?.seams} statsRef={statsRef} meshFitRigRef={meshFitRigRef} bodyColliderRef={bodyColliderRef} />
         )}
         {debugView === 'seams' && <SeamEditorScene editor={seamEditor} />}
+        </group>
       </group>
       <TurntableController groupRef={turntableGroupRef} active={turntable && !paused && !dragging} />
+      <CatwalkStageController groupRef={catwalkGroupRef} bodyColliderRef={bodyColliderRef} active={poseId === 'catwalk'} />
 
       {/* `controlsRef` (from Workspace, App.jsx) forwards drei's ref straight
           to the underlying three.js OrbitControls instance — App.jsx's

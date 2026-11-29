@@ -36,6 +36,7 @@ export const POSES = [
   { id: 'arms_up', label: 'Arms-Up Check' },
   { id: 'seated', label: 'Seated' },
   { id: 'walk', label: 'Walk' },
+  { id: 'catwalk', label: 'Catwalk 180°' },
 ]
 
 // WP-8.6: a preset skin-tone picker (was a single hardcoded '#e3b08c' in
@@ -44,7 +45,8 @@ export const POSES = [
 const POSE_I18N_KEYS = {
   standing: 'pose_standing', apose: 'pose_apose', tpose: 'pose_tpose',
   contrapposto: 'pose_contrapposto', editorial: 'pose_editorial',
-  showcase: 'pose_showcase', arms_up: 'pose_arms_up', seated: 'pose_seated', walk: 'pose_walk',
+  showcase: 'pose_showcase', arms_up: 'pose_arms_up', seated: 'pose_seated',
+  walk: 'pose_walk', catwalk: 'pose_catwalk',
 }
 
 export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange }) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { buildHumanMannequin, applyNaturalHumanMotion } from '../../../js/human-mannequin.js'
+import { buildHumanMannequin, applyNaturalHumanMotion, evaluateCatwalkChoreography } from '../../../js/human-mannequin.js'
 import { buildBodyEnvelopeTexture, computeEnvelopeFramesFromLimbs } from './bodyEnvelope'
 import { deriveCollisionRigFromLimbs } from './collisionRig'
 
@@ -56,7 +56,7 @@ export default function Avatar({
   const walkTimeRef = useRef(0)
 
   const mannequin = useMemo(() => {
-    const isWalk = pose === 'walk'
+    const isAnimated = pose === 'walk' || pose === 'catwalk'
     let bodyEnvelope = null
     let collisionRig = null
     let envelopeFrames = null
@@ -75,8 +75,8 @@ export default function Avatar({
       undercapColor,
       niqabEyeScreen,
       morph: dims.morph || null,
-      pose: isWalk ? 'standing' : pose,
-      bakeStatic: !isWalk,
+      pose: isAnimated ? 'standing' : pose,
+      bakeStatic: !isAnimated,
       collisionSafe: false,
       onBindData: ({ bindGeometry, limbs, landmarks }) => {
         bodyEnvelope = buildBodyEnvelopeTexture(bindGeometry, dims, landmarks)
@@ -126,17 +126,33 @@ export default function Avatar({
   ])
 
   useFrame((_, delta) => {
-    if (pose !== 'walk' || paused || !mannequin.skeleton) return
+    if ((pose !== 'walk' && pose !== 'catwalk') || paused || !mannequin.skeleton) return
     walkTimeRef.current += Math.min(delta, 0.05)
 
-    const motion = applyNaturalHumanMotion(mannequin.limbs, mannequin.dims, mannequin.landmarks, {
-      time: walkTimeRef.current,
-      walking: true,
-      reduceMotion: false,
-      category,
-      minArmAbduct: 0.14,
-      blendAlpha: 1.0,
-    })
+    const cw = pose === 'catwalk' ? evaluateCatwalkChoreography(walkTimeRef.current) : null
+    const motion = applyNaturalHumanMotion(
+      mannequin.limbs,
+      mannequin.dims,
+      mannequin.landmarks,
+      cw
+        ? {
+            time: walkTimeRef.current,
+            walking: cw.walkWeight > 0.02,
+            pose: cw.poseId,
+            reduceMotion: false,
+            category,
+            minArmAbduct: 0.14,
+            blendAlpha: 1.0,
+          }
+        : {
+            time: walkTimeRef.current,
+            walking: true,
+            reduceMotion: false,
+            category,
+            minArmAbduct: 0.14,
+            blendAlpha: 1.0,
+          },
+    )
 
     // Evaluate bone transforms in avatar-local coordinates so turntable rotation
     // never skews the cloth solver's local-space collider frames.
@@ -178,6 +194,7 @@ export default function Avatar({
         envelopeFrames: liveFrames,
         pinOffset: [motion.swayX || 0, motion.bobY || 0, 0],
         pinTransforms,
+        catwalkTransform: cw ? { yawRad: cw.yawRad, zOffsetM: cw.zOffsetM, stage: cw.stage } : null,
       }
     }
   })

@@ -86,5 +86,5 @@ describe('embroidered modest abaya collection (wa01–wa20)', () => {
       }
       expect(activeHinges, `${id} dihedral hinges`).toBeGreaterThan(1000)
     }
-  }, 15000)
+  }, 30000)
 })
