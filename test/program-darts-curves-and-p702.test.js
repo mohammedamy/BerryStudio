@@ -103,13 +103,13 @@ test('P7-08 buildBriefAwareConceptPrompt produces neutral bilingual category- & 
   assert.match(pAr, /طويل/);
 });
 
-test('release manifest and sw.js agree on berrystudio-v122, catwalk pose, and program capabilities', () => {
+test('release manifest and sw.js agree on cacheVersion, catwalk pose, and program capabilities', () => {
   const m = buildReleaseManifest({ generatedAt: '2026-11-29T00:00:00.000Z' });
   assert.equal(m.cacheVersion, RELEASE_CACHE_VERSION);
-  assert.equal(RELEASE_CACHE_VERSION, 'berrystudio-v122');
+  assert.ok(/^berrystudio-v\d+$/.test(RELEASE_CACHE_VERSION));
   assert.ok(m.clothLab.poses.includes('catwalk'));
   assert.ok(m.programCapabilities.includes('addDart'));
   assert.ok(m.programCapabilities.includes('addCurve'));
   const swSrc = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.ok(swSrc.includes('const CACHE = "berrystudio-v122"'));
+  assert.ok(swSrc.includes(`const CACHE = "${RELEASE_CACHE_VERSION}"`));
 });

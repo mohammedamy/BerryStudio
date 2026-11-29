@@ -66,12 +66,22 @@ export function assessWovenShirtConstruction(pieces) {
   });
 }
 
+export function assessWovenAbayaConstruction(pieces) {
+  return assessNamedFamilyConstruction(pieces, {
+    family: 'woven-modest-abaya',
+    decision: 'abaya-seams-checked',
+    requiredRoles: ['bodice-front', 'bodice-back', 'sleeve', 'cuff'],
+    requiredSeams: ['abaya-shoulder', 'abaya-side'],
+  });
+}
+
 const GEOMETRY_CHECKED_DECISIONS = new Set([
   'side-seam-checked',
   'bodice-seams-checked',
   'dress-seams-checked',
   'trouser-seams-checked',
   'shirt-seams-checked',
+  'abaya-seams-checked',
   'declared-seams-checked',
 ]);
 

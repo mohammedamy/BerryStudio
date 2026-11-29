@@ -31,6 +31,7 @@ export function validatePatternProgram(program) {
     'woven-basic-dress':['bodice-front','bodice-back','skirt-front','skirt-back'],
     'woven-basic-trousers':['trouser-front','trouser-back','waistband'],
     'woven-basic-shirt':['bodice-front','bodice-back','sleeve','collar-stand','collar'],
+    'woven-modest-abaya':['bodice-front','bodice-back','sleeve','cuff'],
   };
   if (!program || program.version !== 1 || Object.keys(program).some(key => !['version','family','operations'].includes(key)) || !Object.hasOwn(rolesByFamily,program.family) || !Array.isArray(program.operations) || program.operations.length < 1 || program.operations.length > 60) fail('programInvalid');
   const known = new Set(['waist','hips','chest','height','inseam']); const points = new Set(); const pieces = new Set();
@@ -69,7 +70,9 @@ export function executePatternProgram(program, measurements) {
       ? ['waist', 'hips']
       : program.family === 'woven-basic-trousers'
         ? ['waist', 'hips', 'inseam']
-        : ['waist', 'hips', 'chest'];
+        : program.family === 'woven-modest-abaya'
+          ? ['chest', 'hips']
+          : ['waist', 'hips', 'chest'];
   if (!measurements || !required.every(key => Number.isFinite(measurements[key]) && measurements[key] > 20 && measurements[key] < 200)) fail('programMeasurements');
   const values = Object.assign(Object.create(null), measurements), points = Object.create(null), lines = [], pieces = [];
   for (const op of program.operations) {
@@ -124,26 +127,30 @@ export function createWovenALineSkirtProgram(length) {
 }
 
 export function createWovenBasicBodiceProgram(options = {}) {
-  const darts = options?.darts ?? 'none';
-  if (!['none', 'waist'].includes(darts)) fail('programInvalid');
-  if (darts === 'none') {
-    return {version:1,family:'woven-basic-bodice',operations:[
-      {op:'defineVariable',name:'chestQuarter',formula:'chest/4+2'}, {op:'defineVariable',name:'waistQuarter',formula:'waist/4+2'}, {op:'defineVariable',name:'bodiceLength',formula:'42'},
-      {op:'placePoint',name:'frontNeck',x:'0',y:'8'}, {op:'placePoint',name:'frontShoulder',x:'3',y:'0'}, {op:'placePoint',name:'frontArmhole',x:'chestQuarter-3',y:'0'}, {op:'placePoint',name:'frontUnderarm',x:'chestQuarter',y:'12'}, {op:'placePoint',name:'frontSideWaist',x:'waistQuarter',y:'bodiceLength'}, {op:'placePoint',name:'frontFoldWaist',x:'0',y:'bodiceLength'}, {op:'placePoint',name:'frontGrainTop',x:'waistQuarter/2',y:'12'}, {op:'placePoint',name:'frontGrainBottom',x:'waistQuarter/2',y:'bodiceLength-5'},
-      {op:'promotePiece',id:'front',name:'Basic woven bodice front',nameAr:'أمام صدّار منسوج أساسي',pointLoop:['frontNeck','frontShoulder','frontArmhole','frontUnderarm','frontSideWaist','frontFoldWaist'],grain:['frontGrainTop','frontGrainBottom']}, {op:'setPieceRole',piece:'front',role:'bodice-front',cutOnFold:true,quantity:1}, {op:'setPieceConstruction',piece:'front',notchPoints:['frontUnderarm'],edges:[{from:'frontUnderarm',to:'frontSideWaist',seamId:'bodice-side'}]},
-      {op:'placePoint',name:'backNeck',x:'0',y:'55'}, {op:'placePoint',name:'backShoulder',x:'3',y:'55'}, {op:'placePoint',name:'backArmhole',x:'chestQuarter-3',y:'55'}, {op:'placePoint',name:'backUnderarm',x:'chestQuarter',y:'67'}, {op:'placePoint',name:'backSideWaist',x:'waistQuarter',y:'bodiceLength+55'}, {op:'placePoint',name:'backFoldWaist',x:'0',y:'bodiceLength+55'}, {op:'placePoint',name:'backGrainTop',x:'waistQuarter/2',y:'67'}, {op:'placePoint',name:'backGrainBottom',x:'waistQuarter/2',y:'bodiceLength+50'},
-      {op:'promotePiece',id:'back',name:'Basic woven bodice back',nameAr:'خلف صدّار منسوج أساسي',pointLoop:['backNeck','backShoulder','backArmhole','backUnderarm','backSideWaist','backFoldWaist'],grain:['backGrainTop','backGrainBottom']}, {op:'setPieceRole',piece:'back',role:'bodice-back',cutOnFold:true,quantity:1}, {op:'setPieceConstruction',piece:'back',notchPoints:['backUnderarm'],edges:[{from:'backUnderarm',to:'backSideWaist',seamId:'bodice-side'}]},
-    ]};
-  }
-  return {version:1,family:'woven-basic-bodice',operations:[
-    {op:'defineVariable',name:'chestQuarter',formula:'chest/4+2'}, {op:'defineVariable',name:'waistQuarter',formula:'waist/4+4.4'}, {op:'defineVariable',name:'bodiceLength',formula:'42'}, {op:'defineVariable',name:'dartHalf',formula:'1.2'},
-    {op:'placePoint',name:'frontNeck',x:'0',y:'8'}, {op:'placePoint',name:'frontShoulder',x:'3',y:'0'}, {op:'placePoint',name:'frontArmhole',x:'chestQuarter-3',y:'0'}, {op:'placePoint',name:'frontUnderarm',x:'chestQuarter',y:'12'}, {op:'placePoint',name:'frontSideWaist',x:'waistQuarter',y:'bodiceLength'}, {op:'placePoint',name:'frontFoldWaist',x:'0',y:'bodiceLength'}, {op:'placePoint',name:'frontGrainTop',x:'waistQuarter*0.22',y:'12'}, {op:'placePoint',name:'frontGrainBottom',x:'waistQuarter*0.22',y:'bodiceLength-5'},
-    {op:'placePoint',name:'frontDartApex',x:'waistQuarter*0.46',y:'24'}, {op:'placePoint',name:'frontDartL',x:'waistQuarter*0.46-dartHalf',y:'bodiceLength'}, {op:'placePoint',name:'frontDartR',x:'waistQuarter*0.46+dartHalf',y:'bodiceLength'},
-    {op:'promotePiece',id:'front',name:'Basic woven bodice front',nameAr:'أمام صدّار منسوج أساسي',pointLoop:['frontNeck','frontShoulder','frontArmhole','frontUnderarm','frontSideWaist','frontFoldWaist'],grain:['frontGrainTop','frontGrainBottom']}, {op:'setPieceRole',piece:'front',role:'bodice-front',cutOnFold:true,quantity:1}, {op:'setPieceConstruction',piece:'front',notchPoints:['frontUnderarm'],edges:[{from:'frontUnderarm',to:'frontSideWaist',seamId:'bodice-side'}]}, {op:'addDart',piece:'front',apex:'frontDartApex',legA:'frontDartL',legC:'frontDartR'},
-    {op:'placePoint',name:'backNeck',x:'0',y:'55'}, {op:'placePoint',name:'backShoulder',x:'3',y:'55'}, {op:'placePoint',name:'backArmhole',x:'chestQuarter-3',y:'55'}, {op:'placePoint',name:'backUnderarm',x:'chestQuarter',y:'67'}, {op:'placePoint',name:'backSideWaist',x:'waistQuarter',y:'bodiceLength+55'}, {op:'placePoint',name:'backFoldWaist',x:'0',y:'bodiceLength+55'}, {op:'placePoint',name:'backGrainTop',x:'waistQuarter*0.22',y:'67'}, {op:'placePoint',name:'backGrainBottom',x:'waistQuarter*0.22',y:'bodiceLength+50'},
-    {op:'placePoint',name:'backDartApex',x:'waistQuarter*0.46',y:'77'}, {op:'placePoint',name:'backDartL',x:'waistQuarter*0.46-dartHalf',y:'bodiceLength+55'}, {op:'placePoint',name:'backDartR',x:'waistQuarter*0.46+dartHalf',y:'bodiceLength+55'},
-    {op:'promotePiece',id:'back',name:'Basic woven bodice back',nameAr:'خلف صدّار منسوج أساسي',pointLoop:['backNeck','backShoulder','backArmhole','backUnderarm','backSideWaist','backFoldWaist'],grain:['backGrainTop','backGrainBottom']}, {op:'setPieceRole',piece:'back',role:'bodice-back',cutOnFold:true,quantity:1}, {op:'setPieceConstruction',piece:'back',notchPoints:['backUnderarm'],edges:[{from:'backUnderarm',to:'backSideWaist',seamId:'bodice-side'}]}, {op:'addDart',piece:'back',apex:'backDartApex',legA:'backDartL',legC:'backDartR'},
-  ]};
+    const darts = options?.darts ?? 'none';
+    if (!['none', 'waist'].includes(darts)) fail('programInvalid');
+    if (darts === 'none') {
+        return {
+            version: 1, family: 'woven-basic-bodice', operations: [
+                { op: 'defineVariable', name: 'chestQuarter', formula: 'chest/4+2' }, { op: 'defineVariable', name: 'waistQuarter', formula: 'waist/4+2' }, { op: 'defineVariable', name: 'bodiceLength', formula: '42' },
+                { op: 'placePoint', name: 'frontNeck', x: '0', y: '8' }, { op: 'placePoint', name: 'frontShoulder', x: '3', y: '0' }, { op: 'placePoint', name: 'frontArmhole', x: 'chestQuarter-3', y: '0' }, { op: 'placePoint', name: 'frontUnderarm', x: 'chestQuarter', y: '12' }, { op: 'placePoint', name: 'frontSideWaist', x: 'waistQuarter', y: 'bodiceLength' }, { op: 'placePoint', name: 'frontFoldWaist', x: '0', y: 'bodiceLength' }, { op: 'placePoint', name: 'frontGrainTop', x: 'waistQuarter/2', y: '12' }, { op: 'placePoint', name: 'frontGrainBottom', x: 'waistQuarter/2', y: 'bodiceLength-5' },
+                { op: 'promotePiece', id: 'front', name: 'Basic woven bodice front', nameAr: 'أمام صدّار منسوج أساسي', pointLoop: ['frontNeck', 'frontShoulder', 'frontArmhole', 'frontUnderarm', 'frontSideWaist', 'frontFoldWaist'], grain: ['frontGrainTop', 'frontGrainBottom'] }, { op: 'setPieceRole', piece: 'front', role: 'bodice-front', cutOnFold: true, quantity: 1 }, { op: 'setPieceConstruction', piece: 'front', notchPoints: ['frontUnderarm'], edges: [{ from: 'frontUnderarm', to: 'frontSideWaist', seamId: 'bodice-side' }] },
+                { op: 'placePoint', name: 'backNeck', x: '0', y: '55' }, { op: 'placePoint', name: 'backShoulder', x: '3', y: '55' }, { op: 'placePoint', name: 'backArmhole', x: 'chestQuarter-3', y: '55' }, { op: 'placePoint', name: 'backUnderarm', x: 'chestQuarter', y: '67' }, { op: 'placePoint', name: 'backSideWaist', x: 'waistQuarter', y: 'bodiceLength+55' }, { op: 'placePoint', name: 'backFoldWaist', x: '0', y: 'bodiceLength+55' }, { op: 'placePoint', name: 'backGrainTop', x: 'waistQuarter/2', y: '67' }, { op: 'placePoint', name: 'backGrainBottom', x: 'waistQuarter/2', y: 'bodiceLength+50' },
+                { op: 'promotePiece', id: 'back', name: 'Basic woven bodice back', nameAr: 'خلف صدّار منسوج أساسي', pointLoop: ['backNeck', 'backShoulder', 'backArmhole', 'backUnderarm', 'backSideWaist', 'backFoldWaist'], grain: ['backGrainTop', 'backGrainBottom'] }, { op: 'setPieceRole', piece: 'back', role: 'bodice-back', cutOnFold: true, quantity: 1 }, { op: 'setPieceConstruction', piece: 'back', notchPoints: ['backUnderarm'], edges: [{ from: 'backUnderarm', to: 'backSideWaist', seamId: 'bodice-side' }] },
+            ]
+        };
+    }
+    return {
+        version: 1, family: 'woven-basic-bodice', operations: [
+            { op: 'defineVariable', name: 'chestQuarter', formula: 'chest/4+2' }, { op: 'defineVariable', name: 'waistQuarter', formula: 'waist/4+4.4' }, { op: 'defineVariable', name: 'bodiceLength', formula: '42' }, { op: 'defineVariable', name: 'dartHalf', formula: '1.2' },
+            { op: 'placePoint', name: 'frontNeck', x: '0', y: '8' }, { op: 'placePoint', name: 'frontShoulder', x: '3', y: '0' }, { op: 'placePoint', name: 'frontArmhole', x: 'chestQuarter-3', y: '0' }, { op: 'placePoint', name: 'frontUnderarm', x: 'chestQuarter', y: '12' }, { op: 'placePoint', name: 'frontSideWaist', x: 'waistQuarter', y: 'bodiceLength' }, { op: 'placePoint', name: 'frontFoldWaist', x: '0', y: 'bodiceLength' }, { op: 'placePoint', name: 'frontGrainTop', x: 'waistQuarter*0.22', y: '12' }, { op: 'placePoint', name: 'frontGrainBottom', x: 'waistQuarter*0.22', y: 'bodiceLength-5' },
+            { op: 'placePoint', name: 'frontDartApex', x: 'waistQuarter*0.46', y: '24' }, { op: 'placePoint', name: 'frontDartL', x: 'waistQuarter*0.46-dartHalf', y: 'bodiceLength' }, { op: 'placePoint', name: 'frontDartR', x: 'waistQuarter*0.46+dartHalf', y: 'bodiceLength' },
+            { op: 'promotePiece', id: 'front', name: 'Basic woven bodice front', nameAr: 'أمام صدّار منسوج أساسي', pointLoop: ['frontNeck', 'frontShoulder', 'frontArmhole', 'frontUnderarm', 'frontSideWaist', 'frontFoldWaist'], grain: ['frontGrainTop', 'frontGrainBottom'] }, { op: 'setPieceRole', piece: 'front', role: 'bodice-front', cutOnFold: true, quantity: 1 }, { op: 'setPieceConstruction', piece: 'front', notchPoints: ['frontUnderarm'], edges: [{ from: 'frontUnderarm', to: 'frontSideWaist', seamId: 'bodice-side' }] }, { op: 'addDart', piece: 'front', apex: 'frontDartApex', legA: 'frontDartL', legC: 'frontDartR' },
+            { op: 'placePoint', name: 'backNeck', x: '0', y: '55' }, { op: 'placePoint', name: 'backShoulder', x: '3', y: '55' }, { op: 'placePoint', name: 'backArmhole', x: 'chestQuarter-3', y: '55' }, { op: 'placePoint', name: 'backUnderarm', x: 'chestQuarter', y: '67' }, { op: 'placePoint', name: 'backSideWaist', x: 'waistQuarter', y: 'bodiceLength+55' }, { op: 'placePoint', name: 'backFoldWaist', x: '0', y: 'bodiceLength+55' }, { op: 'placePoint', name: 'backGrainTop', x: 'waistQuarter*0.22', y: '67' }, { op: 'placePoint', name: 'backGrainBottom', x: 'waistQuarter*0.22', y: 'bodiceLength+50' },
+            { op: 'placePoint', name: 'backDartApex', x: 'waistQuarter*0.46', y: '77' }, { op: 'placePoint', name: 'backDartL', x: 'waistQuarter*0.46-dartHalf', y: 'bodiceLength+55' }, { op: 'placePoint', name: 'backDartR', x: 'waistQuarter*0.46+dartHalf', y: 'bodiceLength+55' },
+            { op: 'promotePiece', id: 'back', name: 'Basic woven bodice back', nameAr: 'خلف صدّار منسوج أساسي', pointLoop: ['backNeck', 'backShoulder', 'backArmhole', 'backUnderarm', 'backSideWaist', 'backFoldWaist'], grain: ['backGrainTop', 'backGrainBottom'] }, { op: 'setPieceRole', piece: 'back', role: 'bodice-back', cutOnFold: true, quantity: 1 }, { op: 'setPieceConstruction', piece: 'back', notchPoints: ['backUnderarm'], edges: [{ from: 'backUnderarm', to: 'backSideWaist', seamId: 'bodice-side' }] }, { op: 'addDart', piece: 'back', apex: 'backDartApex', legA: 'backDartL', legC: 'backDartR' },
+        ]
+    };
 }
 
 export function createWovenBasicDressProgram(length) {
@@ -394,6 +401,121 @@ export function createWovenBasicShirtProgram(length = 'regular', sleeve = 'long'
                 notchPoints: [],
                 edges: [{ from: 'leafBaseL', to: 'leafBaseR', seamId: 'collar-stand-top' }],
             },
+        ],
+    };
+}
+
+export function createWovenModestAbayaProgram(length = 'regular', sleeve = 'wide') {
+    const abayaLen = ({ short: 125, regular: 138, long: 150 })[length];
+    const sleeveWidthScale = ({ wide: 0.82, fitted: 0.52 })[sleeve];
+    if (!abayaLen || !sleeveWidthScale) fail('programInvalid');
+    return {
+        version: 1,
+        family: 'woven-modest-abaya',
+        operations: [
+            { op: 'defineVariable', name: 'chestQuarter', formula: 'chest/4+4.5' },
+            { op: 'defineVariable', name: 'hemQuarter', formula: 'hips/4+9.5' },
+            { op: 'defineVariable', name: 'abayaLen', formula: String(abayaLen) },
+            { op: 'defineVariable', name: 'armDepth', formula: '20' },
+            { op: 'defineVariable', name: 'sleeveLen', formula: '58' },
+            { op: 'defineVariable', name: 'sleeveHalf', formula: 'chestQuarter*0.72' },
+            { op: 'defineVariable', name: 'cuffHalf', formula: `chestQuarter*${sleeveWidthScale}` },
+
+            { op: 'placePoint', name: 'frontNeck', x: '0', y: '6.5' },
+            { op: 'placePoint', name: 'frontHps', x: 'chestQuarter*0.30', y: '0' },
+            { op: 'placePoint', name: 'frontNeckC1', x: 'chestQuarter*0.14', y: '6.5' },
+            { op: 'placePoint', name: 'frontNeckC2', x: 'chestQuarter*0.26', y: '3.2' },
+            { op: 'placePoint', name: 'frontShoulderTip', x: 'chestQuarter-2', y: '2.2' },
+            { op: 'placePoint', name: 'frontUnderarm', x: 'chestQuarter', y: 'armDepth' },
+            { op: 'placePoint', name: 'frontSideHem', x: 'hemQuarter', y: 'abayaLen' },
+            { op: 'placePoint', name: 'frontFoldHem', x: '0', y: 'abayaLen' },
+            { op: 'placePoint', name: 'frontGrainTop', x: 'chestQuarter*0.45', y: '12' },
+            { op: 'placePoint', name: 'frontGrainBottom', x: 'chestQuarter*0.45', y: 'abayaLen-8' },
+            {
+                op: 'promotePiece',
+                id: 'front',
+                name: 'Modest woven abaya front',
+                nameAr: 'أمام عباية منسوجة محتشمة',
+                pointLoop: ['frontNeck', 'frontHps', 'frontShoulderTip', 'frontUnderarm', 'frontSideHem', 'frontFoldHem'],
+                grain: ['frontGrainTop', 'frontGrainBottom'],
+            },
+            { op: 'setPieceRole', piece: 'front', role: 'bodice-front', cutOnFold: true, quantity: 1 },
+            { op: 'addCurve', piece: 'front', from: 'frontNeck', to: 'frontHps', c1: 'frontNeckC1', c2: 'frontNeckC2' },
+            {
+                op: 'setPieceConstruction',
+                piece: 'front',
+                notchPoints: ['frontUnderarm'],
+                edges: [
+                    { from: 'frontHps', to: 'frontShoulderTip', seamId: 'abaya-shoulder' },
+                    { from: 'frontUnderarm', to: 'frontSideHem', seamId: 'abaya-side' },
+                ],
+            },
+
+            { op: 'placePoint', name: 'backNeck', x: '0', y: 'abayaLen+18.2' },
+            { op: 'placePoint', name: 'backHps', x: 'chestQuarter*0.30', y: 'abayaLen+16' },
+            { op: 'placePoint', name: 'backNeckC1', x: 'chestQuarter*0.14', y: 'abayaLen+18.2' },
+            { op: 'placePoint', name: 'backNeckC2', x: 'chestQuarter*0.26', y: 'abayaLen+17.2' },
+            { op: 'placePoint', name: 'backShoulderTip', x: 'chestQuarter-2', y: 'abayaLen+18.2' },
+            { op: 'placePoint', name: 'backUnderarm', x: 'chestQuarter', y: 'abayaLen+16+armDepth' },
+            { op: 'placePoint', name: 'backSideHem', x: 'hemQuarter', y: 'abayaLen*2+16' },
+            { op: 'placePoint', name: 'backFoldHem', x: '0', y: 'abayaLen*2+16' },
+            { op: 'placePoint', name: 'backGrainTop', x: 'chestQuarter*0.45', y: 'abayaLen+28' },
+            { op: 'placePoint', name: 'backGrainBottom', x: 'chestQuarter*0.45', y: 'abayaLen*2+8' },
+            {
+                op: 'promotePiece',
+                id: 'back',
+                name: 'Modest woven abaya back',
+                nameAr: 'خلف عباية منسوجة محتشمة',
+                pointLoop: ['backNeck', 'backHps', 'backShoulderTip', 'backUnderarm', 'backSideHem', 'backFoldHem'],
+                grain: ['backGrainTop', 'backGrainBottom'],
+            },
+            { op: 'setPieceRole', piece: 'back', role: 'bodice-back', cutOnFold: true, quantity: 1 },
+            { op: 'addCurve', piece: 'back', from: 'backNeck', to: 'backHps', c1: 'backNeckC1', c2: 'backNeckC2' },
+            {
+                op: 'setPieceConstruction',
+                piece: 'back',
+                notchPoints: ['backUnderarm'],
+                edges: [
+                    { from: 'backHps', to: 'backShoulderTip', seamId: 'abaya-shoulder' },
+                    { from: 'backUnderarm', to: 'backSideHem', seamId: 'abaya-side' },
+                ],
+            },
+
+            { op: 'placePoint', name: 'slvCrown', x: 'hemQuarter+18+sleeveHalf', y: '0' },
+            { op: 'placePoint', name: 'slvBicepR', x: 'hemQuarter+18+sleeveHalf*2', y: '11' },
+            { op: 'placePoint', name: 'slvWristR', x: 'hemQuarter+18+sleeveHalf+cuffHalf', y: 'sleeveLen' },
+            { op: 'placePoint', name: 'slvWristL', x: 'hemQuarter+18+sleeveHalf-cuffHalf', y: 'sleeveLen' },
+            { op: 'placePoint', name: 'slvBicepL', x: 'hemQuarter+18', y: '11' },
+            { op: 'placePoint', name: 'slvGrainTop', x: 'hemQuarter+18+sleeveHalf', y: '13' },
+            { op: 'placePoint', name: 'slvGrainBottom', x: 'hemQuarter+18+sleeveHalf', y: 'sleeveLen-4' },
+            {
+                op: 'promotePiece',
+                id: 'sleeve',
+                name: 'Abaya sleeve',
+                nameAr: 'كم العباية',
+                pointLoop: ['slvCrown', 'slvBicepR', 'slvWristR', 'slvWristL', 'slvBicepL'],
+                grain: ['slvGrainTop', 'slvGrainBottom'],
+            },
+            { op: 'setPieceRole', piece: 'sleeve', role: 'sleeve', cutOnFold: false, quantity: 2 },
+            { op: 'setPieceConstruction', piece: 'sleeve', notchPoints: ['slvCrown'], edges: [] },
+
+            { op: 'placePoint', name: 'cuffTL', x: 'hemQuarter+18', y: 'sleeveLen+10' },
+            { op: 'placePoint', name: 'cuffTM', x: 'hemQuarter+18+cuffHalf', y: 'sleeveLen+10' },
+            { op: 'placePoint', name: 'cuffTR', x: 'hemQuarter+18+cuffHalf*2', y: 'sleeveLen+10' },
+            { op: 'placePoint', name: 'cuffBR', x: 'hemQuarter+18+cuffHalf*2', y: 'sleeveLen+18' },
+            { op: 'placePoint', name: 'cuffBL', x: 'hemQuarter+18', y: 'sleeveLen+18' },
+            { op: 'placePoint', name: 'cuffGrainL', x: 'hemQuarter+20', y: 'sleeveLen+14' },
+            { op: 'placePoint', name: 'cuffGrainR', x: 'hemQuarter+16+cuffHalf*2', y: 'sleeveLen+14' },
+            {
+                op: 'promotePiece',
+                id: 'cuff',
+                name: 'Abaya sleeve cuff',
+                nameAr: 'سوار كم العباية',
+                pointLoop: ['cuffTL', 'cuffTM', 'cuffTR', 'cuffBR', 'cuffBL'],
+                grain: ['cuffGrainL', 'cuffGrainR'],
+            },
+            { op: 'setPieceRole', piece: 'cuff', role: 'cuff', cutOnFold: false, quantity: 2 },
+            { op: 'setPieceConstruction', piece: 'cuff', notchPoints: ['cuffTM'], edges: [] },
         ],
     };
 }

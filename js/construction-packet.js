@@ -1,16 +1,87 @@
 // P7-05: a portable, honest construction handoff for supported drafts.
 // It reports declared geometry and cut intent; it never upgrades evidence
 // into maker, fit, or production approval.
+import { renderTechnicalFlatFromPieces } from './pattern-flat.js';
+
 const clone = value => JSON.parse(JSON.stringify(value));
 const skirtRoles = new Set(['skirt-front', 'skirt-back', 'waistband']);
 const bodiceRoles = new Set(['bodice-front', 'bodice-back']);
 const shirtRoles = new Set(['bodice-front', 'bodice-back', 'sleeve', 'collar-stand', 'collar']);
+const abayaRoles = new Set(['bodice-front', 'bodice-back', 'sleeve', 'cuff']);
 const dressRoles = new Set(['bodice-front', 'bodice-back', 'skirt-front', 'skirt-back']);
 const trouserRoles = new Set(['trouser-front', 'trouser-back', 'waistband']);
 const STANDARD_LIMITATIONS = [
-  'This packet does not calculate fabric consumption or validate seam allowance offsets.',
-  'It does not verify material behavior, fit, assembly, grading, maker review, or a sewn sample.',
+  'Bounding-shelf fabric yardage is an indicative geometric estimate only; it excludes directional nap, plaid/stripe matching, and fabric shrinkage testing.',
+  'This packet does not validate seam allowance offsets or prove physical fit, assembly, grading, maker review, or a sewn sample.',
 ];
+
+export function estimateFabricAndNotions(pieces, { fabricWidthCm = 150, seamAllowanceCm = 1, family = null } = {}) {
+  const arr = Array.isArray(pieces) ? pieces : [];
+  const widthCm = Number.isFinite(fabricWidthCm) && fabricWidthCm >= 40 ? fabricWidthCm : 150;
+  const sa = Number.isFinite(seamAllowanceCm) && seamAllowanceCm >= 0 ? seamAllowanceCm : 1;
+  const rects = [];
+  let areaCm2 = 0;
+
+  for (const p of arr) {
+    const o = Array.isArray(p?.outline) ? p.outline : [];
+    if (o.length < 3) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const pt of o) {
+      if (!Array.isArray(pt) || pt.length < 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) continue;
+      if (pt[0] < minX) minX = pt[0];
+      if (pt[0] > maxX) maxX = pt[0];
+      if (pt[1] < minY) minY = pt[1];
+      if (pt[1] > maxY) maxY = pt[1];
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) continue;
+    const rawW = Math.max(1, maxX - minX);
+    const rawH = Math.max(1, maxY - minY);
+    const fullW = (p?.cutOnFold ? rawW * 2 : rawW) + 2 * sa;
+    const fullH = rawH + 2 * sa;
+    const qty = Number.isInteger(p?.quantity) && p.quantity > 0 ? Math.min(p.quantity, 8) : 1;
+    for (let i = 0; i < qty; i++) {
+      areaCm2 += fullW * fullH;
+      rects.push({ w: fullW, h: fullH });
+    }
+  }
+
+  rects.sort((a, b) => b.h - a.h || b.w - a.w);
+  let rowX = 0;
+  let rowH = 0;
+  let totalHeightCm = 0;
+  for (const r of rects) {
+    const rw = Math.min(widthCm, r.w);
+    if (rowX + rw > widthCm && rowX > 0) {
+      totalHeightCm += rowH;
+      rowX = 0;
+      rowH = 0;
+    }
+    rowX += rw;
+    if (r.h > rowH) rowH = r.h;
+  }
+  totalHeightCm += rowH;
+
+  const bufferedCm = totalHeightCm * 1.1;
+  const estimatedMeters = bufferedCm > 0 ? Math.ceil((bufferedCm / 100) * 20) / 20 : 0;
+  const fabricEstimate = {
+    fabricWidthCm: widthCm,
+    estimatedMeters: +estimatedMeters.toFixed(2),
+    estimatedCm: Math.round(estimatedMeters * 100),
+    pieceAreaSqM: +(areaCm2 / 10000).toFixed(3),
+    method: 'bounding-shelf-10pct-buffer',
+  };
+
+  const notionsByFamily = {
+    'woven-a-line-skirt': ['All-purpose polyester thread spool (matching shade)', 'Zipper & hook-and-eye closure (verify placement with maker)', 'Fusible waistband interfacing (strip matching waist circumference)'],
+    'woven-basic-bodice': ['All-purpose polyester thread spool (matching shade)', 'Bias neck/armhole finishing tape or facing interfacing (maker review)'],
+    'woven-basic-dress': ['All-purpose polyester thread spool (matching shade)', 'Invisible or center-back dress zipper (maker review)'],
+    'woven-basic-trousers': ['All-purpose polyester thread spool (matching shade)', 'Trouser zipper fly set & waistband hook/bar closure (maker review)', 'Fusible waistband interfacing'],
+    'woven-basic-shirt': ['All-purpose polyester thread spool (matching shade)', 'Lightweight fusible collar & stand interfacing', '7–8 shirt buttons (~11 mm, verify placket spacing)'],
+    'woven-modest-abaya': ['All-purpose polyester thread spool (matching shade)', 'Optional cuff interfacing & front snap/hook closures (maker choice)'],
+  };
+  const notionsEstimate = (notionsByFamily[family] || ['All-purpose polyester thread spool']).slice();
+  return { fabricEstimate, notionsEstimate };
+}
 
 function edgeLength(piece, edge) {
   const outline = piece?.outline;
@@ -74,6 +145,7 @@ export function createConstructionPacket(project) {
     const bodiceSide = seams.find(seam => seam.id === 'dress-bodice-side');
     const skirtSide = seams.find(seam => seam.id === 'dress-skirt-side');
     const checked = !!(bodiceSide?.declared && skirtSide?.declared);
+    const { fabricEstimate, notionsEstimate } = estimateFabricAndNotions(dressPieces, { seamAllowanceCm: seamAllowanceCm ?? 1, family: 'woven-basic-dress' });
     return clone({
       schema: 'berrystudio.construction-packet.v1',
       supported: true,
@@ -82,6 +154,9 @@ export function createConstructionPacket(project) {
       patternConfiguration: project?.patternConfiguration || null,
       cutList: buildCutList(dressPieces),
       declaredSeams: seams,
+      fabricEstimate,
+      notionsEstimate,
+      technicalFlatSvg: renderTechnicalFlatFromPieces(dressPieces, 'woven-basic-dress'),
       instructions: [
         { step: 1, instruction: 'Cut bodice front, bodice back, skirt front, and skirt back on the fold, respecting declared grainlines.' },
         { step: 2, instruction: 'Transfer the declared underarm and skirt side-seam notches before assembly.' },
@@ -124,6 +199,7 @@ export function createConstructionPacket(project) {
     const shirtSide = seams.find(seam => seam.id === 'shirt-side');
     const collarTop = seams.find(seam => seam.id === 'collar-stand-top');
     const checked = !!(shirtShoulder?.declared && shirtSide?.declared && collarTop?.declared);
+    const { fabricEstimate, notionsEstimate } = estimateFabricAndNotions(shirtPieces, { seamAllowanceCm: seamAllowanceCm ?? 1.5, family: 'woven-basic-shirt' });
     return clone({
       schema: 'berrystudio.construction-packet.v1',
       supported: true,
@@ -132,6 +208,9 @@ export function createConstructionPacket(project) {
       patternConfiguration: project?.patternConfiguration || null,
       cutList: buildCutList(shirtPieces),
       declaredSeams: seams,
+      fabricEstimate,
+      notionsEstimate,
+      technicalFlatSvg: renderTechnicalFlatFromPieces(shirtPieces, 'woven-basic-shirt'),
       instructions: [
         { step: 1, instruction: 'Cut the shirt front and back on the fold, plus 2 sleeves, 2 collar stands, and 2 shirt collar leaves respecting grainlines.' },
         { step: 2, instruction: 'Fuse interfacing to the upper collar leaf and outer collar stand before assembly.' },
@@ -154,6 +233,57 @@ export function createConstructionPacket(project) {
     });
   }
 
+  const abayaPieces = rawPieces.filter(piece => abayaRoles.has(piece?.role));
+  const abayaSupported = !hasLowerRoles && (
+    configFamily === 'woven-modest-abaya'
+    || programFamily === 'woven-modest-abaya'
+    || (
+      abayaPieces.some(piece => piece.role === 'bodice-front')
+      && abayaPieces.some(piece => piece.role === 'bodice-back')
+      && abayaPieces.some(piece => piece.role === 'sleeve')
+      && abayaPieces.some(piece => piece.role === 'cuff')
+      && !rawPieces.some(piece => piece?.role === 'collar-stand')
+    )
+  );
+
+  if (abayaSupported) {
+    const seams = declaredSeams(abayaPieces);
+    const abayaShoulder = seams.find(seam => seam.id === 'abaya-shoulder');
+    const abayaSide = seams.find(seam => seam.id === 'abaya-side');
+    const checked = !!(abayaShoulder?.declared && abayaSide?.declared);
+    const { fabricEstimate, notionsEstimate } = estimateFabricAndNotions(abayaPieces, { seamAllowanceCm: seamAllowanceCm ?? 1.5, family: 'woven-modest-abaya' });
+    return clone({
+      schema: 'berrystudio.construction-packet.v1',
+      supported: true,
+      family: 'woven-modest-abaya',
+      seamAllowanceCm,
+      patternConfiguration: project?.patternConfiguration || null,
+      cutList: buildCutList(abayaPieces),
+      declaredSeams: seams,
+      fabricEstimate,
+      notionsEstimate,
+      technicalFlatSvg: renderTechnicalFlatFromPieces(abayaPieces, 'woven-modest-abaya'),
+      instructions: [
+        { step: 1, instruction: 'Cut modest abaya front and back on the fold (or add center-front overlap allowance if cutting an open-front abaya), plus 2 sleeves and 2 cuffs.' },
+        { step: 2, instruction: 'Transfer underarm and sleeve-crown notches cleanly before joining seams.' },
+        { step: 3, instruction: checked ? 'Join the declared abaya shoulder seams (`abaya-shoulder`) right sides together and finish neckline edge.' : 'Review declared abaya shoulder seam pairings before sewing.' },
+        { step: 4, instruction: 'Set the sleeves into the armscye matching the sleeve crown notch; sleeve-cap ease and armhole binding remain maker-verified.' },
+        { step: 5, instruction: checked ? 'Sew the declared full abaya side seams (`abaya-side`) and underarm sleeve seam continuously from cuff to hem.' : 'Align full side-seam underarm notches before closing side seams.' },
+        { step: 6, instruction: 'Attach cuffs at sleeve wrists, test drape sweep, and record maker/sample sign-off before final cutting.' },
+      ],
+      readiness: {
+        stage: checked ? 'geometry-checked' : 'draft',
+        geometry: checked ? 'declared-abaya-seams' : 'incomplete',
+        armholeAndCuffJoin: 'not-verified',
+        frontOpeningAndNeckline: 'not-verified',
+        makerApproval: null,
+        sampleApproval: null,
+        productionEligible: false,
+      },
+      limitations: STANDARD_LIMITATIONS,
+    });
+  }
+
   const bodicePieces = rawPieces.filter(piece => bodiceRoles.has(piece?.role));
   const bodiceSupported = !hasLowerRoles && (
     configFamily === 'woven-basic-bodice'
@@ -165,6 +295,7 @@ export function createConstructionPacket(project) {
     const seams = declaredSeams(bodicePieces);
     const bodiceSide = seams.find(seam => seam.id === 'bodice-side');
     const checked = !!bodiceSide?.declared;
+    const { fabricEstimate, notionsEstimate } = estimateFabricAndNotions(bodicePieces, { seamAllowanceCm: seamAllowanceCm ?? 1, family: 'woven-basic-bodice' });
     return clone({
       schema: 'berrystudio.construction-packet.v1',
       supported: true,
@@ -173,6 +304,9 @@ export function createConstructionPacket(project) {
       patternConfiguration: project?.patternConfiguration || null,
       cutList: buildCutList(bodicePieces),
       declaredSeams: seams,
+      fabricEstimate,
+      notionsEstimate,
+      technicalFlatSvg: renderTechnicalFlatFromPieces(bodicePieces, 'woven-basic-bodice'),
       instructions: [
         { step: 1, instruction: 'Cut the front and back bodice pieces on the fold, respecting declared grainlines.' },
         { step: 2, instruction: 'Transfer the declared underarm side-seam notches before assembly.' },
@@ -205,6 +339,7 @@ export function createConstructionPacket(project) {
     const inseam = seams.find(seam => seam.id === 'trouser-inseam');
     const waistband = trouserPieces.find(piece => piece.role === 'waistband');
     const checked = !!(outseam?.declared && inseam?.declared);
+    const { fabricEstimate, notionsEstimate } = estimateFabricAndNotions(trouserPieces, { seamAllowanceCm: seamAllowanceCm ?? 1, family: 'woven-basic-trousers' });
     return clone({
       schema: 'berrystudio.construction-packet.v1',
       supported: true,
@@ -213,6 +348,9 @@ export function createConstructionPacket(project) {
       patternConfiguration: project?.patternConfiguration || null,
       cutList: buildCutList(trouserPieces),
       declaredSeams: seams,
+      fabricEstimate,
+      notionsEstimate,
+      technicalFlatSvg: renderTechnicalFlatFromPieces(trouserPieces, 'woven-basic-trousers'),
       instructions: [
         { step: 1, instruction: 'Cut 2 front legs, 2 back legs, and 2 waistband pieces, respecting grainline alignment along each leg panel.' },
         { step: 2, instruction: 'Transfer the declared outseam and inseam knee notches before assembly.' },
@@ -249,6 +387,9 @@ export function createConstructionPacket(project) {
     { step: 4, instruction: waistband ? 'Waistband attachment and any closure remain review items because no waistband join or closure is declared in this draft.' : 'A waistband is not declared; resolve the waist finish before cutting.' },
     { step: 5, instruction: 'Confirm fit on a sample before final hemming or production cutting.' },
   ] : [];
+  const est = supported
+    ? estimateFabricAndNotions(pieces, { seamAllowanceCm: seamAllowanceCm ?? 1, family: 'woven-a-line-skirt' })
+    : { fabricEstimate: null, notionsEstimate: [] };
   return clone({
     schema: 'berrystudio.construction-packet.v1',
     supported,
@@ -257,6 +398,9 @@ export function createConstructionPacket(project) {
     patternConfiguration: project?.patternConfiguration || null,
     cutList: buildCutList(pieces),
     declaredSeams: seams,
+    fabricEstimate: est.fabricEstimate,
+    notionsEstimate: est.notionsEstimate,
+    technicalFlatSvg: supported ? renderTechnicalFlatFromPieces(pieces, 'woven-a-line-skirt') : null,
     instructions,
     readiness: {
       stage: !supported ? 'unsupported' : sideSeam?.declared ? 'geometry-checked' : 'draft',

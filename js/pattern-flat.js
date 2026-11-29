@@ -182,7 +182,7 @@ function firstNonEmpty(pieces, roles) {
 // classifyLegacy's own fallback is.
 const FRONT_NAME_RE = /front/i;
 function selectParts(pieces) {
-  let core = firstNonEmpty(pieces, ['bodice-front-center', 'front-panel', 'brief-front', 'shorts-front', 'bodice-front-side', 'cup']);
+  let core = firstNonEmpty(pieces, ['bodice-front-center', 'bodice-front', 'front-panel', 'brief-front', 'shorts-front', 'bodice-front-side', 'cup']);
   if (!core.length) {
     // A skirt/hip-only pattern (no bodice at all) — the skirt panel IS
     // the silhouette, not an accessory stacked below something else.
@@ -192,7 +192,7 @@ function selectParts(pieces) {
     // old role:'other' the FRONT_NAME_RE fallback below used to catch
     // these under) belongs in this same bucket — a trouser/shorts-only
     // pattern has no bodice either, and the leg panel IS the silhouette.
-    core = firstNonEmpty(pieces, ['skirt-front-gore', 'hip-panel-front', 'godet', 'trouser-front']);
+    core = firstNonEmpty(pieces, ['skirt-front-gore', 'skirt-front', 'hip-panel-front', 'godet', 'trouser-front']);
   }
   if (!core.length) {
     const other = pieces.filter((p) => (!p.role || p.role === 'other' || p.role === 'band') && p.name && FRONT_NAME_RE.test(p.name.en || ''));
@@ -202,7 +202,7 @@ function selectParts(pieces) {
     core: core[0] || null,
     extraCore: core.slice(1),
     side: byRole(pieces, 'bodice-front-side').filter((p) => p !== core[0]),
-    lower: firstNonEmpty(pieces, ['hip-panel-front', 'skirt-front-gore', 'godet', 'trouser-front'])[0] || null,
+    lower: firstNonEmpty(pieces, ['hip-panel-front', 'skirt-front', 'skirt-front-gore', 'godet', 'trouser-front'])[0] || null,
     lowerSide: [...byRole(pieces, 'skirt-side-gore-left'), ...byRole(pieces, 'skirt-side-gore-right')],
     sleeve: firstNonEmpty(pieces, ['sleeve', 'sleeve-upper', 'cap-sleeve', 'puff-sleeve', 'butterfly-sleeve'])[0] || null,
     hood: byRole(pieces, 'hood')[0] || null,
@@ -566,4 +566,17 @@ export function _renderUncached(id, entry) {
   const svg = renderPatternFlat(id, entry);
   cache.delete(id);
   return svg;
+}
+
+// Render a standalone technical-flat SVG directly from any generated piece list
+// (e.g. Pattern Program configurator preview or Construction Packet handoff).
+export function renderTechnicalFlatFromPieces(pieces, idSeed = 'program-draft') {
+  try {
+    if (!Array.isArray(pieces) || !pieces.length) return null;
+    const parts = composePattern(pieces);
+    if (!parts || !parts.length) return null;
+    return partsToSvg(parts, colourwayFor(String(idSeed || 'program-draft')));
+  } catch {
+    return null;
+  }
 }

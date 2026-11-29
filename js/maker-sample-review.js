@@ -4,6 +4,7 @@
 
 import {
   assessDeclaredSeamConstruction,
+  assessWovenAbayaConstruction,
   assessWovenBodiceConstruction,
   assessWovenDressConstruction,
   assessWovenShirtConstruction,
@@ -103,15 +104,19 @@ export function assessConstructionForProject(project) {
     family === 'woven-basic-shirt'
     || (roles.includes('bodice-front') && roles.includes('bodice-back') && roles.includes('sleeve') && roles.includes('collar-stand') && roles.includes('collar') && !roles.some((r) => skirtRoles.has(r)) && !roles.includes('trouser-front') && !roles.includes('trouser-back'))
   );
-  const isBodice = !isDress && !isShirt && (
+  const isAbaya = !isDress && !isShirt && (
+    family === 'woven-modest-abaya'
+    || (roles.includes('bodice-front') && roles.includes('bodice-back') && roles.includes('sleeve') && roles.includes('cuff') && !roles.includes('collar-stand') && !roles.some((r) => skirtRoles.has(r)) && !roles.includes('trouser-front') && !roles.includes('trouser-back'))
+  );
+  const isBodice = !isDress && !isShirt && !isAbaya && (
     family === 'woven-basic-bodice'
     || (roles.includes('bodice-front') && roles.includes('bodice-back') && !roles.some((r) => skirtRoles.has(r)) && !roles.includes('trouser-front') && !roles.includes('trouser-back'))
   );
-  const isSkirt = !isDress && !isShirt && !isBodice && (
+  const isSkirt = !isDress && !isShirt && !isAbaya && !isBodice && (
     family === 'woven-a-line-skirt'
     || (roles.some((r) => skirtRoles.has(r)) && family !== 'woven-basic-trousers' && !roles.includes('trouser-front') && !roles.includes('trouser-back'))
   );
-  const isTrousers = !isDress && !isShirt && !isBodice && !isSkirt && (
+  const isTrousers = !isDress && !isShirt && !isAbaya && !isBodice && !isSkirt && (
     family === 'woven-basic-trousers'
     || (roles.includes('trouser-front') && roles.includes('trouser-back') && roles.includes('waistband'))
   );
@@ -120,15 +125,17 @@ export function assessConstructionForProject(project) {
     ? assessWovenDressConstruction(pieces)
     : isShirt
       ? assessWovenShirtConstruction(pieces)
-      : isBodice
-        ? assessWovenBodiceConstruction(pieces)
-        : isSkirt
-          ? assessWovenSkirtConstruction(pieces)
-          : isTrousers
-            ? assessWovenTrouserConstruction(pieces)
-            : hasDeclaredSeam
-              ? assessDeclaredSeamConstruction(pieces)
-              : { family: null, decision: 'not-applicable', checks: [], blockers: ['constructionFamilyUnsupported'], makerApproval: null, sampleApproval: null, productionEligible: false };
+      : isAbaya
+        ? assessWovenAbayaConstruction(pieces)
+        : isBodice
+          ? assessWovenBodiceConstruction(pieces)
+          : isSkirt
+            ? assessWovenSkirtConstruction(pieces)
+            : isTrousers
+              ? assessWovenTrouserConstruction(pieces)
+              : hasDeclaredSeam
+                ? assessDeclaredSeamConstruction(pieces)
+                : { family: null, decision: 'not-applicable', checks: [], blockers: ['constructionFamilyUnsupported'], makerApproval: null, sampleApproval: null, productionEligible: false };
 }
 
 export function resolveActiveApprovals(project) {

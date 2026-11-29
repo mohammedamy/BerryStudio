@@ -25,6 +25,9 @@ test('validator runs cleanly over every pattern in the library, reports what it 
   const failuresByCheck = {};
   const warningsByCheck = {};
   let crashed = 0;
+  let totalPieces = 0;
+  let piecesWithNotches = 0;
+  let easePassCount = 0;
 
   for (const id of ids) {
     const entry = PATTERNS[id];
@@ -33,7 +36,14 @@ test('validator runs cleanly over every pattern in the library, reports what it 
     let report;
     try {
       const pieces = entry.pieces(m);
+      for (const p of pieces) {
+        totalPieces++;
+        if (Array.isArray(p.notches) && p.notches.length > 0) piecesWithNotches++;
+      }
       report = run(pieces, { seamAllowanceCm: m.seam, bodyChestCm: m.chest, offsetPoly });
+      for (const pp of report.perPiece) {
+        if (pp.checks.ease?.status === 'pass') easePassCount++;
+      }
     } catch (e) {
       crashed++;
       console.log(`  ✖ ${id} threw: ${e.message}`);
@@ -70,6 +80,9 @@ test('validator runs cleanly over every pattern in the library, reports what it 
   }
   assert.equal(totals.fail, 0, `expected 0 validation failures across all 340 patterns, found ${totals.fail}`);
   assert.equal(totals.warn, 0, `expected 0 validation warnings across all 340 patterns, found ${totals.warn}`);
+  const notchCoveragePct = (100 * piecesWithNotches) / Math.max(1, totalPieces);
+  assert.ok(notchCoveragePct >= 95, `WP-67 notch coverage regression: ${notchCoveragePct.toFixed(1)}% < 95%`);
+  assert.ok(easePassCount >= 400, `WP-67 checked chest ease regression: ${easePassCount} < 400`);
 });
 
 test('front/back pairs with a declared role are reported "Verified", not "Heuristic"', () => {
@@ -115,6 +128,8 @@ test('front/back pairs with a declared role are reported "Verified", not "Heuris
   if (verified < 430) {
     throw new Error(`only ${verified} crossPiece pairs verified — expected at least 430 (99.3% across all 320 patterns)`);
   }
+  const pairingVerifiedPct = (100 * verified) / Math.max(1, verified + heuristic);
+  assert.ok(pairingVerifiedPct >= 98, `WP-67 cross-piece pairing regression: ${pairingVerifiedPct.toFixed(2)}% < 98%`);
 });
 
 test('every cubic Bézier curve segment and every notch across all 340 patterns matches its piece outline within 0.1 mm', () => {

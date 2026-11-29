@@ -94,6 +94,18 @@
       "language": "ar",
       "messages": ["قميص منسوج بطول عادي، صدر ٩٦ سم، خصر ٨٢ سم"],
       "expect": { "decision": "propose", "fields": { "family": "shirt", "length": "regular", "fabric": "woven", "chest": 96, "waist": 82 } }
+    },
+    {
+      "id": "en-supported-abaya",
+      "language": "en",
+      "messages": ["regular-length woven abaya, chest 96 cm, hips 104 cm"],
+      "expect": { "decision": "propose", "fields": { "family": "abaya", "length": "regular", "fabric": "woven", "chest": 96, "hips": 104 } }
+    },
+    {
+      "id": "ar-supported-abaya",
+      "language": "ar",
+      "messages": ["عباية منسوجة بطول عادي، صدر ٩٦ سم، أرداف ١٠٤ سم"],
+      "expect": { "decision": "propose", "fields": { "family": "abaya", "length": "regular", "fabric": "woven", "chest": 96, "hips": 104 } }
     }
   ]
 }

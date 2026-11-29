@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 test.use({ bypassCSP:false, serviceWorkers:'block' });
 
 async function start(page) {
@@ -145,4 +148,65 @@ test('a waist-darted woven bodice previews configuration diff and preserves dart
   expect(state.pieces.map(piece=>piece.darts.length)).toEqual([1,1]);
   await page.reload();
   await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.darts)).toBe('waist');
+});
+
+test('a modest woven abaya brief previews technical flat, sleeve diff, and persists after reload',async({page})=>{
+  await start(page);
+  const brief=page.locator('.design-brief');
+  await brief.locator('#briefMessage').fill('regular-length woven abaya, chest 96 cm, hips 104 cm');
+  await brief.getByRole('button',{name:'Update brief',exact:true}).click();
+  const program=page.locator('.pattern-program');
+  await expect(program.getByText('Ready to create a typed modest woven abaya program.',{exact:true})).toBeVisible();
+  await expect(program.locator('.program-technical-flat svg')).toBeVisible();
+  await program.locator('select[name="pattern-abaya-sleeve"]').selectOption('fitted');
+  await program.getByRole('button',{name:'Preview abaya program',exact:true}).click();
+  await expect(page.getByText('Configuration changes',{exact:true})).toBeVisible();
+  await expect(page.getByText('Sleeve: Wide draped cuff sleeve → Fitted cuff sleeve',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Declared abaya shoulder and side-seam lengths match\./)).toBeVisible();
+  await page.getByRole('button',{name:'Accept as new project',exact:true}).click();
+  const state=await page.evaluate(()=>window.Canvas.snapshotState());
+  expect(state.patternProgram.family).toBe('woven-modest-abaya');
+  expect(state.patternConfiguration).toMatchObject({family:'woven-modest-abaya',length:'regular',sleeve:'fitted'});
+  expect(state.pieces.map(piece=>piece.role)).toEqual(['bodice-front','bodice-back','sleeve','cuff']);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternConfiguration?.sleeve)).toBe('fitted');
+});
+
+test('WP-45 Save Project JSON download and Import Project upload round-trips geometry, brief, and program metadata',async({page})=>{
+  await start(page);
+  const brief=page.locator('.design-brief');
+  await brief.locator('#briefMessage').fill('regular-length woven abaya, chest 96 cm, hips 104 cm');
+  await brief.getByRole('button',{name:'Update brief',exact:true}).click();
+  const program=page.locator('.pattern-program');
+  await program.getByRole('button',{name:'Preview abaya program',exact:true}).click();
+  await page.getByRole('button',{name:'Accept as new project',exact:true}).click();
+
+  await page.locator('#projectBtn').click();
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Save Project (.json)',exact:true}).click();
+  const dl=await downloadPromise;
+  expect(dl.suggestedFilename()).toBe('berrystudio-project.json');
+  const dlPath=await dl.path();
+  const json=await readFile(dlPath,'utf8');
+  const exported=JSON.parse(json);
+  expect(exported.patternProgram.family).toBe('woven-modest-abaya');
+
+  await page.locator('#projectBtn').click();
+  await page.getByRole('button',{name:'New Project',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().pieces.length)).toBe(0);
+
+  const tmpJson=join(tmpdir(),`bs-roundtrip-${Date.now()}.json`);
+  await writeFile(tmpJson,json);
+  try {
+    await page.locator('#projectBtn').click();
+    const chooserPromise=page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:'Import Project…',exact:true}).click();
+    await (await chooserPromise).setFiles(tmpJson);
+    await expect.poll(()=>page.evaluate(()=>window.Canvas.snapshotState().patternProgram?.family)).toBe('woven-modest-abaya');
+    const restored=await page.evaluate(()=>window.Canvas.snapshotState());
+    expect(restored.pieces).toHaveLength(4);
+    expect(restored.brief.fields.family.value).toBe('abaya');
+  } finally {
+    await rm(tmpJson,{force:true});
+  }
 });

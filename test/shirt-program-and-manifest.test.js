@@ -136,6 +136,7 @@ test('release manifest matches sw.js v121 cache and precaches new Plan 7 modules
     'woven-basic-dress',
     'woven-basic-trousers',
     'woven-basic-shirt',
+    'woven-modest-abaya',
   ]);
   assert.equal(manifest.mannequinCatalog.totalCount, 44);
   assert.deepEqual(manifest.clothLab.fitMaps, ['none', 'strain', 'pressure', 'xray']);

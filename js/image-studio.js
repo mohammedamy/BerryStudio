@@ -43,8 +43,8 @@ export function selectStudioConcept(previous, id) {
 
 const CATEGORY_CONTEXT_EN = { women: 'womenswear', men: 'menswear', girls: 'girlswear', boys: 'boyswear' };
 const CATEGORY_CONTEXT_AR = { women: 'أزياء نسائية', men: 'أزياء رجالية', girls: 'أزياء بنات', boys: 'أزياء أولاد' };
-const BRIEF_FAMILY_EN = { skirt: 'A-line skirt', bodice: 'tailored sleeveless bodice', dress: 'waisted A-line dress', trousers: 'straight-leg tailored trousers', shirt: 'collared button-front shirt' };
-const BRIEF_FAMILY_AR = { skirt: 'تنورة بقصة A', bodice: 'صدّار مفصّل بدون أكمام', dress: 'فستان بقصة A عند الخصر', trousers: 'بنطلون بقصة مستقيمة', shirt: 'قميص بياقة وأزرار أمامية' };
+const BRIEF_FAMILY_EN = { skirt: 'A-line skirt', bodice: 'tailored sleeveless bodice', dress: 'waisted A-line dress', trousers: 'straight-leg tailored trousers', shirt: 'collared button-front shirt', abaya: 'flowing modest woven abaya with wide sleeves' };
+const BRIEF_FAMILY_AR = { skirt: 'تنورة بقصة A', bodice: 'صدّار مفصّل بدون أكمام', dress: 'فستان بقصة A عند الخصر', trousers: 'بنطلون بقصة مستقيمة', shirt: 'قميص بياقة وأزرار أمامية', abaya: 'عباية منسوجة محتشمة واسعة الأكمام' };
 const BRIEF_LENGTH_EN = { short: 'short knee-above', regular: 'classic regular-length', long: 'full ankle-length' };
 const BRIEF_LENGTH_AR = { short: 'قصير', regular: 'بطول كلاسيكي متوسط', long: 'طويل' };
 

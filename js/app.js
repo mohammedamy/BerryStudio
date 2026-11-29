@@ -38,7 +38,7 @@ import { mountDesignBrief } from './design-brief-panel.js';
 import { mountImageStudio } from './image-studio-panel.js';
 import { mountPatternProgram } from './pattern-program-panel.js';
 import { briefMatchesStyle } from './design-brief.js';
-import { assessWovenSkirtConstruction, assessWovenBodiceConstruction, assessWovenDressConstruction, assessWovenTrouserConstruction, assessWovenShirtConstruction } from './construction-acceptance.js';
+import { assessWovenSkirtConstruction, assessWovenBodiceConstruction, assessWovenDressConstruction, assessWovenTrouserConstruction, assessWovenShirtConstruction, assessWovenAbayaConstruction } from './construction-acceptance.js';
 import { createConstructionEvidenceRecord } from './construction-evidence-record.js';
 import { recordMakerReview, recordSampleApproval } from './maker-sample-review.js';
 import { computeQualityScorecard, createBlankPilotSessionRecord } from './quality-scorecard.js';
@@ -3133,6 +3133,8 @@ import {
       'dress-seams-checked': 'constructionEvidenceDressChecked',
       'declared-seams-checked': 'constructionEvidenceDeclaredChecked',
       'trouser-seams-checked': 'constructionEvidenceTrouserChecked',
+      'shirt-seams-checked': 'constructionEvidenceShirtChecked',
+      'abaya-seams-checked': 'constructionEvidenceAbayaChecked',
       'needs-construction-evidence': 'constructionEvidenceMissing',
       'not-applicable': 'constructionEvidenceUnavailable',
     }[report.assessment.decision] || 'constructionEvidenceMissing';
@@ -3153,6 +3155,9 @@ import {
       body.appendChild(list);
     }
     if (report.packet?.supported && Array.isArray(report.packet.instructions) && report.packet.instructions.length) {
+      if (report.packet.fabricEstimate?.estimatedMeters > 0) {
+        body.appendChild(el("p", "help-note", T("constructionPacketFabricSummary").replace("{meters}", String(report.packet.fabricEstimate.estimatedMeters))));
+      }
       body.appendChild(el("h3", null, T("constructionEvidencePacketSteps")));
       const list = el("ol");
       for (const step of report.packet.instructions) list.appendChild(el("li", null, step.instruction));
@@ -3449,7 +3454,7 @@ import {
     const body = $("#genericModal .modal-body");
     const hint = el("p"); hint.textContent = T("reviewGeneratedHint");
     const summary = el("p"); summary.textContent = typeof res.summary === 'string' ? res.summary : '';
-    const acceptance = (res.style?.type === 'skirt' || res.patternProgram?.family === 'woven-a-line-skirt') ? assessWovenSkirtConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-bodice' ? assessWovenBodiceConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-dress' ? assessWovenDressConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-trousers' ? assessWovenTrouserConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-shirt' ? assessWovenShirtConstruction(draft.pieces) : null;
+    const acceptance = (res.style?.type === 'skirt' || res.patternProgram?.family === 'woven-a-line-skirt') ? assessWovenSkirtConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-bodice' ? assessWovenBodiceConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-dress' ? assessWovenDressConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-trousers' ? assessWovenTrouserConstruction(draft.pieces) : res.patternProgram?.family === 'woven-basic-shirt' ? assessWovenShirtConstruction(draft.pieces) : res.patternProgram?.family === 'woven-modest-abaya' ? assessWovenAbayaConstruction(draft.pieces) : null;
     body.append(hint, summary);
     if (res.patternConfiguration) {
       const configuration = el('section', 'help-note');
@@ -3458,12 +3463,14 @@ import {
       if (!changes.length) configuration.append(el('p', '', T('configurationReviewBaseline')));
       for (const change of changes) {
         const valPrefix = change.field === 'sleeve'
-          ? 'programShirtSleeve_'
+          ? (res.patternConfiguration.family === 'woven-modest-abaya' ? 'programAbayaSleeve_' : 'programShirtSleeve_')
           : change.field === 'darts'
             ? 'programBodiceDarts_'
             : res.patternConfiguration.family === 'woven-basic-trousers'
               ? 'programTrouserLength_'
-              : 'programLength_';
+              : res.patternConfiguration.family === 'woven-modest-abaya'
+                ? 'programAbayaLength_'
+                : 'programLength_';
         configuration.append(el('p', '', `${T(`configurationField_${change.field}`)}: ${T(`${valPrefix}${change.before}`)} → ${T(`${valPrefix}${change.after}`)}`));
       }
       body.append(configuration);
@@ -3479,7 +3486,7 @@ import {
     }
     if (acceptance) {
       const evidence = el("p", "help-note");
-      evidence.textContent = acceptance.decision === 'side-seam-checked' ? T('constructionEvidenceReady') : acceptance.decision === 'bodice-seams-checked' ? T('constructionEvidenceBodiceReady') : acceptance.decision === 'dress-seams-checked' ? T('constructionEvidenceDressReady') : acceptance.decision === 'trouser-seams-checked' ? T('constructionEvidenceTrouserReady') : acceptance.decision === 'shirt-seams-checked' ? T('constructionEvidenceShirtReady') : `${T('constructionEvidenceMissing')}: ${acceptance.blockers.map(key => T(key)).join(', ')}`;
+      evidence.textContent = acceptance.decision === 'side-seam-checked' ? T('constructionEvidenceReady') : acceptance.decision === 'bodice-seams-checked' ? T('constructionEvidenceBodiceReady') : acceptance.decision === 'dress-seams-checked' ? T('constructionEvidenceDressReady') : acceptance.decision === 'trouser-seams-checked' ? T('constructionEvidenceTrouserReady') : acceptance.decision === 'shirt-seams-checked' ? T('constructionEvidenceShirtReady') : acceptance.decision === 'abaya-seams-checked' ? T('constructionEvidenceAbayaReady') : `${T('constructionEvidenceMissing')}: ${acceptance.blockers.map(key => T(key)).join(', ')}`;
       body.append(evidence);
     }
     body.append(patternPreview(draft.pieces));

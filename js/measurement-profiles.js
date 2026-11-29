@@ -104,6 +104,8 @@ const FAMILY_REQUIRED_MAP = {
   'woven-basic-bodice': ['chest', 'waist'],
   shirt: ['chest', 'waist'],
   'woven-basic-shirt': ['chest', 'waist'],
+  abaya: ['chest', 'hips'],
+  'woven-modest-abaya': ['chest', 'hips'],
   dress: ['chest', 'waist', 'hips'],
   'woven-basic-dress': ['chest', 'waist', 'hips'],
   trousers: ['waist', 'hips', 'inseam'],
