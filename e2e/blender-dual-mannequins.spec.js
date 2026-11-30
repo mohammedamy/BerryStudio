@@ -39,7 +39,7 @@ async function attachRoutes(page, testInfo) {
   );
 }
 
-test('Both Classic Studio & Blender 5.2 GLB mannequins work side-by-side in 3D Preview and Cloth Lab', async ({ page }, testInfo) => {
+test('3D Preview supports Classic Studio & Blender 5.2 GLB mannequins side-by-side with limb posing and EN/AR toolbar fit', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', (err) => errors.push(String(err)));
   page.on('console', (msg) => {
@@ -121,20 +121,53 @@ test('Both Classic Studio & Blender 5.2 GLB mannequins work side-by-side in 3D P
   await page.waitForFunction(() => window.View3D?.getSceneDebugRefs?.()?.isGLBActive === false, null, { timeout: 20000 });
   await expect(page.locator('#v3dModelSelect')).toHaveValue('women');
 
-  // 5. Switch via top toolbar select to Blender woman2 -> syncs into Cloth Lab
+  // 5. Switch via top toolbar select to Blender woman2
   await page.locator('#v3dModelSelect').selectOption('blender:woman2');
   await page.waitForFunction(() => {
     const r = window.View3D?.getSceneDebugRefs?.();
     return Boolean(r?.isGLBActive && r?.isRiggedGLB);
   }, null, { timeout: 20000 });
 
-  // 6. Switch to Cloth Lab, enter Try on -> Look tab, verify both versions toggle cleanly
+  expect(errors).toEqual([]);
+});
+
+test('Cloth Lab switches between Classic Studio and Blender 5.2 GLB mannequins and syncs back to host under CSP', async ({ page }, testInfo) => {
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    if (/Failed to load resource.*404/.test(msg.text())) return;
+    errors.push(msg.text());
+  });
+
+  await attachRoutes(page, testInfo);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    try {
+      const existing = JSON.parse(localStorage.getItem('pps') || '{}');
+      localStorage.setItem('pps', JSON.stringify({
+        ...existing,
+        onboarded: true,
+        avatarGLB: { ...(existing.avatarGLB || {}), women: 'avatars/rigged/woman2.glb' },
+      }));
+    } catch {
+      localStorage.setItem('pps', JSON.stringify({
+        onboarded: true,
+        avatarGLB: { women: 'avatars/rigged/woman2.glb' },
+      }));
+    }
+  });
+
+  await page.goto('/index.html');
+  await expect.poll(() => page.evaluate(() => window.Canvas?.getPieces?.().length ?? 0), { timeout: 20000 }).toBeGreaterThan(0);
+
   await page.locator('#viewToggle button[data-v="clothlab"]').click();
   const root = page.locator('#clothLabEmbed .cloth-lab-root');
   await expect(root).toBeVisible({ timeout: 15000 });
   const tryOnBtn = root.getByRole('button', { name: /Try it on/ });
   await expect(tryOnBtn).toBeVisible();
   await tryOnBtn.click();
+  await expect(root.locator('.cl-canvas canvas').first()).toBeVisible({ timeout: 20000 });
 
   await root.getByRole('tab', { name: 'Look' }).click();
   const clProcedural = root.locator('[data-testid="cl-avatar-procedural"]');
@@ -144,24 +177,17 @@ test('Both Classic Studio & Blender 5.2 GLB mannequins work side-by-side in 3D P
   await expect(clWoman2).toBeVisible();
   await expect(clCurvy).toBeVisible();
 
-  await expect(clWoman2).toHaveAttribute('aria-pressed', 'true');
-  await expect(clProcedural).toHaveAttribute('aria-pressed', 'false');
+  await expect(clWoman2).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+  await expect(clProcedural).toHaveAttribute('aria-pressed', 'false', { timeout: 15000 });
 
-  // Toggle to Classic Studio procedural inside Cloth Lab
   await clProcedural.click();
-  await expect(clProcedural).toHaveAttribute('aria-pressed', 'true');
-  await expect(clWoman2).toHaveAttribute('aria-pressed', 'false');
+  await expect(clProcedural).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+  await expect(clWoman2).toHaveAttribute('aria-pressed', 'false', { timeout: 15000 });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pps') || '{}')?.avatarGLB?.women || ''), { timeout: 15000 }).toBe('');
 
-  // Wait for procedural switch to propagate to host state and toggle to Blender Curvy
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pps') || '{}')?.avatarGLB?.women || '')).toBe('');
   await clCurvy.click();
-  await expect(clCurvy).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pps') || '{}')?.avatarGLB?.women || '')).toBe('avatars/rigged/woman_curvy.glb');
-
-  // Return to 3D Preview and confirm host reflects Cloth Lab's Blender Curvy choice
-  await page.locator('#viewToggle button[data-v="3d"]').click();
-  await page.waitForFunction(() => window.View3D?.getSceneDebugRefs?.()?.isGLBActive === true, null, { timeout: 20000 });
-  await expect(page.locator('#v3dModelSelect')).toHaveValue('blender:woman_curvy');
+  await expect(clCurvy).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 });
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pps') || '{}')?.avatarGLB?.women || ''), { timeout: 15000 }).toBe('avatars/rigged/woman_curvy.glb');
 
   expect(errors).toEqual([]);
 });

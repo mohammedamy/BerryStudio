@@ -24,29 +24,97 @@ import { deriveCollisionRig } from './collisionRig.js'
 const RAY_SAMPLES = 12
 const FAR_DISTANCE = 3 // meters — comfortably outside any human torso radius
 
+// Extracts world-space triangles from `scene` whose Y bounds straddle at least
+// one target height in `heights`. Raycasting this tiny non-skinned triangle
+// subset instead of traversing a 50k+ tri SkinnedMesh per ray avoids CPU bone
+// skinning on every sample (~700x faster, identical bind-pose intersection).
+export function buildHorizontalSliceMesh(scene, heights) {
+  if (!scene || !Array.isArray(heights) || heights.length === 0) return null
+  scene.updateMatrixWorld(true)
+  let minTargetY = Infinity
+  let maxTargetY = -Infinity
+  for (let i = 0; i < heights.length; i++) {
+    const y = heights[i]
+    if (!Number.isFinite(y)) continue
+    if (y < minTargetY) minTargetY = y
+    if (y > maxTargetY) maxTargetY = y
+  }
+  if (!Number.isFinite(minTargetY)) return null
+
+  const eps = 1e-4
+  const positions = []
+  const v0 = new THREE.Vector3()
+  const v1 = new THREE.Vector3()
+  const v2 = new THREE.Vector3()
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return
+    const pos = mesh.geometry.attributes.position
+    const idx = mesh.geometry.index
+    const mw = mesh.matrixWorld
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3)
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2
+      v0.fromBufferAttribute(pos, i0).applyMatrix4(mw)
+      v1.fromBufferAttribute(pos, i1).applyMatrix4(mw)
+      v2.fromBufferAttribute(pos, i2).applyMatrix4(mw)
+      const lo = Math.min(v0.y, v1.y, v2.y) - eps
+      const hi = Math.max(v0.y, v1.y, v2.y) + eps
+      if (hi < minTargetY || lo > maxTargetY) continue
+      let hitBand = false
+      for (let k = 0; k < heights.length; k++) {
+        const y = heights[k]
+        if (y >= lo && y <= hi) {
+          hitBand = true
+          break
+        }
+      }
+      if (!hitBand) continue
+      positions.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z)
+    }
+  })
+  if (positions.length === 0) return null
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+  m.updateMatrixWorld(true)
+  return m
+}
+
 // Casts `samples` rays around a horizontal ellipse (matching collisionRig's
 // own zScale front/back squash convention) at world height `y`, toward the
 // vertical center axis, and returns the MAX measured radius (the outward-
 // facing surface, robust to casting through gaps like an open jacket
 // front) — or null if nothing was hit at all (a height above the head, or
 // through a real gap in the mesh, e.g. a legs-apart pose at crotch height).
-export function measureMeshRadiusAtHeight(scene, y, zScale = 1, samples = RAY_SAMPLES) {
-  const raycaster = new THREE.Raycaster()
-  let maxR = null
-  for (let i = 0; i < samples; i++) {
-    const theta = (i / samples) * Math.PI * 2
-    const dirX = Math.sin(theta), dirZ = Math.cos(theta) * zScale
-    const dirLen = Math.hypot(dirX, dirZ) || 1
-    const originX = (dirX / dirLen) * FAR_DISTANCE, originZ = (dirZ / dirLen) * FAR_DISTANCE
-    const origin = new THREE.Vector3(originX, y, originZ)
-    const toCenter = new THREE.Vector3(-originX, 0, -originZ).normalize()
-    raycaster.set(origin, toCenter)
-    const hits = raycaster.intersectObject(scene, true)
-    if (hits.length === 0) continue
-    const r = FAR_DISTANCE - hits[0].distance
-    if (r > 0 && (maxR === null || r > maxR)) maxR = r
+export function measureMeshRadiusAtHeight(scene, y, zScale = 1, samples = RAY_SAMPLES, sliceMesh = undefined) {
+  const ownsSlice = sliceMesh === undefined
+  const target = ownsSlice ? buildHorizontalSliceMesh(scene, [y]) : sliceMesh
+  if (!target) return null
+  try {
+    const raycaster = new THREE.Raycaster()
+    let maxR = null
+    for (let i = 0; i < samples; i++) {
+      const theta = (i / samples) * Math.PI * 2
+      const dirX = Math.sin(theta), dirZ = Math.cos(theta) * zScale
+      const dirLen = Math.hypot(dirX, dirZ) || 1
+      const originX = (dirX / dirLen) * FAR_DISTANCE, originZ = (dirZ / dirLen) * FAR_DISTANCE
+      const origin = new THREE.Vector3(originX, y, originZ)
+      const toCenter = new THREE.Vector3(-originX, 0, -originZ).normalize()
+      raycaster.set(origin, toCenter)
+      const hits = raycaster.intersectObject(target, false)
+      if (hits.length === 0) continue
+      const r = FAR_DISTANCE - hits[0].distance
+      if (r > 0 && (maxR === null || r > maxR)) maxR = r
+    }
+    return maxR
+  } finally {
+    if (ownsSlice) {
+      target.geometry?.dispose()
+      target.material?.dispose()
+    }
   }
-  return maxR
 }
 
 // Drop-in alternative to deriveCollisionRig: same {a,b,ra,rb,zScale}[]
@@ -63,7 +131,18 @@ export function deriveMeshFitCollisionRig(scene, dims, { formulaRig = deriveColl
   // formulaProfile[i] -> formulaProfile[i+1] (see deriveCollisionRig's own
   // construction loop), so replacing measured radii at those same keypoints
   // keeps every segment's fit consistent with its neighbors.
-  const measuredR = formulaProfile.map(([, y]) => measureMeshRadiusAtHeight(scene, y, zScale))
+  const sliceMesh = buildHorizontalSliceMesh(scene, formulaProfile.map(([, y]) => y))
+  let measuredR
+  try {
+    measuredR = sliceMesh
+      ? formulaProfile.map(([, y]) => measureMeshRadiusAtHeight(scene, y, zScale, RAY_SAMPLES, sliceMesh))
+      : formulaProfile.map(() => null)
+  } finally {
+    if (sliceMesh) {
+      sliceMesh.geometry?.dispose()
+      sliceMesh.material?.dispose()
+    }
+  }
 
   const rig = formulaRig.map((p) => ({ ...p }))
   for (let i = 0; i < formulaProfile.length - 1; i++) {

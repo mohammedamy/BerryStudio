@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { OrbitControls, Environment } from '@react-three/drei'
 import BodyAvatar from '../body/BodyAvatar'
@@ -12,6 +12,7 @@ import PostFX from './PostFX'
 import AdaptiveDpr from './AdaptiveDpr'
 import ExportControls from './ExportControls'
 import { getAssetBase } from '../assetBase'
+import { isSoftwareWebGL } from '../perf/softwareGL'
 
 function TurntableController({ groupRef, active }) {
   useFrame((_, delta) => {
@@ -41,6 +42,8 @@ function CatwalkStageController({ groupRef, bodyColliderRef, active }) {
 export default function Scene({ paused = false, dims, lang = 'en', debugView, fabricId, qualityTier, fitMapMode = 'none', turntable = false, print = null, stitchConfig = null, skinToneId, mannequin = null, poseId, limbPose = null, garment, seamEditor, avatarGLBUrl, statsRef, exportRef, onPoseWarning, controlsRef }) {
   // Disabled while grabbing a cloth particle — otherwise dragging the mouse
   // to move the pin also orbits the camera at the same time, fighting itself.
+  const gl = useThree((s) => s.gl)
+  const softwareGL = useMemo(() => isSoftwareWebGL(gl), [gl])
   const [dragging, setDragging] = useState(false)
   const [glbRigVersion, setGlbRigVersion] = useState(0)
   const handleRigReady = useCallback(() => setGlbRigVersion((v) => v + 1), [])
@@ -73,7 +76,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
     <>
       <color attach="background" args={['#1b1d24']} />
       <hemisphereLight args={['#dce6f7', '#483a32', 0.30]} />
-      <directionalLight position={[2.4, 3.6, 2.8]} intensity={0.90} color="#fff7ee" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} />
+      <directionalLight position={[2.4, 3.6, 2.8]} intensity={0.90} color="#fff7ee" castShadow={!softwareGL} shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} />
       <directionalLight position={[-2.8, 2.0, 1.8]} intensity={0.38} color="#d6e4ff" />
       <directionalLight position={[-0.6, 2.9, -2.9]} intensity={0.48} color="#ffe8d6" />
       {/* Real CC0 studio-softbox HDRI (bundled locally, see public/env/README.md)
@@ -146,8 +149,8 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
         target={[0, dims.H * 0.55, 0]} minDistance={0.6} maxDistance={4}
         enableDamping dampingFactor={0.1} enabled={!dragging}
       />
-      <PostFX />
-      <AdaptiveDpr />
+      {!softwareGL && <PostFX />}
+      <AdaptiveDpr softwareGL={softwareGL} />
       {exportRef && <ExportControls exportRef={exportRef} turntableGroupRef={turntableGroupRef} />}
     </>
   )

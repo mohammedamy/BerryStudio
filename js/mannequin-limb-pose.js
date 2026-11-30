@@ -709,8 +709,56 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
   const zScale = dims.female ? 0.72 : 0.78;
   const raycaster = new THREE.Raycaster();
   const far = 3;
+  const heights = regions.map((r) => r.y).filter(Number.isFinite);
+  let minTargetY = Infinity;
+  let maxTargetY = -Infinity;
+  for (const hy of heights) {
+    if (hy < minTargetY) minTargetY = hy;
+    if (hy > maxTargetY) maxTargetY = hy;
+  }
+
+  let sliceMesh = null;
+  if (Number.isFinite(minTargetY)) {
+    const eps = 1e-4;
+    const positions = [];
+    const v0 = new THREE.Vector3();
+    const v1 = new THREE.Vector3();
+    const v2 = new THREE.Vector3();
+    scene.traverse((mesh) => {
+      if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+      const pos = mesh.geometry.attributes.position;
+      const idx = mesh.geometry.index;
+      const mw = mesh.matrixWorld;
+      const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        v0.fromBufferAttribute(pos, i0).applyMatrix4(mw);
+        v1.fromBufferAttribute(pos, i1).applyMatrix4(mw);
+        v2.fromBufferAttribute(pos, i2).applyMatrix4(mw);
+        const lo = Math.min(v0.y, v1.y, v2.y) - eps;
+        const hi = Math.max(v0.y, v1.y, v2.y) + eps;
+        if (hi < minTargetY || lo > maxTargetY) continue;
+        let hitBand = false;
+        for (let k = 0; k < heights.length; k++) {
+          const hy = heights[k];
+          if (hy >= lo && hy <= hi) { hitBand = true; break; }
+        }
+        if (!hitBand) continue;
+        positions.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+      }
+    });
+    if (positions.length > 0) {
+      const sliceGeo = new THREE.BufferGeometry();
+      sliceGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      sliceMesh = new THREE.Mesh(sliceGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      sliceMesh.updateMatrixWorld(true);
+    }
+  }
 
   const measureRadiusAtY = (y) => {
+    if (!sliceMesh) return null;
     let maxR = null;
     for (let i = 0; i < 12; i++) {
       const th = (i / 12) * Math.PI * 2;
@@ -722,7 +770,7 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
       const origin = new THREE.Vector3(ox, y, oz);
       const dir = new THREE.Vector3(-ox, 0, -oz).normalize();
       raycaster.set(origin, dir);
-      const hits = raycaster.intersectObject(scene, true);
+      const hits = raycaster.intersectObject(sliceMesh, false);
       if (!hits.length) continue;
       const r = far - hits[0].distance;
       if (r > 0 && (maxR === null || r > maxR)) maxR = r;
@@ -731,10 +779,11 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
   };
 
   const measureHalfWidthAtY = (y) => {
+    if (!sliceMesh) return null;
     let maxR = null;
     for (const sign of [-1, 1]) {
       raycaster.set(new THREE.Vector3(sign * far, y, 0), new THREE.Vector3(-sign, 0, 0));
-      const hits = raycaster.intersectObject(scene, true);
+      const hits = raycaster.intersectObject(sliceMesh, false);
       if (!hits.length) continue;
       const r = far - hits[0].distance;
       if (r > 0 && (maxR === null || r > maxR)) maxR = r;
@@ -742,10 +791,18 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
     return maxR;
   };
 
-  const scales = regions.map((r) => {
-    const measured = r.axis === "lateral" ? measureHalfWidthAtY(r.y) : measureRadiusAtY(r.y);
-    return measured && measured > 1e-4 && Number.isFinite(r.target) ? clamp(r.target / measured, 0.65, 1.55) : 1;
-  });
+  let scales;
+  try {
+    scales = regions.map((r) => {
+      const measured = !sliceMesh ? null : (r.axis === "lateral" ? measureHalfWidthAtY(r.y) : measureRadiusAtY(r.y));
+      return measured && measured > 1e-4 && Number.isFinite(r.target) ? clamp(r.target / measured, 0.65, 1.55) : 1;
+    });
+  } finally {
+    if (sliceMesh) {
+      sliceMesh.geometry?.dispose();
+      sliceMesh.material?.dispose();
+    }
+  }
 
   const BAND_HALF = 0.12;
   const falloff = (dy) => {

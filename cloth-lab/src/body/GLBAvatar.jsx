@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
+import { useThree } from '@react-three/fiber'
 import { useGLTF, useAnimations } from '@react-three/drei'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import {
@@ -15,6 +17,7 @@ import {
 import { deriveMeshFitCollisionRig } from './meshFitCollisionRig'
 import { applyFFDLattice } from './ffdLattice'
 import { cloneGLBGeometries } from '../../../js/mannequin-limb-pose.js'
+import { isSoftwareWebGL } from '../perf/softwareGL'
 import { t } from '../i18n'
 
 // useGLTF (drei's Suspense-based GLTFLoader hook) caches by URL and returns
@@ -63,6 +66,8 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
   // and production CSP disallows 'unsafe-eval' / external decoder fetches.
   const gltf = useGLTF(url, false, false)
   const { scene, animations } = gltf
+  const gl = useThree((s) => s.gl)
+  const softwareGL = useMemo(() => isSoftwareWebGL(gl), [gl])
   const rootRef = useRef(null)
   const meshWarningRef = useRef(null)
   const [meshWarning, setMeshWarning] = useState(null)
@@ -71,7 +76,21 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
   const basePrepared = useMemo(() => {
     const cloned = cloneSkeleton(scene)
     cloneGLBGeometries(cloned)
-    cloned.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+    cloned.traverse((o) => {
+      if (!o.isMesh) return
+      o.castShadow = !softwareGL
+      o.receiveShadow = !softwareGL
+      if (softwareGL && o.material) {
+        const toFastMat = (m) => new THREE.MeshLambertMaterial({
+          color: m.color ? m.color.clone() : new THREE.Color(0xdca98e),
+          map: m.map || null,
+          transparent: Boolean(m.transparent),
+          opacity: m.opacity ?? 1,
+          side: m.side ?? THREE.FrontSide,
+        })
+        o.material = Array.isArray(o.material) ? o.material.map(toFastMat) : toFastMat(o.material)
+      }
+    })
     normalizeGLBHeight(cloned, dims.H)
     applyFFDLattice(cloned, dims)
     const isVRM = detectVRM(gltf)
@@ -94,7 +113,7 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
       : rawBaseRig
     return { cloned, isVRM, vrmBoneNames, standingFixed, baseRig, restState, baseWarn }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, dims])
+  }, [scene, dims, softwareGL])
 
   const hasCustomLimbs = hasActiveLimbPose(limbPose)
   const preparedScene = useMemo(() => {

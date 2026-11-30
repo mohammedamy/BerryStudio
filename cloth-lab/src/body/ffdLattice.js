@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { measureMeshRadiusAtHeight } from './meshFitCollisionRig.js'
+import { buildHorizontalSliceMesh, measureMeshRadiusAtHeight } from './meshFitCollisionRig.js'
 
 // WP-8.2 FFD lattice: per-body-region deformation for a loaded GLB avatar,
 // so its VISIBLE shape — not just the collision rig (meshFitCollisionRig.js)
@@ -64,28 +64,41 @@ function findMorphTarget(mesh, names) {
 // along X at that height instead of a full circular radius, since shoulder
 // WIDTH is the measurement that actually matters there, not circumference.
 function computeRegionScales(scene, dims) {
+  const heights = REGIONS.map((region) => region.y(dims))
+  const sliceMesh = buildHorizontalSliceMesh(scene, heights)
   const scales = {}
-  for (const region of REGIONS) {
-    const y = region.y(dims)
-    const target = dims[region.dimsKey]
-    const measured = region.axis === 'lateral'
-      ? measureMeshHalfWidthAtHeight(scene, y)
-      : measureMeshRadiusAtHeight(scene, y, dims.female ? 0.72 : 0.78)
-    scales[region.name] = measured && measured > 1e-4 ? target / measured : 1
+  try {
+    for (let i = 0; i < REGIONS.length; i++) {
+      const region = REGIONS[i]
+      const y = heights[i]
+      const target = dims[region.dimsKey]
+      const measured = !sliceMesh
+        ? null
+        : region.axis === 'lateral'
+          ? measureMeshHalfWidthAtHeight(sliceMesh, y)
+          : measureMeshRadiusAtHeight(scene, y, dims.female ? 0.72 : 0.78, undefined, sliceMesh)
+      scales[region.name] = measured && measured > 1e-4 ? target / measured : 1
+    }
+  } finally {
+    if (sliceMesh) {
+      sliceMesh.geometry?.dispose()
+      sliceMesh.material?.dispose()
+    }
   }
   return scales
 }
 
 // Like measureMeshRadiusAtHeight but only casts along +/-X (no zScale
 // ellipse) — shoulder width is a lateral measurement, not a circumference.
-function measureMeshHalfWidthAtHeight(scene, y) {
+function measureMeshHalfWidthAtHeight(sliceMesh, y) {
+  if (!sliceMesh) return null
   const raycaster = new THREE.Raycaster()
   const far = 3
   let maxR = null
   for (const sign of [-1, 1]) {
     const origin = new THREE.Vector3(sign * far, y, 0)
     raycaster.set(origin, new THREE.Vector3(-sign, 0, 0))
-    const hits = raycaster.intersectObject(scene, true)
+    const hits = raycaster.intersectObject(sliceMesh, false)
     if (hits.length === 0) continue
     const r = far - hits[0].distance
     if (r > 0 && (maxR === null || r > maxR)) maxR = r

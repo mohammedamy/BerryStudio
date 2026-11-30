@@ -132,6 +132,8 @@ test('Interactive per-limb controls work in 3D Preview and 3D Cloth Lab without 
   const tryOnBtn = root.getByRole('button', { name: /Try it on/ });
   await expect(tryOnBtn).toBeVisible();
   await tryOnBtn.click();
+  const simCanvas = root.locator('.cl-canvas canvas').first();
+  await expect(simCanvas).toBeVisible({ timeout: 20000 });
 
   await root.getByRole('tab', { name: 'Look' }).click();
   const armSlider = root.locator('[data-testid="cl-limb-armL_lift"]');
@@ -139,20 +141,16 @@ test('Interactive per-limb controls work in 3D Preview and 3D Cloth Lab without 
   await expect(armSlider).toHaveValue('55');
 
   await armSlider.fill('95');
-  await armSlider.dispatchEvent('change');
-  await expect(armSlider).toHaveValue('95');
+  await expect(armSlider).toHaveValue('95', { timeout: 15000 });
 
   const armRSlider = root.locator('[data-testid="cl-limb-armR_lift"]');
   await armRSlider.fill('85');
-  await armRSlider.dispatchEvent('change');
-  await expect(armRSlider).toHaveValue('85');
+  await expect(armRSlider).toHaveValue('85', { timeout: 15000 });
 
   const elbowRSlider = root.locator('[data-testid="cl-limb-elbowR_bend"]');
   await elbowRSlider.fill('90');
-  await elbowRSlider.dispatchEvent('change');
-  await expect(elbowRSlider).toHaveValue('90');
+  await expect(elbowRSlider).toHaveValue('90', { timeout: 15000 });
 
-  const simCanvas = root.locator('.cl-canvas canvas').first();
   await expect(simCanvas).toBeVisible({ timeout: 15000 });
   await page.waitForTimeout(750);
 
