@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { OrbitControls, Environment } from '@react-three/drei'
@@ -42,6 +42,8 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
   // Disabled while grabbing a cloth particle — otherwise dragging the mouse
   // to move the pin also orbits the camera at the same time, fighting itself.
   const [dragging, setDragging] = useState(false)
+  const [glbRigVersion, setGlbRigVersion] = useState(0)
+  const handleRigReady = useCallback(() => setGlbRigVersion((v) => v + 1), [])
   // WP-8.3: written by BodyAvatar/GLBAvatar (tier 3 of its fallback, a
   // real loaded+reposed GLB) during render, read by ClothMesh's own effect
   // afterward — see BodyAvatar.jsx's header comment for the full flow.
@@ -116,12 +118,13 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
             limbPose={limbPose}
             paused={paused}
             onPoseWarning={onPoseWarning}
+            onRigReady={handleRigReady}
           />
         )}
-        {debugView === 'pieces' && <StaticPiecesDebug dims={dims} pose={poseId} pieces={garment?.pieces} seams={garment?.seams} />}
-        {debugView === 'weld' && <WeldDebugView dims={dims} pose={poseId} pieces={garment?.pieces} seams={garment?.seams} />}
+        {debugView === 'pieces' && <StaticPiecesDebug dims={dims} pose={poseId} limbPose={limbPose} pieces={garment?.pieces} seams={garment?.seams} />}
+        {debugView === 'weld' && <WeldDebugView dims={dims} pose={poseId} limbPose={limbPose} pieces={garment?.pieces} seams={garment?.seams} />}
         {debugView === 'cloth' && (
-          <ClothMesh paused={paused} dims={dims} pose={poseId} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} print={print} stitchConfig={stitchConfig} onDragStateChange={setDragging} pieces={garment?.pieces} seams={garment?.seams} statsRef={statsRef} meshFitRigRef={meshFitRigRef} bodyColliderRef={bodyColliderRef} />
+          <ClothMesh paused={paused} dims={dims} pose={poseId} limbPose={limbPose} glbRigVersion={glbRigVersion} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} print={print} stitchConfig={stitchConfig} onDragStateChange={setDragging} pieces={garment?.pieces} seams={garment?.seams} statsRef={statsRef} meshFitRigRef={meshFitRigRef} bodyColliderRef={bodyColliderRef} />
         )}
         {debugView === 'seams' && <SeamEditorScene editor={seamEditor} />}
         </group>

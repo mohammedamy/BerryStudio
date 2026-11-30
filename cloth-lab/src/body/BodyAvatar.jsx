@@ -71,6 +71,7 @@ export default function BodyAvatar({
   limbPose = null,
   paused = false,
   onPoseWarning,
+  onRigReady,
 }) {
   // A previous GLB can leave a mesh-derived collision rig in the shared Scene
   // ref. Clear it during the URL-changing render so ClothMesh never collides
@@ -117,7 +118,7 @@ export default function BodyAvatar({
       onLoadError={() => onPoseWarning && onPoseWarning(t(lang, 'avatarLoadError'))}
     >
       <Suspense fallback={avatarNode}>
-        <GLBAvatar dims={dims} lang={lang} url={url} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} />
+        <GLBAvatar dims={dims} lang={lang} url={url} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} onRigReady={onRigReady} />
       </Suspense>
     </AvatarErrorBoundary>
   )

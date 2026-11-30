@@ -57,7 +57,7 @@ import { t } from '../i18n'
 // string instead would mean a language switch never updates an
 // already-showing banner unless SOME OTHER dependency (dims/pose/scene)
 // happened to also force the expensive scene-prep useMemo to rerun.
-export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', limbPose = null, onPoseWarning }) {
+export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', limbPose = null, onPoseWarning, onRigReady }) {
   const gltf = useGLTF(url)
   const { scene, animations } = gltf
   const rootRef = useRef(null)
@@ -83,8 +83,11 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
       console.warn('GLBAvatar: ' + t('en', 'poseWarnNoRig') + ' (looked for LeftArm/RightArm/LeftForeArm/RightForeArm)')
       baseWarn = 'poseWarnNoRig'
     }
-    const baseRig = deriveMeshFitCollisionRig(cloned, dims)
+    const rawBaseRig = deriveMeshFitCollisionRig(cloned, dims)
     const restState = snapshotGLBRestState(cloned)
+    const baseRig = standingFixed
+      ? updateMeshFitLimbsFromGLB(cloned, rawBaseRig, dims, vrmBoneNames, { restRootY: restState.rootY })
+      : rawBaseRig
     return { cloned, isVRM, vrmBoneNames, standingFixed, baseRig, restState, baseWarn }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, dims])
@@ -110,12 +113,15 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
     }
     if (collisionRigRef) {
       collisionRigRef.current = (pose !== 'standing' && pose !== 'walk') || hasCustomLimbs
-        ? updateMeshFitLimbsFromGLB(cloned, baseRig, dims, vrmBoneNames)
+        ? updateMeshFitLimbsFromGLB(cloned, baseRig, dims, vrmBoneNames, { restRootY: restState.rootY })
         : baseRig
     }
     return cloned
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [basePrepared, pose, limbPose, dims, hasCustomLimbs])
+  useEffect(() => {
+    if (basePrepared?.baseRig) onRigReady?.()
+  }, [basePrepared, onRigReady])
   // Flush the ref computed above into real state — deferred to an effect
   // (never called directly inside the useMemo above) since that's the
   // earliest point in React's render cycle where updating a component's

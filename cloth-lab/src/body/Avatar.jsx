@@ -23,6 +23,52 @@ const _pelvisPinMat = new THREE.Matrix4()
 const _forearmLPinMat = new THREE.Matrix4()
 const _forearmRPinMat = new THREE.Matrix4()
 
+function computeLivePinTransforms(mannequin) {
+  if (!mannequin.restChestInv || !mannequin.restPelvisInv || !mannequin.limbs?.chest || !mannequin.limbs?.pelvis) {
+    return null
+  }
+  _chestPinMat.multiplyMatrices(mannequin.limbs.chest.matrixWorld, mannequin.restChestInv)
+  _pelvisPinMat.multiplyMatrices(mannequin.limbs.pelvis.matrixWorld, mannequin.restPelvisInv)
+  if (mannequin.restForearmLInv && mannequin.limbs?.elbow1) {
+    _forearmLPinMat.multiplyMatrices(mannequin.limbs.elbow1.matrixWorld, mannequin.restForearmLInv)
+  } else {
+    _forearmLPinMat.copy(_chestPinMat)
+  }
+  if (mannequin.restForearmRInv && mannequin.limbs?.['elbow-1']) {
+    _forearmRPinMat.multiplyMatrices(mannequin.limbs['elbow-1'].matrixWorld, mannequin.restForearmRInv)
+  } else {
+    _forearmRPinMat.copy(_chestPinMat)
+  }
+  return {
+    chestMatrix: _chestPinMat.elements.slice(),
+    pelvisMatrix: _pelvisPinMat.elements.slice(),
+    forearmLMatrix: _forearmLPinMat.elements.slice(),
+    forearmRMatrix: _forearmRPinMat.elements.slice(),
+    splitY: mannequin.dims.hipY + mannequin.dims.span * 0.50,
+    wristMinX: mannequin.dims.shoulderHalf * 0.80,
+  }
+}
+
+function applyLivePoseToMannequin(mannequin, pose, limbPose) {
+  const parent = mannequin.group.parent
+  mannequin.group.matrixWorld.identity()
+  applyMannequinPose(mannequin.limbs, pose || 'standing', mannequin.dims, limbPose)
+  mannequin.limbs.pelvis.updateMatrixWorld(true)
+  const liveRig = deriveCollisionRigFromLimbs(mannequin.dims, mannequin.limbs)
+  const liveFrames = computeEnvelopeFramesFromLimbs(mannequin.limbs, mannequin.dims, mannequin.landmarks)
+  const pinTransforms = computeLivePinTransforms(mannequin)
+  if (parent) mannequin.group.updateMatrixWorld(true)
+  mannequin.skeleton?.update()
+  return {
+    collisionRig: liveRig,
+    bodyEnvelope: mannequin.bodyEnvelope,
+    envelopeFrames: liveFrames,
+    pinOffset: [mannequin.limbs.pelvis.position.x || 0, mannequin.limbs.pelvis.position.y - mannequin.dims.hipY, 0],
+    pinTransforms,
+    limbPoseActive: true,
+  }
+}
+
 function disposeGroup(group) {
   if (!group) return
   const mats = new Set()
@@ -101,13 +147,17 @@ export default function Avatar({
     built.restForearmRInv = built.limbs?.['elbow-1'] ? built.limbs['elbow-1'].matrixWorld.clone().invert() : null
 
     if (bodyColliderRef) {
-      bodyColliderRef.current = {
-        collisionRig,
-        bodyEnvelope,
-        envelopeFrames,
-        pinOffset: null,
-        pinTransforms: null,
-        limbPoseActive: false,
+      if (useLiveRig && !isAnimated && built.skeleton && built.limbs?.pelvis) {
+        bodyColliderRef.current = applyLivePoseToMannequin(built, pose, limbPose)
+      } else {
+        bodyColliderRef.current = {
+          collisionRig,
+          bodyEnvelope,
+          envelopeFrames,
+          pinOffset: null,
+          pinTransforms: null,
+          limbPoseActive: false,
+        }
       }
     }
 
@@ -134,46 +184,8 @@ export default function Avatar({
 
   useLayoutEffect(() => {
     if (!useLiveRig || isAnimated || !mannequin.skeleton || !mannequin.limbs?.pelvis) return
-    const parent = mannequin.group.parent
-    mannequin.group.matrixWorld.identity()
-    applyMannequinPose(mannequin.limbs, pose || 'standing', mannequin.dims, limbPose)
-    mannequin.limbs.pelvis.updateMatrixWorld(true)
-    const liveRig = deriveCollisionRigFromLimbs(mannequin.dims, mannequin.limbs)
-    const liveFrames = computeEnvelopeFramesFromLimbs(mannequin.limbs, mannequin.dims, mannequin.landmarks)
-    let pinTransforms = null
-    if (mannequin.restChestInv && mannequin.restPelvisInv && mannequin.limbs?.chest && mannequin.limbs?.pelvis) {
-      _chestPinMat.multiplyMatrices(mannequin.limbs.chest.matrixWorld, mannequin.restChestInv)
-      _pelvisPinMat.multiplyMatrices(mannequin.limbs.pelvis.matrixWorld, mannequin.restPelvisInv)
-      if (mannequin.restForearmLInv && mannequin.limbs?.elbow1) {
-        _forearmLPinMat.multiplyMatrices(mannequin.limbs.elbow1.matrixWorld, mannequin.restForearmLInv)
-      } else {
-        _forearmLPinMat.copy(_chestPinMat)
-      }
-      if (mannequin.restForearmRInv && mannequin.limbs?.['elbow-1']) {
-        _forearmRPinMat.multiplyMatrices(mannequin.limbs['elbow-1'].matrixWorld, mannequin.restForearmRInv)
-      } else {
-        _forearmRPinMat.copy(_chestPinMat)
-      }
-      pinTransforms = {
-        chestMatrix: _chestPinMat.elements.slice(),
-        pelvisMatrix: _pelvisPinMat.elements.slice(),
-        forearmLMatrix: _forearmLPinMat.elements.slice(),
-        forearmRMatrix: _forearmRPinMat.elements.slice(),
-        splitY: mannequin.dims.hipY + mannequin.dims.span * 0.50,
-        wristMinX: mannequin.dims.shoulderHalf * 0.80,
-      }
-    }
-    if (parent) mannequin.group.updateMatrixWorld(true)
-    mannequin.skeleton.update()
     if (bodyColliderRef) {
-      bodyColliderRef.current = {
-        collisionRig: liveRig,
-        bodyEnvelope: mannequin.bodyEnvelope,
-        envelopeFrames: liveFrames,
-        pinOffset: [0, mannequin.limbs.pelvis.position.y - mannequin.dims.hipY, 0],
-        pinTransforms,
-        limbPoseActive: true,
-      }
+      bodyColliderRef.current = applyLivePoseToMannequin(mannequin, pose, limbPose)
     }
   }, [mannequin, useLiveRig, isAnimated, pose, limbPose, bodyColliderRef])
 

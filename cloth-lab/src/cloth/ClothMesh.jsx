@@ -6,7 +6,8 @@ import { triangulateAll, adaptiveSpacingCm } from '../pattern/triangulate'
 import { assembleCloth, deriveNeighbors, deriveNormalRing, UV_REPEAT_CM } from './assemble'
 import { ClothSimulation, textureDimFor, QUALITY_TIER_DEFAULT } from './ClothSimulation'
 import { FABRIC_PRESETS, DEFAULT_FABRIC } from './fabricPresets'
-import { deriveCollisionRig, deriveGarmentPinMask } from '../body/collisionRig'
+import { computeMannequinPoseJoints, deriveCollisionRig, deriveGarmentPinMask, extractPoseJointsFromCollisionRig } from '../body/collisionRig'
+import { hasActiveLimbPose } from '../../../js/mannequin-limb-pose.js'
 import { updateExportGeometry } from '../export/prepareScene'
 import { SAFE_CLOTH_NORMAL_GLSL } from './surfaceShader'
 import { createEmptyPrintTexture, createPrintOverlayTexture } from './printTextures'
@@ -22,9 +23,11 @@ import { normalizeStitchConfig } from '../../../js/stitch-config.js'
 // about the steady-state render loop — grab-and-drag below does a ONE-TIME
 // readback per pointerdown, which is a rare, user-paced event, not a
 // per-frame cost).
-export default function ClothMesh({ paused = false, dims, pose = 'standing', fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
+export default function ClothMesh({ paused = false, dims, pose = 'standing', limbPose = null, glbRigVersion = 0, fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
+  const latestLimbPoseRef = useRef(limbPose)
+  latestLimbPoseRef.current = limbPose
   // Keep the current texture bound across first compile and fabric-map recompiles.
   const positionUniform = useRef({ value: null })
   const fitMapUniform = useRef({ value: 0 })
@@ -38,14 +41,42 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', fab
 
   const assembled = useMemo(() => {
     const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
+    const mountLimbPose = (pose === 'walk' || pose === 'catwalk') ? null : latestLimbPoseRef.current
+    const trunkNeutralLimbPose = hasActiveLimbPose(mountLimbPose)
+      ? {
+          ...mountLimbPose,
+          torso_twist: 0,
+          torso_bend: 0,
+          torso_tilt: 0,
+          head_yaw: 0,
+          head_pitch: 0,
+          head_roll: 0,
+        }
+      : null
+    const baseTrunkJoints = computeMannequinPoseJoints(dims, restPose, trunkNeutralLimbPose, { reground: false })
+    const glbRig = meshFitRigRef?.current
+    const poseJoints = glbRig
+      ? extractPoseJointsFromCollisionRig(dims, glbRig, baseTrunkJoints, { unshiftY: glbRig.pinOffset?.[1] || 0 })
+      : baseTrunkJoints
     const triangulated = triangulateAll(pieces, seams, adaptiveSpacingCm(pieces, { qualityTier }))
-    const cloth = assembleCloth(triangulated, dims, seams, restPose)
+    const cloth = assembleCloth(triangulated, dims, seams, restPose, { limbPose: trunkNeutralLimbPose, poseJoints })
     const neighbors = deriveNeighbors(cloth, 8)
     const normalRing = deriveNormalRing(cloth, neighbors, 4)
     const normalRing6 = deriveNormalRing(cloth, neighbors, 6)
     const stitchChains = extractClothStitchChains(pieces, triangulated, seams, cloth)
-    return { triangulated, cloth, neighbors, normalRing, normalRing6, stitchChains }
-  }, [dims, pieces, seams, pose, qualityTier])
+    return {
+      triangulated,
+      cloth,
+      neighbors,
+      normalRing,
+      normalRing6,
+      stitchChains,
+      trunkNeutralLimbPose,
+      poseJoints,
+      initialPinTransforms: baseTrunkJoints.pinTransforms || null,
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion])
 
   const normalizedStitch = useMemo(() => normalizeStitchConfig(stitchConfig), [stitchConfig])
   const stitchPartUniform = useRef({ value: [1, 1, 1, 1, 1, 1] })
@@ -438,19 +469,45 @@ vec3 sampleHeatRamp(float t) {
   }, [printKey, emptyPrintTex])
 
   const simRef = useRef(null)
-  const wasActiveColliderRef = useRef(false)
   useEffect(() => {
     const fabric = FABRIC_PRESETS[fabricId] || FABRIC_PRESETS[DEFAULT_FABRIC]
     // WP-8.3: prefer a real, currently-loaded GLB's own mesh-fit collision
     // rig (written by BodyAvatar/GLBAvatar into meshFitRigRef — see
     // Scene.jsx's header comment) over the procedural avatar's exact rig.
-    const procCollider = meshFitRigRef?.current ? null : bodyColliderRef?.current
+    const glbRig = meshFitRigRef?.current
+    const procCollider = glbRig ? null : bodyColliderRef?.current
     const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
-    const collisionRig = meshFitRigRef?.current || procCollider?.collisionRig || deriveCollisionRig(dims, restPose)
+    const glbUnshiftY = glbRig?.pinOffset?.[1] || 0
+    const initialCollisionRig = glbRig
+      ? glbRig.map((c) => ({
+          ...c,
+          a: [c.a[0], c.a[1] - glbUnshiftY, c.a[2]],
+          b: [c.b[0], c.b[1] - glbUnshiftY, c.b[2]],
+        }))
+      : deriveCollisionRig(dims, restPose, assembled.poseJoints)
     const bodyEnvelope = procCollider?.bodyEnvelope || null
-    const envelopeFrames = procCollider?.envelopeFrames || null
+    const envShiftY = (!glbRig && procCollider?.pinOffset) ? (procCollider.pinOffset[1] || 0) : 0
+    const initialEnvelopeFrames = (procCollider?.envelopeFrames && Math.abs(envShiftY) > 1e-4)
+      ? procCollider.envelopeFrames.map((f) => ({
+          ...f,
+          a: [f.a[0], f.a[1] - envShiftY, f.a[2]],
+          b: [f.b[0], f.b[1] - envShiftY, f.b[2]],
+        }))
+      : (procCollider?.envelopeFrames || null)
     const pinnedMask = deriveGarmentPinMask(assembled.cloth, assembled.triangulated, dims)
-    const sim = new ClothSimulation(gl, assembled.cloth, assembled.neighbors, fabric, { collisionRig, bodyEnvelope, envelopeFrames, pinnedMask, qualityTier })
+    const sim = new ClothSimulation(gl, assembled.cloth, assembled.neighbors, fabric, {
+      collisionRig: initialCollisionRig,
+      bodyEnvelope,
+      envelopeFrames: initialEnvelopeFrames,
+      pinnedMask,
+      qualityTier,
+      initialPinTransforms: glbRig ? null : assembled.initialPinTransforms,
+    })
+    if (glbRig) {
+      sim.updateBodyCollider(glbRig, null, glbRig.pinOffset || null, null)
+    } else if (procCollider) {
+      sim.updateBodyCollider(procCollider.collisionRig, procCollider.envelopeFrames, procCollider.pinOffset, procCollider.pinTransforms)
+    }
     sim.preRelax()
     simRef.current = sim
     positionUniform.current.value = sim.getPositionTexture()
@@ -472,16 +529,17 @@ vec3 sampleHeatRamp(float t) {
   useFrame((_, delta) => {
     const sim = simRef.current
     if (!sim) return
+    const glbRig = meshFitRigRef?.current
+    const liveCollider = glbRig ? null : bodyColliderRef?.current
+    if (glbRig) {
+      sim.updateBodyCollider(glbRig, null, glbRig.pinOffset || null, null)
+    } else if (liveCollider) {
+      sim.updateBodyCollider(liveCollider.collisionRig, liveCollider.envelopeFrames, liveCollider.pinOffset, liveCollider.pinTransforms)
+    }
     if (!paused) {
-      const liveCollider = meshFitRigRef?.current ? null : bodyColliderRef?.current
-      const isDynamicCollider = Boolean(liveCollider && (pose === 'walk' || pose === 'catwalk' || liveCollider.limbPoseActive))
-      if (isDynamicCollider || (liveCollider && wasActiveColliderRef.current)) {
-        sim.updateBodyCollider(liveCollider.collisionRig, liveCollider.envelopeFrames, liveCollider.pinOffset, liveCollider.pinTransforms)
-      } else if (meshFitRigRef?.current) {
-        sim.updateBodyCollider(meshFitRigRef.current, null, null, null)
-      }
-      wasActiveColliderRef.current = isDynamicCollider
       sim.step(delta)
+    } else if (sim.hasPendingColliderSweep()) {
+      sim.stepColliderSweep()
     }
     positionUniform.current.value = sim.getPositionTexture()
     // WP-7.3: cheap plain-object write, no state/re-render — SolverHUD.jsx
@@ -532,6 +590,10 @@ vec3 sampleHeatRamp(float t) {
     // File exporters read CPU attributes, not our GPU vertex shader.
     const exportMesh = meshRef.current
     if (exportMesh) exportMesh.userData.prepareExport = refreshGeometryToCurrentPositions
+    canvas.__readClothPositions = () => {
+      if (!refreshGeometryToCurrentPositions()) return null
+      return Float32Array.from(meshRef.current.geometry.attributes.position.array)
+    }
 
     function onPointerDown(e) {
       const sim = simRef.current
@@ -594,6 +656,7 @@ vec3 sampleHeatRamp(float t) {
     canvas.addEventListener('lostpointercapture', onPointerUp)
     return () => {
       if (exportMesh) delete exportMesh.userData.prepareExport
+      delete canvas.__readClothPositions
       const pointerId = dragRef.current?.pointerId
       dragRef.current = null
       simRef.current?.clearDrag()

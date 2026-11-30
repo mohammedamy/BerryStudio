@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 
 test.use({ bypassCSP: false, serviceWorkers: 'block' });
-test.setTimeout(60_000);
+test.setTimeout(120_000);
 
 function resolveThreeRoot(testInfo) {
   const candidates = [
@@ -139,7 +139,63 @@ test('Interactive per-limb controls work in 3D Preview and 3D Cloth Lab without 
   await expect(armSlider).toHaveValue('55');
 
   await armSlider.fill('95');
+  await armSlider.dispatchEvent('change');
   await expect(armSlider).toHaveValue('95');
+
+  const armRSlider = root.locator('[data-testid="cl-limb-armR_lift"]');
+  await armRSlider.fill('85');
+  await armRSlider.dispatchEvent('change');
+  await expect(armRSlider).toHaveValue('85');
+
+  const elbowRSlider = root.locator('[data-testid="cl-limb-elbowR_bend"]');
+  await elbowRSlider.fill('90');
+  await elbowRSlider.dispatchEvent('change');
+  await expect(elbowRSlider).toHaveValue('90');
+
+  const simCanvas = root.locator('.cl-canvas canvas').first();
+  await expect(simCanvas).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(750);
+
+  const measureLateralSleeveHeights = async () => simCanvas.evaluate((c) => {
+    if (typeof c.__readClothPositions !== 'function') return null;
+    const arr = c.__readClothPositions();
+    if (!arr || arr.length < 3) return null;
+    let leftMaxY = -Infinity;
+    let rightMaxY = -Infinity;
+    let leftCount = 0;
+    let rightCount = 0;
+    for (let i = 0; i < arr.length; i += 3) {
+      const x = arr[i], y = arr[i + 1];
+      if (x > 0.24) {
+        rightCount++;
+        if (y > rightMaxY) rightMaxY = y;
+      } else if (x < -0.24) {
+        leftCount++;
+        if (y > leftMaxY) leftMaxY = y;
+      }
+    }
+    return { leftMaxY, rightMaxY, leftCount, rightCount };
+  });
+
+  const liveHeights = await measureLateralSleeveHeights();
+  if (liveHeights) {
+    expect(liveHeights.rightCount).toBeGreaterThan(10);
+    expect(liveHeights.leftCount).toBeGreaterThan(10);
+    expect(liveHeights.rightMaxY).toBeGreaterThan(1.15);
+    expect(liveHeights.leftMaxY).toBeGreaterThan(1.15);
+  }
+
+  // Clicking "Restart drape" with arms still posed must re-spawn & simulate sleeves up on both raised arms!
+  await root.getByRole('button', { name: /Restart drape/ }).click();
+  await expect(simCanvas).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  const restartedHeights = await measureLateralSleeveHeights();
+  if (restartedHeights) {
+    expect(restartedHeights.rightCount).toBeGreaterThan(10);
+    expect(restartedHeights.leftCount).toBeGreaterThan(10);
+    expect(restartedHeights.rightMaxY).toBeGreaterThan(1.15);
+    expect(restartedHeights.leftMaxY).toBeGreaterThan(1.15);
+  }
 
   await root.locator('[data-testid="cl-limb-group-legs"]').click();
   const kneeSlider = root.locator('[data-testid="cl-limb-kneeL_bend"]');

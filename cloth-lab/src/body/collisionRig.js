@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { torsoProfile } from './computeBodyDims.js'
 import { femaleTorsoExtraRadius, maleTorsoExtraRadius } from './torsoSculpt.js'
+import { applyLimbPoseToTargets, hasActiveLimbPose } from '../../../js/mannequin-limb-pose.js'
 
 // Full-body, pose-synchronized tapered-capsule collision rig (up to 32
 // primitives) matching the unified sculpted human mannequin (`Avatar.jsx` /
@@ -47,18 +48,361 @@ function lerp3(a, b, t) {
   ]
 }
 
+const _fkPos = new THREE.Vector3()
+const _fkEuler = new THREE.Euler(0, 0, 0, 'XYZ')
+const _fkQuat = new THREE.Quaternion()
+const _fkScale = new THREE.Vector3(1, 1, 1)
+const _fkLocal = new THREE.Matrix4()
+const _fkPt = new THREE.Vector3()
+const _pinDelta = new THREE.Matrix4()
+
+function computePoseTargetsForFK(pose = 'standing', dims = null, reground = true) {
+  const p = pose || 'standing'
+  const armBase = 0.11
+  const tg = {
+    pelvisX: 0,
+    pelvisY: dims ? dims.hipY : 0,
+    pelvisRx: 0,
+    pelvisRy: 0,
+    pelvisRz: 0,
+    spineRx: 0,
+    spineRy: 0,
+    spineRz: 0,
+    chestRx: 0,
+    chestRy: 0,
+    chestRz: 0,
+    neckRy: 0,
+    neckRz: 0,
+    headRx: 0,
+    headRy: 0,
+    headRz: 0,
+    arm1Rx: -0.015,
+    arm1Ry: -0.03,
+    arm1Rz: armBase + 0.002,
+    arm_1Rx: -0.015,
+    arm_1Ry: 0.03,
+    arm_1Rz: -(armBase + 0.002),
+    elbow1Rx: -0.11,
+    elbow1Rz: 0,
+    elbow_1Rx: -0.11,
+    elbow_1Rz: 0,
+    hand1Rx: 0,
+    hand1Rz: 0,
+    hand_1Rx: 0,
+    hand_1Rz: 0,
+    leg1Rx: 0,
+    leg1Ry: 0,
+    leg1Rz: 0.006,
+    leg_1Rx: 0,
+    leg_1Ry: 0,
+    leg_1Rz: -0.006,
+    knee1Rx: 0.012,
+    knee_1Rx: 0.012,
+    foot1Rx: 0,
+    foot_1Rx: 0,
+  }
+
+  if (p === 'standing') {
+    tg.arm1Rz = Math.max(0.175, armBase)
+    tg.arm_1Rz = -Math.max(0.175, armBase)
+  } else if (p === 'apose') {
+    tg.arm1Rz = Math.max(0.45, armBase)
+    tg.arm_1Rz = -Math.max(0.45, armBase)
+    tg.elbow1Rx = -0.06
+    tg.elbow_1Rx = -0.06
+  } else if (p === 'tpose') {
+    tg.arm1Rz = Math.PI / 2 - 0.04
+    tg.arm_1Rz = -(Math.PI / 2 - 0.04)
+    tg.elbow1Rx = 0
+    tg.elbow_1Rx = 0
+  } else if (p === 'contrapposto') {
+    tg.pelvisRz = -0.045
+    tg.pelvisRy = 0.04
+    tg.spineRz = 0.035
+    tg.chestRz = 0.025
+    tg.chestRy = -0.035
+    tg.headRz = -0.015
+    tg.arm1Rz = Math.max(0.14, armBase)
+    tg.arm_1Rz = -Math.max(0.10, armBase)
+    tg.elbow1Rx = -0.16
+    tg.elbow_1Rx = -0.09
+    tg.leg1Rz = 0.055
+    tg.leg1Rx = -0.075
+    tg.knee1Rx = 0.15
+    tg.foot1Rx = 0.06
+    tg.leg_1Rz = 0.025
+  } else if (p === 'editorial') {
+    tg.pelvisX = 0.016
+    tg.pelvisRz = -0.055
+    tg.pelvisRy = 0.085
+    tg.spineRz = 0.042
+    tg.spineRy = -0.045
+    tg.chestRz = 0.028
+    tg.chestRy = -0.075
+    tg.neckRy = 0.045
+    tg.headRy = 0.055
+    tg.headRz = -0.020
+    tg.headRx = -0.025
+    tg.arm1Rx = 0.04
+    tg.arm1Rz = Math.max(0.165, armBase)
+    tg.arm1Ry = -0.08
+    tg.elbow1Rx = -0.24
+    tg.arm_1Rx = -0.06
+    tg.arm_1Rz = -Math.max(0.145, armBase)
+    tg.arm_1Ry = 0.06
+    tg.elbow_1Rx = -0.18
+    tg.hand1Rx = 0.06
+    tg.hand_1Rx = 0.04
+    tg.leg1Rx = -0.11
+    tg.leg1Rz = 0.045
+    tg.knee1Rx = 0.21
+    tg.foot1Rx = 0.11
+    tg.leg_1Rx = 0.02
+    tg.leg_1Rz = 0.032
+    tg.knee_1Rx = 0.02
+  } else if (p === 'showcase') {
+    tg.pelvisRz = -0.022
+    tg.pelvisRy = 0.035
+    tg.spineRz = 0.018
+    tg.chestRy = -0.04
+    tg.headRy = 0.035
+    tg.arm1Rz = Math.max(0.28, armBase + 0.12)
+    tg.arm_1Rz = -Math.max(0.28, armBase + 0.12)
+    tg.arm1Rx = -0.06
+    tg.arm_1Rx = -0.06
+    tg.elbow1Rx = -0.22
+    tg.elbow_1Rx = -0.22
+    tg.leg1Rz = 0.05
+    tg.leg_1Rz = -0.05
+    tg.leg1Rx = -0.04
+    tg.knee1Rx = 0.08
+  } else if (p === 'arms_up') {
+    tg.arm1Rz = Math.max(1.06, armBase + 0.82)
+    tg.arm_1Rz = -Math.max(1.06, armBase + 0.82)
+    tg.arm1Rx = -0.22
+    tg.arm_1Rx = -0.22
+    tg.arm1Ry = 0.12
+    tg.arm_1Ry = -0.12
+    tg.elbow1Rx = -0.38
+    tg.elbow_1Rx = -0.38
+    tg.chestRx = -0.022
+    tg.spineRx = -0.012
+    tg.leg1Rz = 0.035
+    tg.leg_1Rz = -0.035
+  } else if (p === 'seated') {
+    tg.arm1Rz = 0.09
+    tg.arm_1Rz = -0.09
+    tg.elbow1Rx = -0.22
+    tg.elbow_1Rx = -0.22
+    tg.leg1Rx = -Math.PI / 2
+    tg.leg_1Rx = -Math.PI / 2
+    tg.knee1Rx = Math.PI / 2
+    tg.knee_1Rx = Math.PI / 2
+  }
+
+  if (reground && dims && p !== 'seated') {
+    const thighLen = dims.hipY * 0.48
+    const calfLen = dims.hipY * 0.43
+    const ankleY = dims.H * 0.047
+    const hipPivotY = dims.hipY - dims.span * 0.04
+    const hipPivotX = dims.hipR * 0.46
+    const footLen = clamp(dims.H * 0.145, 0.17, 0.29)
+    const evalY = (hx, kx, fx, sideSign) => {
+      const pitch = hx + kx + fx
+      const soleDrop = ankleY * Math.cos(pitch) + (pitch >= 0 ? footLen * 0.54 * Math.sin(pitch) : footLen * 0.26 * Math.sin(-pitch))
+      return hipPivotY + sideSign * hipPivotX * Math.sin(tg.pelvisRz)
+        - (thighLen * Math.cos(hx) + calfLen * Math.cos(hx + kx)) - soleDrop
+    }
+    const minSole = Math.min(evalY(tg.leg1Rx, tg.knee1Rx, tg.foot1Rx, 1), evalY(tg.leg_1Rx, tg.knee_1Rx, tg.foot_1Rx, -1))
+    tg.pelvisY = dims.hipY + clamp(-minSole, -0.05, 0.03)
+  }
+  return tg
+}
+
+function buildSkeletonWorldMatrices(dims, tg) {
+  const { hipY, shoulderY, neckTopY, headH, span, shoulderHalf, hipR, armLen, H, female } = dims
+  const waistY = hipY + span * 0.44
+  const chestBoneY = hipY + span * 0.68
+  const neckBaseY = shoulderY + span * 0.02
+  const headCenterY = neckTopY + headH * 0.50
+
+  const shoulderPivotY = shoulderY - span * 0.035
+  const shoulderPivotX = shoulderHalf * 0.82
+  const upperArmLen = armLen * 0.48
+  const forearmLen = armLen * 0.46
+
+  const hipPivotY = hipY - span * 0.04
+  const hipPivotX = hipR * (female ? 0.45 : 0.47)
+  const ankleY = Math.max(0.054, H * 0.047)
+  const totalLegSpan = Math.max(0.25, hipPivotY - ankleY)
+  const thighLen = totalLegSpan * 0.53
+  const calfLen = totalLegSpan * 0.47
+
+  const mulChild = (parentMat, x, y, z, rx, ry, rz) => {
+    _fkPos.set(x, y, z)
+    _fkEuler.set(rx || 0, ry || 0, rz || 0, 'XYZ')
+    _fkQuat.setFromEuler(_fkEuler)
+    _fkLocal.compose(_fkPos, _fkQuat, _fkScale)
+    return parentMat ? new THREE.Matrix4().multiplyMatrices(parentMat, _fkLocal) : _fkLocal.clone()
+  }
+
+  const pelvis = mulChild(null, tg.pelvisX || 0, tg.pelvisY ?? hipY, 0, tg.pelvisRx, tg.pelvisRy, tg.pelvisRz)
+  const spine = mulChild(pelvis, 0, waistY - hipY, 0, tg.spineRx, tg.spineRy, tg.spineRz)
+  const chest = mulChild(spine, 0, chestBoneY - waistY, 0, tg.chestRx, tg.chestRy, tg.chestRz)
+  const neck = mulChild(chest, 0, neckBaseY - chestBoneY, 0, 0, tg.neckRy, tg.neckRz)
+  const head = mulChild(neck, 0, headCenterY - neckBaseY, 0, tg.headRx, tg.headRy, tg.headRz)
+
+  const armL = mulChild(chest, shoulderPivotX, shoulderPivotY - chestBoneY, 0, tg.arm1Rx, tg.arm1Ry, tg.arm1Rz)
+  const elbowL = mulChild(armL, 0, -upperArmLen, 0, tg.elbow1Rx, 0, tg.elbow1Rz)
+  const handL = mulChild(elbowL, 0, -forearmLen, 0, tg.hand1Rx, 0, tg.hand1Rz)
+
+  const armR = mulChild(chest, -shoulderPivotX, shoulderPivotY - chestBoneY, 0, tg.arm_1Rx, tg.arm_1Ry, tg.arm_1Rz)
+  const elbowR = mulChild(armR, 0, -upperArmLen, 0, tg.elbow_1Rx, 0, tg.elbow_1Rz)
+  const handR = mulChild(elbowR, 0, -forearmLen, 0, tg.hand_1Rx, 0, tg.hand_1Rz)
+
+  const legL = mulChild(pelvis, hipPivotX, hipPivotY - hipY, 0, tg.leg1Rx, tg.leg1Ry, tg.leg1Rz)
+  const kneeL = mulChild(legL, 0, -thighLen, 0, tg.knee1Rx, 0, 0)
+  const footL = mulChild(kneeL, 0, -calfLen, 0, tg.foot1Rx, 0, 0)
+
+  const legR = mulChild(pelvis, -hipPivotX, hipPivotY - hipY, 0, tg.leg_1Rx, tg.leg_1Ry, tg.leg_1Rz)
+  const kneeR = mulChild(legR, 0, -thighLen, 0, tg.knee_1Rx, 0, 0)
+  const footR = mulChild(kneeR, 0, -calfLen, 0, tg.foot_1Rx, 0, 0)
+
+  return {
+    pelvis, spine, chest, neck, head,
+    armL, elbowL, handL,
+    armR, elbowR, handR,
+    legL, kneeL, footL,
+    legR, kneeR, footR,
+  }
+}
+
+function matPt(mat, ox = 0, oy = 0, oz = 0) {
+  return _fkPt.set(ox, oy, oz).applyMatrix4(mat).toArray()
+}
+
 /**
  * Analytically computes exact posed joint coordinates matching `js/human-mannequin.js`
  * (`createSkeletonRig` + `applyMannequinPose`) for any static pose (`standing`,
- * `apose`, `tpose`, `contrapposto`, `seated`). Shared by both `deriveCollisionRig`
- * and `pattern/placement.js` so sleeves, skirts, dresses, and trousers spawn
- * coaxially around the posed limbs at frame 0.
+ * `apose`, `tpose`, `contrapposto`, `seated`) plus optional interactive `limbPose`
+ * overrides. Shared by both `deriveCollisionRig` and `pattern/placement.js` so
+ * sleeves, skirts, dresses, and trousers spawn coaxially around posed limbs.
  *
  * Convention: `side = +1` is `+X` (`arm1` / `leg1` / `_r`), `side = -1` is `-X` (`arm-1` / `leg-1` / `_l`).
  */
-export function computeMannequinPoseJoints(dims, pose = 'standing') {
+export function computeMannequinPoseJoints(dims, pose = 'standing', limbPose = null, { reground = true } = {}) {
   const { hipY, shoulderY, neckTopY, headH, span, shoulderHalf, hipR, armLen, upperR, H, female, kid } = dims
   const p = pose || 'standing'
+
+  if (hasActiveLimbPose(limbPose)) {
+    const upperArmLen = armLen * 0.48
+    const forearmLen = armLen * 0.46
+    const handLen = H * (kid ? 0.108 : (female ? 0.104 : 0.107))
+    const wristR = Math.max(upperR * (female ? 0.50 : 0.53), handLen * 0.145)
+    const hipPivotY = hipY - span * 0.04
+    const hipPivotX = hipR * (female ? 0.45 : 0.47)
+    const shoulderPivotY = shoulderY - span * 0.035
+    const shoulderPivotX = shoulderHalf * 0.82
+    const ankleY = Math.max(0.054, H * 0.047)
+    const totalLegSpan = Math.max(0.25, hipPivotY - ankleY)
+    const thighLen = totalLegSpan * 0.53
+    const calfLen = totalLegSpan * 0.47
+    const footLen = clamp(H * (kid ? 0.148 : (female ? 0.142 : 0.150)), 0.14, 0.29)
+    const footW = footLen * (female ? 0.37 : 0.39)
+
+    const restTg = computePoseTargetsForFK('standing', dims, true)
+    const restMats = buildSkeletonWorldMatrices(dims, restTg)
+
+    const tg = computePoseTargetsForFK(p, dims, reground && p !== 'seated')
+    applyLimbPoseToTargets(tg, limbPose, dims, null, { reground: reground && p !== 'seated' })
+    const mats = buildSkeletonWorldMatrices(dims, tg)
+
+    const pelvisPos = matPt(mats.pelvis)
+    const spinePos = matPt(mats.spine)
+    const chestPos = matPt(mats.chest)
+    const neckPos = matPt(mats.neck)
+    const headPos = matPt(mats.head)
+    const crownPos = matPt(mats.head, 0, headH * 0.48, 0)
+
+    const arms = {
+      1: {
+        shoulder: matPt(mats.armL),
+        elbow: matPt(mats.elbowL),
+        wrist: matPt(mats.handL),
+        handTip: matPt(mats.handL, 0, -handLen, 0),
+        upperArmLen,
+        forearmLen,
+        wristR,
+        handLen,
+      },
+      [-1]: {
+        shoulder: matPt(mats.armR),
+        elbow: matPt(mats.elbowR),
+        wrist: matPt(mats.handR),
+        handTip: matPt(mats.handR, 0, -handLen, 0),
+        upperArmLen,
+        forearmLen,
+        wristR,
+        handLen,
+      },
+    }
+
+    const legs = {
+      1: {
+        hip: matPt(mats.legL),
+        knee: matPt(mats.kneeL),
+        ankle: matPt(mats.footL),
+        heel: matPt(mats.footL, 0, -ankleY * 0.52, -footLen * 0.28),
+        toe: matPt(mats.footL, 0, -ankleY * 0.62, footLen * 0.62),
+        thighLen,
+        calfLen,
+        footLen,
+        footW,
+        hipPivotX,
+      },
+      [-1]: {
+        hip: matPt(mats.legR),
+        knee: matPt(mats.kneeR),
+        ankle: matPt(mats.footR),
+        heel: matPt(mats.footR, 0, -ankleY * 0.52, -footLen * 0.28),
+        toe: matPt(mats.footR, 0, -ankleY * 0.62, footLen * 0.62),
+        thighLen,
+        calfLen,
+        footLen,
+        footW,
+        hipPivotX,
+      },
+    }
+
+    const relMat = (live, rest) => _pinDelta.multiplyMatrices(live, rest.clone().invert()).elements.slice()
+    const pinTransforms = {
+      chestMatrix: relMat(mats.chest, restMats.chest),
+      pelvisMatrix: relMat(mats.pelvis, restMats.pelvis),
+      forearmLMatrix: relMat(mats.elbowL, restMats.elbowL),
+      forearmRMatrix: relMat(mats.elbowR, restMats.elbowR),
+      splitY: hipY + span * 0.50,
+      wristMinX: shoulderHalf * 0.80,
+    }
+    const pinOffset = [tg.pelvisX || 0, (dims ? tg.pelvisY : 0) - hipY, 0]
+
+    return {
+      pelvisPos,
+      spinePos,
+      chestPos,
+      neckPos,
+      headPos,
+      crownPos,
+      arms,
+      legs,
+      wristR,
+      footW,
+      hipPivotX,
+      shoulderPivotX,
+      shoulderPivotY,
+      pinTransforms,
+      pinOffset,
+    }
+  }
 
   const waistY = hipY + span * 0.44
   const chestBoneY = hipY + span * 0.68
@@ -474,6 +818,74 @@ export function deriveCollisionRig(dims, pose = 'standing', precomputedJoints = 
 
 export function deriveCollisionRigFromLimbs(dims, limbs) {
   return deriveCollisionRig(dims, 'walk', extractPoseJointsFromLimbs(dims, limbs))
+}
+
+/**
+ * Extracts posed arm & leg joint coordinates directly from a live or GLB-fitted
+ * 31-capsule collision rig (`rig[17..30]`), preserving torso/head landmarks from `fallbackJoints`.
+ */
+export function extractPoseJointsFromCollisionRig(dims, rig, fallbackJoints = null, { unshiftY = 0 } = {}) {
+  const base = fallbackJoints || computeMannequinPoseJoints(dims, 'standing')
+  const cp = (pt) => (pt ? [pt[0], pt[1], pt[2]] : pt)
+  const out = {
+    ...base,
+    pelvisPos: cp(base.pelvisPos),
+    spinePos: cp(base.spinePos),
+    chestPos: cp(base.chestPos),
+    neckPos: cp(base.neckPos),
+    headPos: cp(base.headPos),
+    crownPos: cp(base.crownPos),
+    arms: {
+      [-1]: { ...base.arms[-1] },
+      [1]: { ...base.arms[1] },
+    },
+    legs: {
+      [-1]: { ...base.legs[-1] },
+      [1]: { ...base.legs[1] },
+    },
+  }
+  if (!Array.isArray(rig) || rig.length < 31) return out
+
+  const subY = (pt) => [pt[0], pt[1] - unshiftY, pt[2]]
+  for (const [side, idx] of [[-1, 17], [1, 20]]) {
+    if (rig[idx]?.a && rig[idx + 1]?.a && rig[idx + 1]?.b && rig[idx + 2]?.b) {
+      const shoulderRaw = rig[idx].jointShoulder || lerp3(rig[idx].a, rig[idx].b, -0.16)
+      const shoulder = subY(shoulderRaw)
+      const elbow = subY(rig[idx + 1].a)
+      const wrist = subY(rig[idx + 1].b)
+      const handTip = subY(rig[idx + 2].b)
+      out.arms[side] = {
+        ...out.arms[side],
+        shoulder,
+        elbow,
+        wrist,
+        handTip,
+        upperArmLen: Math.hypot(elbow[0] - shoulder[0], elbow[1] - shoulder[1], elbow[2] - shoulder[2]) || out.arms[side].upperArmLen,
+        forearmLen: Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]) || out.arms[side].forearmLen,
+        handLen: Math.hypot(handTip[0] - wrist[0], handTip[1] - wrist[1], handTip[2] - wrist[2]) || out.arms[side].handLen,
+      }
+    }
+  }
+
+  for (const [side, idx] of [[-1, 23], [1, 27]]) {
+    if (rig[idx]?.a && rig[idx + 1]?.a && rig[idx + 2]?.b && rig[idx + 3]?.a && rig[idx + 3]?.b) {
+      const hip = subY(rig[idx].a)
+      const knee = subY(rig[idx + 1].a)
+      const ankle = subY(rig[idx + 2].b)
+      const heel = subY(rig[idx + 3].a)
+      const toe = subY(rig[idx + 3].b)
+      out.legs[side] = {
+        ...out.legs[side],
+        hip,
+        knee,
+        ankle,
+        heel,
+        toe,
+      }
+    }
+  }
+
+  return out
 }
 
 /**

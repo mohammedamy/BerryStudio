@@ -73,7 +73,7 @@ function makeUnionFind(n) {
 // addresses state by texel = particle index, so sharing an index is what
 // makes two rendered vertices sample the identical texel every frame at
 // zero extra cost, with no risk of a visible seam gap under stress).
-export function assembleCloth(triangulatedPieces, dims, seams, pose = 'standing') {
+export function assembleCloth(triangulatedPieces, dims, seams, pose = 'standing', poseOpts = null) {
   const byId = Object.fromEntries(triangulatedPieces.map((tp) => [tp.pieceId, tp]))
 
   const pieceOffset = {}
@@ -115,7 +115,7 @@ export function assembleCloth(triangulatedPieces, dims, seams, pose = 'standing'
   // Place every piece first so we can compute exact welded seam targets,
   // harmonically diffuse seam offsets smoothly into adjacent interior vertices,
   // and enforce consistent outward 3D triangle winding per piece.
-  const rawPlaced = triangulatedPieces.map((tp) => placePiece(tp, dims, pose))
+  const rawPlaced = triangulatedPieces.map((tp) => placePiece(tp, dims, pose, poseOpts))
   const seamPosAccum = new Float32Array(simParticleCount * 3)
   const seamCount = new Float32Array(simParticleCount)
   for (let pieceIdx = 0; pieceIdx < triangulatedPieces.length; pieceIdx++) {
@@ -202,7 +202,10 @@ export function assembleCloth(triangulatedPieces, dims, seams, pose = 'standing'
     ])
   })
 
-  const poseJoints = computeMannequinPoseJoints(dims, pose)
+  const lpNeutral = poseOpts?.limbPose && typeof poseOpts.limbPose === 'object'
+    ? { ...poseOpts.limbPose, torso_twist: 0, torso_bend: 0, torso_tilt: 0, head_yaw: 0, head_pitch: 0, head_roll: 0 }
+    : null
+  const poseJoints = poseOpts?.poseJoints || computeMannequinPoseJoints(dims, pose, lpNeutral, { reground: false })
   const closestSegPt = (p, a, b) => {
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2]
     const len2 = Math.max(1e-8, abx * abx + aby * aby + abz * abz)
@@ -385,7 +388,7 @@ export function assembleCloth(triangulatedPieces, dims, seams, pose = 'standing'
     simPhysClass, simFlowWeight, simSkinOffset, simRestScale,
     renderVertexCount, renderVertexToSimParticle, renderUV, renderColor, renderPieceStyle, renderTriangles,
     renderTriPieceIdx, isGarmentAssembly: true,
-    weldDegree, pieceOffset,
+    weldDegree, pieceOffset, poseJoints,
   }
 }
 

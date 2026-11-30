@@ -486,11 +486,17 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
   }
   const bodyCenter = centerCount > 0 ? centerVec.divideScalar(centerCount) : new THREE.Vector3(0, 0, 0);
 
-  const sideSignOf = (bone, fallbackSign) => {
-    if (!bone) return fallbackSign;
-    bone.getWorldPosition(tmpA);
-    const dot = tmpA.sub(bodyCenter).dot(lateralPlus);
-    if (Math.abs(dot) > 1e-4) return dot >= 0 ? 1 : -1;
+  const sideSignOf = (bone, childBone, fallbackSign) => {
+    if (bone) {
+      bone.getWorldPosition(tmpA);
+      const dot = tmpA.sub(bodyCenter).dot(lateralPlus);
+      if (Math.abs(dot) > 0.02) return dot >= 0 ? 1 : -1;
+    }
+    if (childBone) {
+      childBone.getWorldPosition(tmpA);
+      const cDot = tmpA.sub(bodyCenter).dot(lateralPlus);
+      if (Math.abs(cDot) > 0.01) return cDot >= 0 ? 1 : -1;
+    }
     return fallbackSign;
   };
 
@@ -524,7 +530,7 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
   // 2. Arms: distal-to-proximal (`Hand -> ForeArm -> Arm`) so bends carry cleanly with shoulder swing/lift/twist
   const applyArmSide = (armBone, foreBone, handBone, sideKey, fallbackSign) => {
     if (!armBone) return false;
-    const sideSign = sideSignOf(armBone, fallbackSign);
+    const sideSign = sideSignOf(armBone, foreBone, fallbackSign);
     const lift = lp[`arm${sideKey}_lift`];
     const swing = lp[`arm${sideKey}_swing`];
     const twist = lp[`arm${sideKey}_twist`];
@@ -579,7 +585,7 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
   // 3. Legs: distal-to-proximal (`Foot -> LowLeg -> UpLeg`) so knee bends carry naturally with hip swings
   const applyLegSide = (upBone, lowBone, footBone, sideKey, fallbackSign) => {
     if (!upBone) return false;
-    const sideSign = sideSignOf(upBone, fallbackSign);
+    const sideSign = sideSignOf(upBone, lowBone, fallbackSign);
     const swing = lp[`leg${sideKey}_swing`];
     const spread = lp[`leg${sideKey}_spread`];
     const twist = lp[`leg${sideKey}_twist`];

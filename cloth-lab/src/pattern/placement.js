@@ -22,6 +22,44 @@ function lerp3(a, b, t) {
   ]
 }
 
+function resolvePlacementPoseJoints(dims, pose, poseOpts) {
+  if (poseOpts?.poseJoints) return poseOpts.poseJoints
+  const lp = poseOpts?.limbPose
+  const trunkNeutral = lp && typeof lp === 'object'
+    ? { ...lp, torso_twist: 0, torso_bend: 0, torso_tilt: 0, head_yaw: 0, head_pitch: 0, head_roll: 0 }
+    : null
+  return computeMannequinPoseJoints(dims, pose, trunkNeutral, { reground: false })
+}
+
+function unitVec(dx, dy, dz) {
+  const l = Math.hypot(dx, dy, dz)
+  return l > 1e-8 ? [dx / l, dy / l, dz / l] : [0, -1, 0]
+}
+
+// Singularity-free minimal-rotation transport (Rodrigues) from `fromDir` to `toDir`
+function transportVec(v, fromDir, toDir) {
+  const a = unitVec(fromDir[0], fromDir[1], fromDir[2])
+  const b = unitVec(toDir[0], toDir[1], toDir[2])
+  const c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  if (c > 0.999999) return [v[0], v[1], v[2]]
+  if (c < -0.9999) return [-v[0], -v[1], v[2]]
+  const ax = a[1] * b[2] - a[2] * b[1]
+  const ay = a[2] * b[0] - a[0] * b[2]
+  const az = a[0] * b[1] - a[1] * b[0]
+  const k = 1 / (1 + c)
+  const cxv = [
+    ay * v[2] - az * v[1],
+    az * v[0] - ax * v[2],
+    ax * v[1] - ay * v[0],
+  ]
+  const d = (ax * v[0] + ay * v[1] + az * v[2]) * k
+  return [
+    v[0] * c + cxv[0] + ax * d,
+    v[1] * c + cxv[1] + ay * d,
+    v[2] * c + cxv[2] + az * d,
+  ]
+}
+
 // Bilateral outer leg-pair silhouette radius BELOW the hip. Both legs sit side
 // by side at X = ±hipPivotX (~0.45*hipR) with radius `thighR`, reaching
 // |X| = hipPivotX + thighR (~0.98*hipR) down the thighs and ~0.83*hipR at the
@@ -336,7 +374,7 @@ export function placeTorsoPanel(positions2D, dims, { zSign, easeFactor = 1.12, a
   })
 }
 
-function placeBriefPanel(positions2D, dims, { zSign, easeFactor = 1.032, pose = 'standing', hint = {} } = {}) {
+function placeBriefPanel(positions2D, dims, { zSign, easeFactor = 1.032, pose = 'standing', hint = {}, poseOpts = null } = {}) {
   const zScale = dims.female ? 0.72 : 0.78
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
   for (const [x, y] of positions2D) {
@@ -369,7 +407,7 @@ function placeBriefPanel(positions2D, dims, { zSign, easeFactor = 1.032, pose = 
     const hemWorldY = dims.hipY - dims.span * legDrop
     const inseamStartY = hint.crotchYCm ?? (sideSeamY - 3.0)
     const inseamHalfW = Math.max(2.0, hipHalfW * 0.26)
-    const joints = computeMannequinPoseJoints(dims, pose)
+    const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
     return positions2D.map(([xCm, yCm]) => {
       const vSide = clamp((yCm - minY) / Math.max(1e-4, sideSeamY - minY), 0, 1)
       const absX = Math.abs(xCm - cx)
@@ -448,9 +486,9 @@ function placeBriefPanel(positions2D, dims, { zSign, easeFactor = 1.032, pose = 
   })
 }
 
-export function placeHipPanel(positions2D, dims, { zSign, easeFactor = 1.16, angleSpan: _angleSpan = Math.PI * 0.85, pose = 'standing', hint = null } = {}) {
+export function placeHipPanel(positions2D, dims, { zSign, easeFactor = 1.16, angleSpan: _angleSpan = Math.PI * 0.85, pose = 'standing', hint = null, poseOpts = null } = {}) {
   if (hint?.isBrief) {
-    return placeBriefPanel(positions2D, dims, { zSign, easeFactor, pose, hint })
+    return placeBriefPanel(positions2D, dims, { zSign, easeFactor, pose, hint, poseOpts })
   }
   const topWorldY = dims.hipY + dims.span * 0.44
   const zScale = dims.female ? 0.75 : 0.80
@@ -505,7 +543,7 @@ export function placeHipPanel(positions2D, dims, { zSign, easeFactor = 1.16, ang
 //   centered on its own posed leg (`hip -> knee -> ankle`) with radius always
 //   clearing the thigh, patella, and gastrocnemius calf belly, and medial inseam
 //   staying strictly on its own side of `X = 0` so left/right legs never overlap.
-export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.15, pose = 'standing', hint = null } = {}) {
+export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.15, pose = 'standing', hint = null, poseOpts = null } = {}) {
   if (!positions2D.length) return []
   const waistWorldY = dims.hipY + dims.span * 0.44
   const zScale = dims.female ? 0.72 : 0.78
@@ -586,8 +624,20 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
     binMaxX.set(nextMax)
   }
 
-  const joints = computeMannequinPoseJoints(dims, pose)
+  const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
   const leg = joints.legs[side]
+  const crotchWorldYBase = dims.hipY - dims.span * 0.124
+  const crotchStartBase = [
+    leg.hip[0],
+    crotchWorldYBase,
+    leg.hip[2] + (pose === 'seated' ? Math.max(0, dims.hipY - crotchWorldYBase) : 0),
+  ]
+  const thighDir = unitVec(leg.knee[0] - crotchStartBase[0], leg.knee[1] - crotchStartBase[1], leg.knee[2] - crotchStartBase[2])
+  const calfDir = unitVec(leg.ankle[0] - leg.knee[0], leg.ankle[1] - leg.knee[1], leg.ankle[2] - leg.knee[2])
+  const thighOut = transportVec([1, 0, 0], [0, -1, 0], thighDir)
+  const thighFront = transportVec([0, 0, 1], [0, -1, 0], thighDir)
+  const calfOut = transportVec(thighOut, thighDir, calfDir)
+  const calfFront = transportVec(thighFront, thighDir, calfDir)
 
   return positions2D.map(([xCm, yCm]) => {
     const bFloat = clamp(((yCm - minY) / totalH) * (BINS - 1), 0, BINS - 1)
@@ -671,13 +721,38 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
     const centerY = isRise ? baseWorldY : cLeg[1]
     const centerZ = lerp(joints.pelvisPos[2], cLeg[2], legBlend)
     const rxPos = lerp(rxPelvis, rxLateral, legBlend)
-    const x = centerX + side * (sinT >= 0 ? rxPos * sinT : rxMedial * sinT)
-    const z = centerZ + zSign * lerp(rzPelvis, rzLeg, legBlend) * cosT
-    return [x, centerY, z]
+    const kneeBlend = smoothstep(0.38, 0.66, uLeg)
+    const segOut = unitVec(
+      lerp(thighOut[0], calfOut[0], kneeBlend),
+      lerp(thighOut[1], calfOut[1], kneeBlend),
+      lerp(thighOut[2], calfOut[2], kneeBlend),
+    )
+    const segFront = unitVec(
+      lerp(thighFront[0], calfFront[0], kneeBlend),
+      lerp(thighFront[1], calfFront[1], kneeBlend),
+      lerp(thighFront[2], calfFront[2], kneeBlend),
+    )
+    const axisOut = unitVec(
+      lerp(1, segOut[0], legBlend),
+      lerp(0, segOut[1], legBlend),
+      lerp(0, segOut[2], legBlend),
+    )
+    const axisFront = unitVec(
+      lerp(0, segFront[0], legBlend),
+      lerp(0, segFront[1], legBlend),
+      lerp(1, segFront[2], legBlend),
+    )
+    const offLat = side * (sinT >= 0 ? rxPos * sinT : rxMedial * sinT)
+    const offFront = zSign * lerp(rzPelvis, rzLeg, legBlend) * cosT
+    return [
+      centerX + offLat * axisOut[0] + offFront * axisFront[0],
+      centerY + offLat * axisOut[1] + offFront * axisFront[1],
+      centerZ + offLat * axisOut[2] + offFront * axisFront[2],
+    ]
   })
 }
 
-export function placeSleeve(positions2D, dims, side /* -1 = left, +1 = right */, easeFactor = 1.15, pose = 'standing', tubeHalf = null, capOffsetCm = 0, fitTier = 'regular') {
+export function placeSleeve(positions2D, dims, side /* -1 = left, +1 = right */, easeFactor = 1.15, pose = 'standing', tubeHalf = null, capOffsetCm = 0, fitTier = 'regular', poseOpts = null) {
   if (!positions2D.length) return []
   let minX = Infinity, maxX = -Infinity, minY = Infinity
   for (const [x, y] of positions2D) {
@@ -711,7 +786,7 @@ export function placeSleeve(positions2D, dims, side /* -1 = left, +1 = right */,
   // `contrapposto`, `seated`) so arms never poke out the front or top of sleeves!
   const cx = (minX + maxX) / 2
   const halfW = width / 2
-  const joints = computeMannequinPoseJoints(dims, pose)
+  const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
   const arm = joints.arms[side]
 
   const capRoot = [
@@ -730,31 +805,17 @@ export function placeSleeve(positions2D, dims, side /* -1 = left, +1 = right */,
     arm.wrist[2] - arm.elbow[2],
   ) || arm.forearmLen
 
-  const unitVec = (dx, dy, dz) => {
-    const l = Math.hypot(dx, dy, dz) || 1
-    return [dx / l, dy / l, dz / l]
-  }
   const upperDir = unitVec(arm.elbow[0] - capRoot[0], arm.elbow[1] - capRoot[1], arm.elbow[2] - capRoot[2])
   const foreDir = unitVec(arm.wrist[0] - arm.elbow[0], arm.wrist[1] - arm.elbow[1], arm.wrist[2] - arm.elbow[2])
 
-  function sleeveBasis(axisDir) {
-    // Forward basis (+Z perpendicular to axisDir)
-    let fx = -axisDir[0] * axisDir[2]
-    let fy = -axisDir[1] * axisDir[2]
-    let fz = 1 - axisDir[2] * axisDir[2]
-    const fl = Math.hypot(fx, fy, fz) || 1
-    fx /= fl; fy /= fl; fz /= fl
-    // Outward basis = side * (fx,fy,fz) x axisDir (points toward +X for side=+1, -X for side=-1)
-    let ox = side * (fy * axisDir[2] - fz * axisDir[1])
-    let oy = side * (fz * axisDir[0] - fx * axisDir[2])
-    let oz = side * (fx * axisDir[1] - fy * axisDir[0])
-    const ol = Math.hypot(ox, oy, oz) || 1
-    ox /= ol; oy /= ol; oz /= ol
-    return { out: [ox, oy, oz], front: [fx, fy, fz] }
+  const upperBasis = {
+    out: transportVec([side, 0, 0], [0, -1, 0], upperDir),
+    front: transportVec([0, 0, 1], [0, -1, 0], upperDir),
   }
-
-  const upperBasis = sleeveBasis(upperDir)
-  const foreBasis = sleeveBasis(foreDir)
+  const foreBasis = {
+    out: transportVec(upperBasis.out, upperDir, foreDir),
+    front: transportVec(upperBasis.front, upperDir, foreDir),
+  }
 
   const wristEndR = Math.max(dims.upperR * 0.64, (arm.wristR || dims.upperR * 0.52) * 1.18)
 
@@ -1085,7 +1146,7 @@ export function placeAttachWaist(positions2D, dims, zSign = 1, pose = 'standing'
   })
 }
 
-export function placeAttachHem(positions2D, dims, side = 0, pose = 'standing', hint = null) {
+export function placeAttachHem(positions2D, dims, side = 0, pose = 'standing', hint = null, poseOpts = null) {
   if (hint?.isLegOpeningElastic) {
     const sSide = side === 0 ? 1 : side
     let minX = Infinity, maxX = -Infinity, minY = Infinity
@@ -1104,7 +1165,7 @@ export function placeAttachHem(positions2D, dims, side = 0, pose = 'standing', h
     if (hint.hasBriefLeg) {
       const legDrop = clamp(0.175 + (cm(hint.legExtCm || 5) / Math.max(0.20, dims.span)) * 0.34, 0.185, 0.285)
       const hemWorldY = dims.hipY - dims.span * legDrop
-      const joints = computeMannequinPoseJoints(dims, pose)
+      const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
       const leg = joints.legs[sSide]
       const tLeg = clamp((leg.hip[1] - hemWorldY) / Math.max(0.15, leg.hip[1] - leg.knee[1]), 0, 0.45)
       const legCenter = lerp3(leg.hip, leg.knee, tLeg)
@@ -1237,7 +1298,7 @@ export function placeAttachCrotch(positions2D, dims, hint = null) {
   })
 }
 
-export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing') {
+export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing', poseOpts = null) {
   const s = side === 0 ? 1 : side
   const cx = bboxCenterX(positions2D)
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
@@ -1247,17 +1308,14 @@ export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing')
   }
   const widthCm = Math.max(12, maxX - minX)
   const bandH = cm(maxY - minY)
-  const joints = computeMannequinPoseJoints(dims, pose)
+  const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
   const arm = joints.arms[s]
-  const dx = arm.wrist[0] - arm.elbow[0], dy = arm.wrist[1] - arm.elbow[1], dz = arm.wrist[2] - arm.elbow[2]
-  const len = Math.hypot(dx, dy, dz) || 1
-  const dir = [dx / len, dy / len, dz / len]
-  let fx = -dir[0] * dir[2], fy = -dir[1] * dir[2], fz = 1 - dir[2] * dir[2]
-  const fl = Math.hypot(fx, fy, fz) || 1
-  fx /= fl; fy /= fl; fz /= fl
-  let ox = s * (fy * dir[2] - fz * dir[1]), oy = s * (fz * dir[0] - fx * dir[2]), oz = s * (fx * dir[1] - fy * dir[0])
-  const ol = Math.hypot(ox, oy, oz) || 1
-  ox /= ol; oy /= ol; oz /= ol
+  const dir = unitVec(arm.wrist[0] - arm.elbow[0], arm.wrist[1] - arm.elbow[1], arm.wrist[2] - arm.elbow[2])
+  const upperDir = unitVec(arm.elbow[0] - arm.shoulder[0], arm.elbow[1] - arm.shoulder[1], arm.elbow[2] - arm.shoulder[2])
+  const upperOut = transportVec([s, 0, 0], [0, -1, 0], upperDir)
+  const upperFront = transportVec([0, 0, 1], [0, -1, 0], upperDir)
+  const [ox, oy, oz] = transportVec(upperOut, upperDir, dir)
+  const [fx, fy, fz] = transportVec(upperFront, upperDir, dir)
   const cuffR = dims.upperR * 0.68 + 0.014
   return positions2D.map(([xCm, yCm]) => {
     const uFromBot = bandH * 0.78 - cm(yCm - minY)
@@ -1394,7 +1452,7 @@ export function placeAttachStrap(positions2D, dims, side = 1) {
   })
 }
 
-export function placePiece(triangulated, dims, pose = 'standing') {
+export function placePiece(triangulated, dims, pose = 'standing', poseOpts = null) {
   const { pieceId, role, positions2D, placementHint } = triangulated
   const side = (pieceId.endsWith('L') || pieceId.endsWith('_l')) ? -1 : 1
   const attachSide = (pieceId.endsWith('L') || pieceId.endsWith('_l')) ? -1
@@ -1413,11 +1471,11 @@ export function placePiece(triangulated, dims, pose = 'standing') {
   const legBackEase = isSecondSkin ? 1.035 : (isFitted ? 1.09 : 1.20)
   if (role === 'frontPanel') return placeTorsoPanel(positions2D, dims, { zSign: 1, easeFactor: torsoEase, pose, splitSide, princessSide, hint: placementHint })
   if (role === 'backPanel') return placeTorsoPanel(positions2D, dims, { zSign: -1, easeFactor: torsoEase, pose, splitSide, princessSide, hint: placementHint })
-  if (role === 'sleeve') return placeSleeve(positions2D, dims, side, sleeveEase, pose, placementHint?.tubeHalf || null, placementHint?.capOffsetCm || 0, fitTier)
-  if (role === 'hipPanelFront') return placeHipPanel(positions2D, dims, { zSign: 1, easeFactor: hipEase, pose, hint: placementHint })
-  if (role === 'hipPanelBack') return placeHipPanel(positions2D, dims, { zSign: -1, easeFactor: hipEase, pose, hint: placementHint })
-  if (role === 'legFront') return placeLegPanel(positions2D, dims, { side, zSign: 1, easeFactor: legFrontEase, pose, hint: placementHint })
-  if (role === 'legBack') return placeLegPanel(positions2D, dims, { side, zSign: -1, easeFactor: legBackEase, pose, hint: placementHint })
+  if (role === 'sleeve') return placeSleeve(positions2D, dims, side, sleeveEase, pose, placementHint?.tubeHalf || null, placementHint?.capOffsetCm || 0, fitTier, poseOpts)
+  if (role === 'hipPanelFront') return placeHipPanel(positions2D, dims, { zSign: 1, easeFactor: hipEase, pose, hint: placementHint, poseOpts })
+  if (role === 'hipPanelBack') return placeHipPanel(positions2D, dims, { zSign: -1, easeFactor: hipEase, pose, hint: placementHint, poseOpts })
+  if (role === 'legFront') return placeLegPanel(positions2D, dims, { side, zSign: 1, easeFactor: legFrontEase, pose, hint: placementHint, poseOpts })
+  if (role === 'legBack') return placeLegPanel(positions2D, dims, { side, zSign: -1, easeFactor: legBackEase, pose, hint: placementHint, poseOpts })
   if (role === 'goreFront') return placeGorePanel(positions2D, dims, 0, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
   if (role === 'goreBack') return placeGorePanel(positions2D, dims, Math.PI, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
   if (role === 'goreSideLeft') return placeGorePanel(positions2D, dims, -Math.PI / 2, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
@@ -1425,10 +1483,10 @@ export function placePiece(triangulated, dims, pose = 'standing') {
   if (role === 'attachNeck') return placeAttachNeck(positions2D, dims, attachSide, placementHint?.neckKind || null, placementHint)
   if (role === 'attachWaist') return placeAttachWaist(positions2D, dims, 1, pose, Boolean(placementHint?.foldAtBack), placementHint)
   if (role === 'attachWaistBack') return placeAttachWaist(positions2D, dims, -1, pose, Boolean(placementHint?.foldAtBack), placementHint)
-  if (role === 'attachHem') return placeAttachHem(positions2D, dims, attachSide, pose, placementHint)
+  if (role === 'attachHem') return placeAttachHem(positions2D, dims, attachSide, pose, placementHint, poseOpts)
   if (role === 'attachHemBand') return placeAttachHemBand(positions2D, dims, pose, placementHint)
   if (role === 'attachCrotch') return placeAttachCrotch(positions2D, dims, placementHint)
-  if (role === 'attachWrist') return placeAttachWrist(positions2D, dims, attachSide || 1, pose)
+  if (role === 'attachWrist') return placeAttachWrist(positions2D, dims, attachSide || 1, pose, poseOpts)
   if (role === 'attachBust') return placeAttachBust(positions2D, dims, attachSide)
   if (role === 'attachUnderbust') return placeAttachUnderbust(positions2D, dims, attachSide, placementHint)
   if (role === 'attachStrap') return placeAttachStrap(positions2D, dims, attachSide || 1)

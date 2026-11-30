@@ -310,7 +310,7 @@ function lerpPt(a, b, t) {
  * Updates arm (`17..22`) and leg (`23..30`) collision capsule endpoints from the
  * posed bone world coordinates of a rigged GLB so GPU cloth collides against posed limbs.
  */
-export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = null) {
+export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = null, { restRootY = null } = {}) {
   if (!scene || !Array.isArray(baseRig) || baseRig.length < 31) return baseRig
   scene.updateMatrixWorld(true)
   const rig = baseRig.map((c) => ({ ...c, a: [...c.a], b: [...c.b] }))
@@ -322,33 +322,85 @@ export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = n
     return [out.x, out.y, out.z]
   }
 
+  const hipsBone = findHumanoidBone(scene, 'hips', vrmBoneNames)
   const leftArm = findHumanoidBone(scene, 'leftArm', vrmBoneNames)
+  const leftFore = findHumanoidBone(scene, 'leftFore', vrmBoneNames)
+  const leftHand = findHumanoidBone(scene, 'leftHand', vrmBoneNames)
   const rightArm = findHumanoidBone(scene, 'rightArm', vrmBoneNames)
+  const rightFore = findHumanoidBone(scene, 'rightFore', vrmBoneNames)
+  const rightHand = findHumanoidBone(scene, 'rightHand', vrmBoneNames)
+
+  const leftUp = findHumanoidBone(scene, 'leftUpLeg', vrmBoneNames)
+  const leftLow = findHumanoidBone(scene, 'leftLowLeg', vrmBoneNames)
+  const leftFoot = findHumanoidBone(scene, 'leftFoot', vrmBoneNames)
+  const rightUp = findHumanoidBone(scene, 'rightUpLeg', vrmBoneNames)
+  const rightLow = findHumanoidBone(scene, 'rightLowLeg', vrmBoneNames)
+  const rightFoot = findHumanoidBone(scene, 'rightFoot', vrmBoneNames)
+
   let centerX = 0
-  if (leftArm && rightArm) {
+  if (leftUp && rightUp) {
+    const lx = pt(leftUp, vA)[0]
+    const rx = pt(rightUp, vB)[0]
+    if (Math.abs(lx - rx) > 0.03) {
+      centerX = (lx + rx) * 0.5
+    } else if (hipsBone) {
+      centerX = pt(hipsBone, vA)[0]
+    }
+  } else if (hipsBone) {
+    centerX = pt(hipsBone, vA)[0]
+  } else if (leftFore && rightFore) {
+    centerX = (pt(leftFore, vA)[0] + pt(rightFore, vB)[0]) * 0.5
+  } else if (leftArm && rightArm) {
     centerX = (pt(leftArm, vA)[0] + pt(rightArm, vB)[0]) * 0.5
   }
 
-  const updateArm = (armB, foreB, handB) => {
+  const deltaY = restRootY != null ? (scene.position.y - restRootY) : 0
+  if (Math.abs(deltaY) > 1e-4) {
+    for (let i = 0; i < 17; i++) {
+      rig[i].a[1] += deltaY
+      rig[i].b[1] += deltaY
+    }
+  }
+
+  const updateArm = (armB, foreB, handB, sideIdx) => {
     if (!armB || !foreB) return
     const pArm = pt(armB, vA)
     const pFore = pt(foreB, vB)
-    const sideIdx = pArm[0] >= centerX ? 20 : 17
     const pHand = handB ? pt(handB, vC) : lerpPt(pArm, pFore, 1.92)
     const pTip = lerpPt(pFore, pHand, 1.32)
-    rig[sideIdx].a = lerpPt(pArm, pFore, 0.14)
+    const isCenteredShoulder = Math.abs(pArm[0] - centerX) <= 0.045
+    const jointShoulder = isCenteredShoulder ? lerpPt(pArm, pFore, 0.36) : pArm
+    rig[sideIdx].a = isCenteredShoulder ? lerpPt(pArm, pFore, 0.42) : lerpPt(pArm, pFore, 0.14)
     rig[sideIdx].b = pFore
+    rig[sideIdx].jointShoulder = jointShoulder
     rig[sideIdx + 1].a = pFore
     rig[sideIdx + 1].b = pHand
     rig[sideIdx + 2].a = pHand
     rig[sideIdx + 2].b = pTip
   }
 
-  const updateLeg = (upB, lowB, footB) => {
+  const armLatX = (armB, foreB) => {
+    const pA = pt(armB, vA)[0]
+    const pF = pt(foreB, vB)[0]
+    return Math.abs(pA - centerX) > 0.045 ? pA : pF
+  }
+  const hasLeftArm = Boolean(leftArm && leftFore)
+  const hasRightArm = Boolean(rightArm && rightFore)
+  if (hasLeftArm && hasRightArm) {
+    const leftSideIdx = armLatX(leftArm, leftFore) <= armLatX(rightArm, rightFore) ? 17 : 20
+    const rightSideIdx = leftSideIdx === 17 ? 20 : 17
+    updateArm(leftArm, leftFore, leftHand, leftSideIdx)
+    updateArm(rightArm, rightFore, rightHand, rightSideIdx)
+  } else if (hasLeftArm) {
+    updateArm(leftArm, leftFore, leftHand, armLatX(leftArm, leftFore) >= centerX ? 20 : 17)
+  } else if (hasRightArm) {
+    updateArm(rightArm, rightFore, rightHand, armLatX(rightArm, rightFore) >= centerX ? 20 : 17)
+  }
+
+  const updateLeg = (upB, lowB, footB, sideIdx) => {
     if (!upB || !lowB) return
     const pUp = pt(upB, vA)
     const pLow = pt(lowB, vB)
-    const sideIdx = pUp[0] >= centerX ? 27 : 23
     const pFoot = footB ? pt(footB, vC) : lerpPt(pUp, pLow, 1.88)
     const calfBelly = lerpPt(pLow, pFoot, 0.36)
     rig[sideIdx].a = pUp
@@ -362,9 +414,24 @@ export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = n
     rig[sideIdx + 3].b = [pFoot[0], Math.max(0.015, pFoot[1] - 0.025), pFoot[2] + footLen * 0.72]
   }
 
-  updateArm(leftArm, findHumanoidBone(scene, 'leftFore', vrmBoneNames), findHumanoidBone(scene, 'leftHand', vrmBoneNames))
-  updateArm(rightArm, findHumanoidBone(scene, 'rightFore', vrmBoneNames), findHumanoidBone(scene, 'rightHand', vrmBoneNames))
-  updateLeg(findHumanoidBone(scene, 'leftUpLeg', vrmBoneNames), findHumanoidBone(scene, 'leftLowLeg', vrmBoneNames), findHumanoidBone(scene, 'leftFoot', vrmBoneNames))
-  updateLeg(findHumanoidBone(scene, 'rightUpLeg', vrmBoneNames), findHumanoidBone(scene, 'rightLowLeg', vrmBoneNames), findHumanoidBone(scene, 'rightFoot', vrmBoneNames))
+  const legLatX = (upB, lowB) => {
+    const pU = pt(upB, vA)[0]
+    const pL = pt(lowB, vB)[0]
+    return Math.abs(pU - centerX) > 0.02 ? pU : pL
+  }
+  const hasLeftLeg = Boolean(leftUp && leftLow)
+  const hasRightLeg = Boolean(rightUp && rightLow)
+  if (hasLeftLeg && hasRightLeg) {
+    const leftLegIdx = legLatX(leftUp, leftLow) <= legLatX(rightUp, rightLow) ? 23 : 27
+    const rightLegIdx = leftLegIdx === 23 ? 27 : 23
+    updateLeg(leftUp, leftLow, leftFoot, leftLegIdx)
+    updateLeg(rightUp, rightLow, rightFoot, rightLegIdx)
+  } else if (hasLeftLeg) {
+    updateLeg(leftUp, leftLow, leftFoot, legLatX(leftUp, leftLow) >= centerX ? 27 : 23)
+  } else if (hasRightLeg) {
+    updateLeg(rightUp, rightLow, rightFoot, legLatX(rightUp, rightLow) >= centerX ? 27 : 23)
+  }
+
+  rig.pinOffset = [0, deltaY, 0]
   return rig
 }

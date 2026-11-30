@@ -1099,7 +1099,7 @@ ${highQuality ? DIHEDRAL_BEND_MAIN_GLSL : DEFAULT_BEND_MAIN_GLSL}
   if (predicted.y < uFloorY) predicted.y = uFloorY;
 
   vec3 fromRest = predicted - myRestPos;
-  if (any(isnan(predicted)) || any(isinf(predicted)) || dot(fromRest, fromRest) > 0.64) {
+  if (any(isnan(predicted)) || any(isinf(predicted)) || dot(fromRest, fromRest) > 4.0) {
     predicted = collideAllBody(myRestPos, myRestPos, effFriction, skinOff);
   }
 
@@ -1276,8 +1276,91 @@ export function dihedralStiffFor(fabric) {
 // for why this is 0.06 and not the 0.12 an earlier pass shipped.
 export const DIHEDRAL_MAX_DELTA = 0.06
 
+const _relPinTmpMat = new THREE.Matrix4()
+const COLLIDER_SWEEP_MAX_STEP_M = 0.0075
+
+function cloneRig(rig) {
+  if (!Array.isArray(rig)) return []
+  return rig.map((c) => ({
+    a: [c.a[0], c.a[1], c.a[2]],
+    b: [c.b[0], c.b[1], c.b[2]],
+    ra: c.ra,
+    rb: c.rb,
+    zScale: c.zScale,
+  }))
+}
+
+function cloneEnvFrames(frames) {
+  if (!Array.isArray(frames)) return []
+  return frames.map((f) => ({
+    a: [f.a[0], f.a[1], f.a[2]],
+    b: [f.b[0], f.b[1], f.b[2]],
+    right: [f.right[0], f.right[1], f.right[2]],
+    fwd: [f.fwd[0], f.fwd[1], f.fwd[2]],
+  }))
+}
+
+function orthonormalizeEnvFrame(f) {
+  let dx = f.b[0] - f.a[0], dy = f.b[1] - f.a[1], dz = f.b[2] - f.a[2]
+  const dLen = Math.hypot(dx, dy, dz)
+  if (dLen > 1e-6) {
+    dx /= dLen; dy /= dLen; dz /= dLen
+  } else {
+    dx = 0; dy = 1; dz = 0
+  }
+  const rDotD = f.right[0] * dx + f.right[1] * dy + f.right[2] * dz
+  let rx = f.right[0] - dx * rDotD
+  let ry = f.right[1] - dy * rDotD
+  let rz = f.right[2] - dz * rDotD
+  let rLen = Math.hypot(rx, ry, rz)
+  if (rLen < 1e-5) {
+    const ux = Math.abs(dy) < 0.9 ? 0 : 1
+    const uy = Math.abs(dy) < 0.9 ? 1 : 0
+    rx = dy * 0 - dz * uy
+    ry = dz * ux - dx * 0
+    rz = dx * uy - dy * ux
+    rLen = Math.hypot(rx, ry, rz) || 1
+  }
+  rx /= rLen; ry /= rLen; rz /= rLen
+  f.right[0] = rx; f.right[1] = ry; f.right[2] = rz
+
+  const fDotD = f.fwd[0] * dx + f.fwd[1] * dy + f.fwd[2] * dz
+  const fDotR = f.fwd[0] * rx + f.fwd[1] * ry + f.fwd[2] * rz
+  let fx = f.fwd[0] - dx * fDotD - rx * fDotR
+  let fy = f.fwd[1] - dy * fDotD - ry * fDotR
+  let fz = f.fwd[2] - dz * fDotD - rz * fDotR
+  let fLen = Math.hypot(fx, fy, fz)
+  if (fLen < 1e-5) {
+    fx = ry * dz - rz * dy
+    fy = rz * dx - rx * dz
+    fz = rx * dy - ry * dx
+    if (fx * f.fwd[0] + fy * f.fwd[1] + fz * f.fwd[2] < 0) {
+      fx = -fx; fy = -fy; fz = -fz
+    }
+    fLen = Math.hypot(fx, fy, fz) || 1
+  }
+  f.fwd[0] = fx / fLen; f.fwd[1] = fy / fLen; f.fwd[2] = fz / fLen
+}
+
+function orthonormalizeRigidMatElems(e) {
+  let c0x = e[0], c0y = e[1], c0z = e[2]
+  const l0 = Math.hypot(c0x, c0y, c0z)
+  if (l0 > 1e-6) { c0x /= l0; c0y /= l0; c0z /= l0 } else { c0x = 1; c0y = 0; c0z = 0 }
+  const dot01 = c0x * e[4] + c0y * e[5] + c0z * e[6]
+  let c1x = e[4] - c0x * dot01, c1y = e[5] - c0y * dot01, c1z = e[6] - c0z * dot01
+  const l1 = Math.hypot(c1x, c1y, c1z)
+  if (l1 > 1e-6) { c1x /= l1; c1y /= l1; c1z /= l1 } else { c1x = 0; c1y = 1; c1z = 0 }
+  const c2x = c0y * c1z - c0z * c1y
+  const c2y = c0z * c1x - c0x * c1z
+  const c2z = c0x * c1y - c0y * c1x
+  e[0] = c0x; e[1] = c0y; e[2] = c0z; e[3] = 0
+  e[4] = c1x; e[5] = c1y; e[6] = c1z; e[7] = 0
+  e[8] = c2x; e[9] = c2y; e[10] = c2z; e[11] = 0
+  e[15] = 1
+}
+
 export class ClothSimulation {
-  constructor(renderer, cloth, neighbors, fabric, { floorY = 0, collisionRig = [], bodyEnvelope = null, envelopeFrames = null, selfCollision = DEFAULT_SELF_COLLISION, pinnedMask = null, qualityTier = QUALITY_TIER_DEFAULT } = {}) {
+  constructor(renderer, cloth, neighbors, fabric, { floorY = 0, collisionRig = [], bodyEnvelope = null, envelopeFrames = null, selfCollision = DEFAULT_SELF_COLLISION, pinnedMask = null, qualityTier = QUALITY_TIER_DEFAULT, initialPinTransforms = null, initialPinOffset = null } = {}) {
     this.frameCount = 0
     this.simParticleCount = cloth.simParticleCount
     this._simRestPositions = cloth.simRestPositions
@@ -1441,7 +1524,7 @@ export class ClothSimulation {
       // count alone, not grid extent. A particle that DOES somehow end up
       // outside even this margin still degrades gracefully (clamps to an
       // edge cell — see buildGrid's header) rather than erroring.
-      this.spatialHashGrid = buildGrid(restTriples, cellSize, 0.35)
+      this.spatialHashGrid = buildGrid(restTriples, cellSize, 0.85)
       this.spatialSort = new GPUBitonicSort(renderer, { texDim: this.texDim, grid: this.spatialHashGrid })
       this.spatialSort.setParticleCount(cloth.simParticleCount)
 
@@ -1455,6 +1538,40 @@ export class ClothSimulation {
 
     const error = gpuCompute.init()
     if (error !== null) throw new Error(`ClothSimulation: GPUComputationRenderer init failed: ${error}`)
+
+    this._curRig = cloneRig(collisionRig)
+    this._targetRig = cloneRig(collisionRig)
+    this._envActive = envActive
+    this._curEnvFrames = envActive ? cloneEnvFrames(envelopeFrames) : []
+    this._targetEnvFrames = envActive ? cloneEnvFrames(envelopeFrames) : []
+    this._basePinOffset = initialPinOffset ? [initialPinOffset[0] || 0, initialPinOffset[1] || 0, initialPinOffset[2] || 0] : [0, 0, 0]
+    this._curPinOffset = { active: 0, vec: [0, 0, 0] }
+    this._targetPinOffset = { active: 0, vec: [0, 0, 0] }
+    this._baseChestInv = initialPinTransforms?.chestMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.chestMatrix).invert() : null
+    this._basePelvisInv = initialPinTransforms?.pelvisMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.pelvisMatrix).invert() : null
+    this._baseForearmLInv = initialPinTransforms?.forearmLMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.forearmLMatrix).invert() : null
+    this._baseForearmRInv = initialPinTransforms?.forearmRMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.forearmRMatrix).invert() : null
+    const idElems = new THREE.Matrix4().elements.slice()
+    const initSplitY = initialPinTransforms?.splitY ?? 1.1
+    const initWristMinX = initialPinTransforms?.wristMinX ?? 0.19
+    this._curPinMats = {
+      active: 0,
+      chest: idElems.slice(),
+      pelvis: idElems.slice(),
+      forearmL: idElems.slice(),
+      forearmR: idElems.slice(),
+      splitY: initSplitY,
+      wristMinX: initWristMinX,
+    }
+    this._targetPinMats = {
+      active: 0,
+      chest: idElems.slice(),
+      pelvis: idElems.slice(),
+      forearmL: idElems.slice(),
+      forearmR: idElems.slice(),
+      splitY: initSplitY,
+      wristMinX: initWristMinX,
+    }
   }
 
   setFabric(fabric) {
@@ -1492,10 +1609,20 @@ export class ClothSimulation {
     const u = this.posVar.material.uniforms
     const savedGravityRamp = u.uGravityRamp.value
     const savedVelScale = u.uVelocityScale.value
+    const savedDt = u.uDt.value
     const heavyMesh = this.simParticleCount > 2200
-    const totalSteps = heavyMesh ? Math.min(steps, 26) : steps
     u.uGravityRamp.value = 0
     u.uVelocityScale.value = 0.25
+
+    let sweepGuard = 0
+    while (this.hasPendingColliderSweep() && sweepGuard < 96) {
+      this._advanceColliderStep(COLLIDER_SWEEP_MAX_STEP_M)
+      u.uApplySelfCollision.value = 0
+      this.gpuCompute.compute()
+      sweepGuard++
+    }
+
+    const totalSteps = heavyMesh ? Math.min(steps, 26) : steps
     for (let i = 0; i < totalSteps; i++) {
       const isSelfCollisionStep = !heavyMesh && i === totalSteps - 1
       u.uApplySelfCollision.value = isSelfCollisionStep ? 1 : 0
@@ -1504,6 +1631,7 @@ export class ClothSimulation {
       }
       this.gpuCompute.compute()
     }
+    u.uDt.value = savedDt
     u.uVelocityScale.value = savedVelScale
     u.uGravityRamp.value = savedGravityRamp
     this._zeroNextStepVelocity = true
@@ -1534,6 +1662,29 @@ export class ClothSimulation {
     this.posVar.material.uniforms.uDragParticleIndex.value = -1
   }
 
+  stepColliderSweep(maxSteps = 24) {
+    if (!this.hasPendingColliderSweep()) return false
+    const u = this.posVar.material.uniforms
+    const savedGravityRamp = u.uGravityRamp.value
+    const savedVelScale = u.uVelocityScale.value
+    const savedDt = u.uDt.value
+    const needed = Math.ceil(this.maxColliderDelta() / COLLIDER_SWEEP_MAX_STEP_M)
+    const steps = Math.min(maxSteps, Math.max(1, needed))
+    u.uGravityRamp.value = 0
+    u.uVelocityScale.value = 0.25
+    u.uDt.value = (1 / 60) / Math.max(this.substeps, steps)
+    u.uApplySelfCollision.value = 0
+    for (let i = 0; i < steps; i++) {
+      this._advanceColliderStep(COLLIDER_SWEEP_MAX_STEP_M)
+      this.gpuCompute.compute()
+    }
+    u.uDt.value = savedDt
+    u.uVelocityScale.value = savedVelScale
+    u.uGravityRamp.value = savedGravityRamp
+    this._zeroNextStepVelocity = true
+    return true
+  }
+
   // Fixed real time per frame only — never feed a raw rAF delta straight
   // into the physics (a classic "explodes on a stutter" bug). A huge delta
   // (tab was backgrounded) skips this frame entirely rather than
@@ -1546,7 +1697,12 @@ export class ClothSimulation {
     const u = this.posVar.material.uniforms
     u.uGravityRamp.value = gravityRamp
     const previousDt = u.uDt.value
-    u.uDt.value = (1 / 60) / this.substeps
+
+    const isSweeping = this.hasPendingColliderSweep()
+    const runSubsteps = isSweeping
+      ? Math.min(28, Math.max(this.substeps, Math.ceil(this.maxColliderDelta() / COLLIDER_SWEEP_MAX_STEP_M)))
+      : this.substeps
+    u.uDt.value = (1 / 60) / runSubsteps
     // Verlet stores displacement over the PREVIOUS substep, not velocity.
     // Zero it on the first frame after preRelax so static settling never pops,
     // and otherwise rescale when the adaptive budget changes dt.
@@ -1554,18 +1710,22 @@ export class ClothSimulation {
       u.uVelocityScale.value = 0
       this._zeroNextStepVelocity = false
     } else {
-      u.uVelocityScale.value = u.uDt.value / previousDt
+      const scaled = u.uDt.value / previousDt
+      u.uVelocityScale.value = isSweeping ? Math.min(scaled, 0.45) : scaled
     }
 
     const t0 = performance.now()
-    for (let i = 0; i < this.substeps; i++) {
+    for (let i = 0; i < runSubsteps; i++) {
+      if (isSweeping && this.hasPendingColliderSweep()) {
+        this._advanceColliderStep(COLLIDER_SWEEP_MAX_STEP_M)
+      }
       // Self-collision (brute-force O(N^2), or WP-35b's spatial-hash
       // broadphase on the high-quality tier) is affordable once per
       // rendered frame, not once per substep (see selfCollisionGlsl's cost
       // comment). Running it on the LAST substep means it sees the frame's
       // fully-relaxed, post-body-collision positions rather than an
       // intermediate one.
-      const isSelfCollisionSubstep = i === this.substeps - 1
+      const isSelfCollisionSubstep = i === runSubsteps - 1
       u.uApplySelfCollision.value = isSelfCollisionSubstep ? 1 : 0
       // WP-35b: (re)build the sorted spatial-hash buffer from the CURRENT
       // texturePosition snapshot right before the one substep that reads
@@ -1589,55 +1749,193 @@ export class ClothSimulation {
     // explicit GPU fence — exactly what the adaptive knob needs (relative
     // trend, not an absolute GPU-time measurement).
     const costMs = performance.now() - t0
-    this.substeps = this.budget.report(costMs)
+    if (!isSweeping) {
+      this.substeps = this.budget.report(costMs)
+    }
     this.lastCostMs = costMs
   }
 
-  updateBodyCollider(collisionRig, envelopeFrames = null, pinOffset = null, pinTransforms = null) {
+  maxColliderDelta() {
+    let maxD = 0
+    const nRig = Math.min(this._curRig.length, this._targetRig.length, MAX_COLLISION_CAPSULES)
+    for (let i = 0; i < nRig; i++) {
+      const ca = this._curRig[i].a, ta = this._targetRig[i].a
+      const da = Math.hypot(ta[0] - ca[0], ta[1] - ca[1], ta[2] - ca[2])
+      if (da > maxD) maxD = da
+      const cb = this._curRig[i].b, tb = this._targetRig[i].b
+      const db = Math.hypot(tb[0] - cb[0], tb[1] - cb[1], tb[2] - cb[2])
+      if (db > maxD) maxD = db
+    }
+    const co = this._curPinOffset.vec, to = this._targetPinOffset.vec
+    const doff = Math.hypot(to[0] - co[0], to[1] - co[1], to[2] - co[2])
+    if (doff > maxD) maxD = doff
+    if (this._curPinMats.active || this._targetPinMats.active) {
+      for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR']) {
+        const cm = this._curPinMats[k], tm = this._targetPinMats[k]
+        for (let idx = 0; idx < 16; idx++) {
+          const scale = idx >= 12 && idx <= 14 ? 1.0 : 0.35
+          const d = Math.abs(tm[idx] - cm[idx]) * scale
+          if (d > maxD) maxD = d
+        }
+      }
+    }
+    return maxD
+  }
+
+  hasPendingColliderSweep() {
+    return this.maxColliderDelta() > 1e-4
+  }
+
+  _uploadColliderUniforms() {
     const u = this.posVar.material.uniforms
-    if (collisionRig && collisionRig.length > 0) {
-      const count = Math.min(collisionRig.length, MAX_COLLISION_CAPSULES)
+    if (this._curRig.length > 0) {
+      const count = Math.min(this._curRig.length, MAX_COLLISION_CAPSULES)
       u.uCapsuleCount.value = count
       for (let i = 0; i < count; i++) {
-        const p = collisionRig[i]
+        const p = this._curRig[i]
         u.uCapA.value[i].set(p.a[0], p.a[1], p.a[2])
         u.uCapB.value[i].set(p.b[0], p.b[1], p.b[2])
         u.uCapParams.value[i].set(p.ra, p.rb, p.zScale)
       }
     }
-    if (envelopeFrames && envelopeFrames.length >= ENV_SEGMENT_COUNT) {
+    if (this._envActive && this._curEnvFrames.length >= ENV_SEGMENT_COUNT) {
       for (let s = 0; s < ENV_SEGMENT_COUNT; s++) {
-        const f = envelopeFrames[s]
+        const f = this._curEnvFrames[s]
         u.uEnvA.value[s].set(f.a[0], f.a[1], f.a[2])
         u.uEnvB.value[s].set(f.b[0], f.b[1], f.b[2])
         u.uEnvRight.value[s].set(f.right[0], f.right[1], f.right[2])
         u.uEnvFwd.value[s].set(f.fwd[0], f.fwd[1], f.fwd[2])
       }
     }
-    if (pinTransforms?.chestMatrix && pinTransforms?.pelvisMatrix) {
+    if (this._curPinMats.active) {
       u.uPinMatrixActive.value = 1
-      u.uChestPinMat.value.fromArray(pinTransforms.chestMatrix)
-      u.uPelvisPinMat.value.fromArray(pinTransforms.pelvisMatrix)
-      if (pinTransforms.forearmLMatrix) {
-        u.uForearmLPinMat.value.fromArray(pinTransforms.forearmLMatrix)
-      } else {
-        u.uForearmLPinMat.value.fromArray(pinTransforms.chestMatrix)
-      }
-      if (pinTransforms.forearmRMatrix) {
-        u.uForearmRPinMat.value.fromArray(pinTransforms.forearmRMatrix)
-      } else {
-        u.uForearmRPinMat.value.fromArray(pinTransforms.chestMatrix)
-      }
-      u.uPinSplitY.value = pinTransforms.splitY ?? 1.1
-      u.uPinWristMinX.value = pinTransforms.wristMinX ?? 0.19
+      u.uChestPinMat.value.fromArray(this._curPinMats.chest)
+      u.uPelvisPinMat.value.fromArray(this._curPinMats.pelvis)
+      u.uForearmLPinMat.value.fromArray(this._curPinMats.forearmL)
+      u.uForearmRPinMat.value.fromArray(this._curPinMats.forearmR)
+      u.uPinSplitY.value = this._curPinMats.splitY
+      u.uPinWristMinX.value = this._curPinMats.wristMinX
     } else {
       u.uPinMatrixActive.value = 0
     }
-    if (pinOffset) {
+    if (this._curPinOffset.active) {
       u.uPinMotionActive.value = 1
-      u.uPinOffset.value.set(pinOffset[0], pinOffset[1], pinOffset[2])
+      u.uPinOffset.value.set(this._curPinOffset.vec[0], this._curPinOffset.vec[1], this._curPinOffset.vec[2])
     } else {
       u.uPinMotionActive.value = 0
+    }
+  }
+
+  _advanceColliderStep(maxStepM = COLLIDER_SWEEP_MAX_STEP_M) {
+    const dist = this.maxColliderDelta()
+    const alpha = dist > 1e-6 ? Math.min(1, maxStepM / dist) : 1
+    const lerpScalar = (a, b) => a + (b - a) * alpha
+    const lerpVec3 = (dst, tgt) => {
+      dst[0] += (tgt[0] - dst[0]) * alpha
+      dst[1] += (tgt[1] - dst[1]) * alpha
+      dst[2] += (tgt[2] - dst[2]) * alpha
+    }
+
+    if (this._curRig.length === this._targetRig.length) {
+      for (let i = 0; i < this._curRig.length; i++) {
+        const c = this._curRig[i], t = this._targetRig[i]
+        lerpVec3(c.a, t.a)
+        lerpVec3(c.b, t.b)
+        c.ra = lerpScalar(c.ra, t.ra)
+        c.rb = lerpScalar(c.rb, t.rb)
+        c.zScale = lerpScalar(c.zScale, t.zScale)
+      }
+    } else if (this._targetRig.length > 0) {
+      this._curRig = cloneRig(this._targetRig)
+    }
+
+    if (this._envActive && this._curEnvFrames.length === this._targetEnvFrames.length && this._targetEnvFrames.length >= ENV_SEGMENT_COUNT) {
+      for (let s = 0; s < this._curEnvFrames.length; s++) {
+        const cf = this._curEnvFrames[s], tf = this._targetEnvFrames[s]
+        lerpVec3(cf.a, tf.a)
+        lerpVec3(cf.b, tf.b)
+        lerpVec3(cf.right, tf.right)
+        lerpVec3(cf.fwd, tf.fwd)
+        orthonormalizeEnvFrame(cf)
+      }
+    }
+
+    lerpVec3(this._curPinOffset.vec, this._targetPinOffset.vec)
+    this._curPinOffset.active = alpha >= 1
+      ? this._targetPinOffset.active
+      : ((this._curPinOffset.active || this._targetPinOffset.active) ? 1 : 0)
+
+    for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR']) {
+      const cm = this._curPinMats[k], tm = this._targetPinMats[k]
+      for (let idx = 0; idx < 16; idx++) {
+        cm[idx] += (tm[idx] - cm[idx]) * alpha
+      }
+      orthonormalizeRigidMatElems(cm)
+    }
+    this._curPinMats.splitY = lerpScalar(this._curPinMats.splitY, this._targetPinMats.splitY)
+    this._curPinMats.wristMinX = lerpScalar(this._curPinMats.wristMinX, this._targetPinMats.wristMinX)
+    this._curPinMats.active = alpha >= 1
+      ? this._targetPinMats.active
+      : ((this._curPinMats.active || this._targetPinMats.active) ? 1 : 0)
+
+    this._uploadColliderUniforms()
+  }
+
+  updateBodyCollider(collisionRig, envelopeFrames = null, pinOffset = null, pinTransforms = null) {
+    if (collisionRig && collisionRig.length > 0) {
+      this._targetRig = cloneRig(collisionRig)
+      if (this._curRig.length === 0) this._curRig = cloneRig(collisionRig)
+    }
+    if (this._envActive && envelopeFrames && envelopeFrames.length >= ENV_SEGMENT_COUNT) {
+      this._targetEnvFrames = cloneEnvFrames(envelopeFrames)
+      if (this._curEnvFrames.length === 0) this._curEnvFrames = cloneEnvFrames(envelopeFrames)
+    }
+    if (pinOffset) {
+      this._targetPinOffset = {
+        active: 1,
+        vec: [
+          (pinOffset[0] || 0) - this._basePinOffset[0],
+          (pinOffset[1] || 0) - this._basePinOffset[1],
+          (pinOffset[2] || 0) - this._basePinOffset[2],
+        ],
+      }
+    } else {
+      this._targetPinOffset = { active: 0, vec: [0, 0, 0] }
+    }
+    const relMat = (arr, baseInv) => {
+      _relPinTmpMat.fromArray(arr)
+      if (baseInv) _relPinTmpMat.multiply(baseInv)
+      return _relPinTmpMat.elements.slice()
+    }
+    if (pinTransforms?.chestMatrix && pinTransforms?.pelvisMatrix) {
+      this._targetPinMats = {
+        active: 1,
+        chest: relMat(pinTransforms.chestMatrix, this._baseChestInv),
+        pelvis: relMat(pinTransforms.pelvisMatrix, this._basePelvisInv),
+        forearmL: pinTransforms.forearmLMatrix
+          ? relMat(pinTransforms.forearmLMatrix, this._baseForearmLInv || this._baseChestInv)
+          : relMat(pinTransforms.chestMatrix, this._baseChestInv),
+        forearmR: pinTransforms.forearmRMatrix
+          ? relMat(pinTransforms.forearmRMatrix, this._baseForearmRInv || this._baseChestInv)
+          : relMat(pinTransforms.chestMatrix, this._baseChestInv),
+        splitY: pinTransforms.splitY ?? 1.1,
+        wristMinX: pinTransforms.wristMinX ?? 0.19,
+      }
+    } else {
+      const idElems = new THREE.Matrix4().elements.slice()
+      this._targetPinMats = {
+        active: 0,
+        chest: idElems.slice(),
+        pelvis: idElems.slice(),
+        forearmL: idElems.slice(),
+        forearmR: idElems.slice(),
+        splitY: this._targetPinMats.splitY,
+        wristMinX: this._targetPinMats.wristMinX,
+      }
+    }
+
+    if (!this.hasPendingColliderSweep()) {
+      this._advanceColliderStep(1e6)
     }
   }
 
