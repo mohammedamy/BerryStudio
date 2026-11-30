@@ -9,7 +9,10 @@ import { designKey as clothDesignKey, ensureClothPieceIds } from './cloth-workfl
 import { I18N } from './i18n.js';
 import { PATTERNS, LIBRARY, computeMeasurements, SIZES, SIZE_STEP, KIDS_AGES } from './data.js';
 import {
+  BLENDER_STUDIO_AVATARS,
   MANNEQUIN_CATALOG,
+  findBlenderAvatarByFile,
+  getBlenderAvatarsByCategory,
   getMannequinsByCategory,
   getMannequinFor,
   isActiveMannequinSize,
@@ -296,25 +299,13 @@ import {
   // remain under avatars/ for rollback; these copies add the shared humanoid
   // bone names and Walk clip that Cloth Lab recognizes. Labels are EN/AR
   // i18n keys (avatarModel_<id>), not raw strings, to stay bilingual.
-  const BUNDLED_AVATARS = {
-    men: [
-      { id: "man", file: "avatars/rigged/man.glb" },
-      { id: "fatman", file: "avatars/rigged/fatman.glb" },
-    ],
-    women: [
-      { id: "woman2", file: "avatars/rigged/woman2.glb" },
-      { id: "woman_curvy", file: "avatars/rigged/woman_curvy.glb" },
-    ],
-    boys: [
-      { id: "boy", file: "avatars/rigged/boy.glb" },
-      { id: "boy2", file: "avatars/rigged/boy2.glb" },
-    ],
-    girls: [
-      { id: "girl", file: "avatars/rigged/girl.glb" },
-      { id: "girl2", file: "avatars/rigged/girl2.glb" },
-      { id: "girl3", file: "avatars/rigged/girl3.glb" },
-    ],
-  };
+  const BUNDLED_AVATARS = Object.freeze(
+    BLENDER_STUDIO_AVATARS.reduce((acc, item) => {
+      acc[item.category] = acc[item.category] || [];
+      acc[item.category].push({ id: item.id, file: item.file });
+      return acc;
+    }, { men: [], women: [], boys: [], girls: [] }),
+  );
   let aiImage = null;   // data-URL of the uploaded AI inspiration image
   let aiStudioMode = "create";      // "create" | "edit" | "tools"
   let aiPhotoMode = "garment";      // "garment" | "part" | "sheet"
@@ -5518,7 +5509,10 @@ import {
   function syncMannequinSelectorsUI() {
     const avatarCat = state.avatarCategory || state.category || "women";
     const modelSel = $("#v3dModelSelect");
-    if (modelSel && modelSel.value !== avatarCat) modelSel.value = avatarCat;
+    const activeGlbUrl = (state.avatarGLB && state.avatarGLB[avatarCat]) || "";
+    const blenderMatch = findBlenderAvatarByFile(activeGlbUrl);
+    const targetModelVal = blenderMatch ? (`blender:${blenderMatch.id}`) : avatarCat;
+    if (modelSel && modelSel.value !== targetModelVal) modelSel.value = targetModelVal;
     const sizeSel = $("#v3dMannequinSizeSelect");
     if (!sizeSel) return;
     const effSize = effectiveAvatarSize();
@@ -5541,21 +5535,58 @@ import {
       sizeSel.value = getMannequinFor(avatarCat, effSize).size;
     }
   }
+  function selectBlenderStudioAvatar(blenderId, { toastNotify = false } = {}) {
+    const item = BLENDER_STUDIO_AVATARS.find((b) => b.id === blenderId);
+    if (!item) return;
+    state.avatarCategory = item.category;
+    if (item.category !== state.category) state.avatarCategoryExplicit = true;
+    state.avatarGLB = state.avatarGLB || {};
+    state.avatarGLB[item.category] = item.file;
+    View3D.setAvatarURL(item.category, item.file);
+    save();
+    syncMannequinSelectorsUI();
+    renderMannequinCatalogPanel();
+    if (activeMannequinPanelMode === "styling") renderMannequinStylingPanel();
+    else if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
+    if (is3DActive()) build3D();
+    if (state.view === "clothlab") syncClothLab(true);
+    updateMismatchWarning();
+    update3DStatusPill();
+    if (toastNotify) toast(`${T("mannequinApplied")} · ${L(item.name)}`);
+  }
   function renderMannequinCatalogPanel() {
+    const blenderHost = $("#v3dBlenderCastSection");
     const grid = $("#v3dMannequinGrid");
     if (!grid) return;
     const avatarCat = state.avatarCategory || state.category || "women";
+    const activeGlbUrl = (state.avatarGLB && state.avatarGLB[avatarCat]) || "";
+    const activeBlender = findBlenderAvatarByFile(activeGlbUrl);
+    if (blenderHost) {
+      const blenderList = getBlenderAvatarsByCategory(activeMannequinFilterCat);
+      blenderHost.innerHTML = `<div class="v3d-cast-section-head"><span>${T("blenderCastHeading")}</span></div><div class="v3d-blender-grid"></div>`;
+      const bGrid = blenderHost.querySelector(".v3d-blender-grid");
+      blenderList.forEach((b) => {
+        const isCurrent = Boolean(activeBlender && activeBlender.id === b.id && b.category === avatarCat);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "v3d-mannequin-card" + (isCurrent ? " active" : "");
+        btn.setAttribute("data-blender-avatar-id", b.id);
+        btn.innerHTML = `<div class="v3d-mq-top"><span class="v3d-mq-title">✨ ${L(b.name)}</span><span class="v3d-mq-swatches"><span class="v3d-mq-dot" style="background:${b.skinHex}"></span><span class="v3d-mq-dot" style="background:${b.hairHex}"></span></span></div><div class="v3d-mq-sub">${L(b.buildLabel)}</div>`;
+        btn.onclick = () => selectBlenderStudioAvatar(b.id, { toastNotify: true });
+        bGrid.appendChild(btn);
+      });
+    }
     const effSize = getMannequinFor(avatarCat, effectiveAvatarSize()).size;
     const activeId = `${avatarCat}_${effSize.toLowerCase()}`;
     const list = activeMannequinFilterCat === "all"
       ? MANNEQUIN_CATALOG
       : getMannequinsByCategory(activeMannequinFilterCat);
     const unitLbl = state.lang === "ar" ? "سم" : "cm";
-    grid.innerHTML = "";
+    grid.innerHTML = `<div class="v3d-cast-section-head" style="grid-column:1 / -1"><span>${T("classicCastHeading")}</span></div>`;
     list.forEach((mq) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "v3d-mannequin-card" + (mq.id === activeId ? " active" : "");
+      btn.className = "v3d-mannequin-card" + (!activeBlender && mq.id === activeId ? " active" : "");
       btn.setAttribute("data-mannequin-id", mq.id);
       btn.innerHTML = `<div class="v3d-mq-top"><span class="v3d-mq-title">${L(mq.name)}</span><span class="v3d-mq-swatches"><span class="v3d-mq-dot" style="background:${mq.skinHex}"></span><span class="v3d-mq-dot" style="background:${mq.hairHex}"></span></span></div><div class="v3d-mq-sub">${L(mq.buildLabel)} · ${mq.measurements.height} ${unitLbl}</div><div class="v3d-mq-meas">${mq.measurements.chest} / ${mq.measurements.waist} / ${mq.measurements.hips} ${unitLbl}</div>`;
       btn.onclick = () => selectMannequinPreset(mq.category, mq.size, { toastNotify: true });
@@ -5565,7 +5596,7 @@ import {
       tab.classList.toggle("active", tab.dataset.mqCat === activeMannequinFilterCat);
     });
   }
-  function selectMannequinPreset(cat, size, { toastNotify = false } = {}) {
+  function selectMannequinPreset(cat, size, { toastNotify = false, preserveAvatarVersion = false } = {}) {
     const mq = getMannequinFor(cat, size);
     state.avatarCategory = mq.category;
     state.avatarSize = mq.size;
@@ -5573,8 +5604,12 @@ import {
     if (mq.category !== state.category) {
       state.avatarCategoryExplicit = true;
     }
-    const modelSel = $("#v3dModelSelect");
-    if (modelSel) modelSel.value = mq.category;
+    if (!preserveAvatarVersion) {
+      if (state.avatarGLB && state.avatarGLB[mq.category]) {
+        state.avatarGLB[mq.category] = "";
+      }
+      View3D.setAvatarURL(mq.category, null);
+    }
     if (mq.category === state.category) {
       state.size = toPatternSize(mq.size);
       state.kids = null;
@@ -5734,6 +5769,8 @@ import {
     const patternMetrics = computePatternMetrics3D(pieces, m, avatarCat, patternMeta, lbStyle);
     const shouldApplyLookbook = Boolean((extraOpts && extraOpts.resetPrints) || (pendingLookbookEffects && pendingLookbookEffects === state.loaded));
     if (shouldApplyLookbook) pendingLookbookEffects = null;
+    const activeAvatarUrl = (state.avatarGLB && state.avatarGLB[avatarCat]) || null;
+    View3D.setAvatarURL(avatarCat, activeAvatarUrl);
     View3D.build(avatarCat, m, {
       size: effSize,
       mannequin,
@@ -5745,7 +5782,7 @@ import {
       patternMetrics,
       lookbookStyle: shouldApplyLookbook ? lbStyle : null,
       stitchConfig: getNormalizedStitchConfig(),
-      forceMannequin: true,
+      forceProcedural: !activeAvatarUrl,
       resetPrints: shouldApplyLookbook,
       resetCamera: Boolean(extraOpts && extraOpts.resetCamera),
     });
@@ -6170,6 +6207,7 @@ import {
     const d = I18N[state.lang].dir;
     document.documentElement.lang = state.lang; document.documentElement.dir = d;
     $$("[data-i18n]").forEach(e => e.textContent = T(e.dataset.i18n));
+    $$("[data-i18n-label]").forEach(e => e.setAttribute("label", T(e.dataset.i18nLabel)));
     $$("[data-i18n-ph]").forEach(e => e.placeholder = T(e.dataset.i18nPh));
     $$("[data-i18n-aria]").forEach(e => e.setAttribute("aria-label", T(e.dataset.i18nAria)));
     Canvas.setTranslator(T);
@@ -7866,17 +7904,25 @@ import {
     const modelSelect = $("#v3dModelSelect");
     if (modelSelect) {
       modelSelect.onchange = e => {
-        state.avatarCategory = e.target.value;
+        const val = e.target.value;
+        if (val.startsWith("blender:")) {
+          selectBlenderStudioAvatar(val.slice(8), { toastNotify: true });
+          return;
+        }
+        state.avatarCategory = val;
         state.avatarCategoryExplicit = true;
+        if (state.avatarGLB && state.avatarGLB[val]) state.avatarGLB[val] = "";
+        View3D.setAvatarURL(val, null);
         build3D();
         updateMismatchWarning();
         save();
+        if (state.view === "clothlab") syncClothLab(true);
       };
     }
     const mqSizeSelect = $("#v3dMannequinSizeSelect");
     if (mqSizeSelect) {
       mqSizeSelect.onchange = e => {
-        selectMannequinPreset(state.avatarCategory || state.category || "women", e.target.value, { toastNotify: true });
+        selectMannequinPreset(state.avatarCategory || state.category || "women", e.target.value, { toastNotify: true, preserveAvatarVersion: true });
       };
     }
     const mqCatalogBtn = $("#v3dMannequinCatalogBtn");
@@ -8022,6 +8068,23 @@ import {
         save();
       }
     });
+    window.addEventListener("message", e => {
+      if (e.data?.type !== "clothlab:avatarGLB" || !gateAllowed()) return;
+      const embedded = state.clothLabEngine === "embedded";
+      const frame = $("#clothLabFrame");
+      if (embedded ? (e.source !== window || e.origin !== location.origin) : (!frame || e.source !== frame.contentWindow || e.origin !== clothLabOrigin())) return;
+      const cat = e.data.category;
+      if (!["women", "men", "girls", "boys"].includes(cat)) return;
+      const nextUrl = typeof e.data.url === "string" ? e.data.url : "";
+      state.avatarGLB = state.avatarGLB || {};
+      state.avatarGLB[cat] = nextUrl;
+      View3D.setAvatarURL(cat, nextUrl || null);
+      syncMannequinSelectorsUI();
+      renderMannequinCatalogPanel();
+      if (is3DActive()) build3D();
+      lastClothLabPayloadJSON = JSON.stringify(buildClothLabPayload());
+      save();
+    });
   }
   function updateUnitsPill() { $("#unitsPill .u").textContent = state.unitsCm ? "cm" : "inch"; }
 
@@ -8051,8 +8114,8 @@ import {
     $("#v3dContinue2DBtn").onclick = () => { $("#v3dError").classList.remove("show"); setView("2d"); };
     applyReduceMotion(state.reduceMotion);
     initModalA11y();
-    // Custom uploaded 3D avatars saved in Settings (per category)
-    Object.entries(state.avatarGLB || {}).forEach(([cat, url]) => { if (url && !url.startsWith("avatars/")) View3D.setAvatarURL(cat, url); });
+    // Custom & Blender studio 3D avatars saved in Settings (per category)
+    Object.entries(state.avatarGLB || {}).forEach(([cat, url]) => { if (url) View3D.setAvatarURL(cat, url); });
     Canvas.onTextRequest(openTextEditor);
     Canvas.setMeasureProvider(() => currentMeas());
     Canvas.onPointRequest(openPointEditor);

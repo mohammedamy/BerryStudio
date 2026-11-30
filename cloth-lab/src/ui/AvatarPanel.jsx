@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SKIN_TONES } from '../body/skinTones'
-import { getMannequinsByCategory, isActiveMannequinSize, normalizeMannequinSize } from '../../../js/mannequin-catalog.js'
+import { getBlenderAvatarsByCategory, getMannequinsByCategory, isActiveMannequinSize, normalizeMannequinSize } from '../../../js/mannequin-catalog.js'
 import {
   LIMB_POSE_GROUPS,
   LIMB_JOINTS,
@@ -59,10 +59,11 @@ const POSE_I18N_KEYS = {
   walk: 'pose_walk', catwalk: 'pose_catwalk',
 }
 
-export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange, limbPose = null, onLimbPoseChange = null }) {
+export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, avatarGLBUrl = null, onAvatarGLBChange = null, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange, limbPose = null, onLimbPoseChange = null }) {
   const [limbGroup, setLimbGroup] = useState('arms')
   const [limbMirror, setLimbMirror] = useState(false)
   const mannequins = getMannequinsByCategory(category)
+  const blenderAvatars = getBlenderAvatarsByCategory(category)
   const haircuts = getHaircutsForCategory(category)
   const longCuts = haircuts.filter((c) => c.group === 'long')
   const classicCuts = haircuts.filter((c) => c.group !== 'long')
@@ -81,6 +82,74 @@ export default function AvatarPanel({ lang = 'en', category = 'women', mannequin
   })
   return (
     <div style={{ padding: 14, borderTop: '1px solid var(--border)' }}>
+      {onAvatarGLBChange && (
+        <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+          <div style={labelStyle}>
+            {t(lang, 'mannequinVersionTitle')}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-2)', marginBottom: 8 }}>
+            {t(lang, 'mannequinVersionHint')}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+            <button
+              type="button"
+              data-testid="cl-avatar-procedural"
+              aria-pressed={!avatarGLBUrl}
+              onClick={() => onAvatarGLBChange('')}
+              style={{
+                padding: '6px 8px',
+                borderRadius: 8,
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+                textAlign: 'start',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                background: !avatarGLBUrl ? 'var(--accent-2)' : 'var(--panel-2)',
+                color: !avatarGLBUrl ? '#fff' : 'var(--text)',
+                border: !avatarGLBUrl ? '1px solid var(--accent)' : '1px solid var(--border)',
+              }}
+            >
+              <span>{t(lang, 'mannequinVersionProcedural')}</span>
+              <span style={{ fontSize: 9.5, opacity: 0.84, fontWeight: 600 }}>XS–XXL · 44</span>
+            </button>
+            {blenderAvatars.map((b) => {
+              const active = avatarGLBUrl === b.file
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  data-testid={`cl-avatar-blender-${b.id}`}
+                  aria-pressed={active}
+                  onClick={() => onAvatarGLBChange(b.file)}
+                  title={`${ar ? b.name.ar : b.name.en} — ${ar ? b.buildLabel.ar : b.buildLabel.en}`}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    textAlign: 'start',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                    background: active ? 'var(--accent-2)' : 'var(--panel-2)',
+                    color: active ? '#fff' : 'var(--text)',
+                    border: active ? '1px solid var(--accent)' : '1px solid var(--border)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: b.skinHex, border: '1px solid rgba(0,0,0,0.25)', flexShrink: 0 }} />
+                    <span>{ar ? b.name.ar : b.name.en}</span>
+                  </span>
+                  <span style={{ fontSize: 9.5, opacity: 0.84, fontWeight: 600 }}>{ar ? b.buildLabel.ar : b.buildLabel.en}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
       {onMannequinSizeChange && (
         <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
           <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>

@@ -11,6 +11,7 @@ import { assembleCloth } from '../cloth/assemble.js'
 import { TSHIRT_PIECES, TSHIRT_SEAMS } from '../pattern/tshirt.js'
 import { triangulateAll } from '../pattern/triangulate.js'
 import { STRINGS } from '../i18n.js'
+import { resolveAvatarAssetUrl } from './BodyAvatar.jsx'
 
 function makeHumanoidTestRig({ blenderSideSign = -1 } = {}) {
   const root = new THREE.Group()
@@ -242,5 +243,25 @@ describe('Cloth Lab limbPose support across procedural avatars & GLB skeletons',
     expect(glbRig[17].b[1]).toBeGreaterThan(baseRig[17].b[1] + 0.12)
     expect(glbRig[20].b[0]).toBeGreaterThan(0.15)
     expect(glbRig[20].b[1]).toBeGreaterThan(baseRig[20].b[1] + 0.12)
+  })
+})
+
+describe('dual mannequin version & asset path resolution', () => {
+  it('resolves bundled avatars/ paths relative to host root or /cloth-lab/ subpath', () => {
+    expect(resolveAvatarAssetUrl('avatars/rigged/woman2.glb', '/')).toBe('avatars/rigged/woman2.glb')
+    expect(resolveAvatarAssetUrl('avatars/rigged/woman2.glb', '/index.html')).toBe('avatars/rigged/woman2.glb')
+    expect(resolveAvatarAssetUrl('avatars/rigged/woman2.glb', '/cloth-lab/index.html')).toBe('../avatars/rigged/woman2.glb')
+    expect(resolveAvatarAssetUrl('', '/cloth-lab/')).toBeNull()
+    expect(resolveAvatarAssetUrl(null, '/cloth-lab/')).toBeNull()
+    expect(resolveAvatarAssetUrl('https://example.com/a.glb', '/cloth-lab/')).toBe('https://example.com/a.glb')
+  })
+
+  it('provides non-empty EN and AR labels for the Cloth Lab dual mannequin switcher', () => {
+    for (const k of ['mannequinVersionTitle', 'mannequinVersionProcedural', 'mannequinVersionHint']) {
+      expect(typeof STRINGS.en[k]).toBe('string')
+      expect(STRINGS.en[k].length).toBeGreaterThan(0)
+      expect(typeof STRINGS.ar[k]).toBe('string')
+      expect(STRINGS.ar[k].length).toBeGreaterThan(0)
+    }
   })
 })

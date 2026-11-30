@@ -3,8 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../cloth-lab/node_modules/three/build/three.module.js';
-import { MANNEQUIN_CATEGORIES, getMannequinFor } from '../js/mannequin-catalog.js';
-import { buildHumanMannequin } from '../js/human-mannequin.js';
+import { MANNEQUIN_CATEGORIES, BLENDER_STUDIO_AVATARS, getBlenderAvatarsByCategory, findBlenderAvatarByFile, getMannequinFor } from '../js/mannequin-catalog.js';
+import { applyMannequinPose, buildHumanMannequin } from '../js/human-mannequin.js';
+import {
+  cloneGLBGeometries,
+  reposeGLBArmsStanding,
+  applyFFDToGLBScene,
+  snapshotGLBRestState,
+  syncGLBSceneToProceduralLimbs,
+} from '../js/mannequin-limb-pose.js';
+import { I18N } from '../js/i18n.js';
 import {
   BLENDER_MANNEQUIN_SCULPT_VERSION,
   BLENDER_SCULPT_VERTEX_COUNT,
@@ -107,4 +115,127 @@ test('All 9 Blender-built rigged GLB studio mannequins include BerryStudioHumano
     const animNames = (json.animations || []).map((a) => a.name);
     assert.ok(animNames.includes('Walk'), `${id}.glb missing 'Walk' animation clip (got ${animNames.join(', ')})`);
   }
+});
+
+test('BLENDER_STUDIO_AVATARS metadata & i18n EN/AR keys cover all 9 studio presets', () => {
+  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.equal(BLENDER_STUDIO_AVATARS.length, 9);
+  const seenIds = new Set();
+  const seenFiles = new Set();
+  for (const preset of BLENDER_STUDIO_AVATARS) {
+    assert.ok(EXPECTED_PRESETS.includes(preset.id), `Unexpected preset id ${preset.id}`);
+    assert.ok(!seenIds.has(preset.id), `Duplicate preset id ${preset.id}`);
+    assert.ok(!seenFiles.has(preset.file), `Duplicate preset file ${preset.file}`);
+    seenIds.add(preset.id);
+    seenFiles.add(preset.file);
+    assert.ok(fs.existsSync(path.join(repoRoot, preset.file)), `Missing file ${preset.file}`);
+    assert.ok(preset.name?.en && preset.name?.ar, `${preset.id}: EN & AR names`);
+    assert.ok(preset.buildLabel?.en && preset.buildLabel?.ar, `${preset.id}: EN & AR buildLabels`);
+    assert.match(preset.skinHex, /^#[0-9a-fA-F]{6}$/);
+    assert.match(preset.hairHex, /^#[0-9a-fA-F]{6}$/);
+    assert.equal(findBlenderAvatarByFile(preset.file)?.id, preset.id);
+    assert.equal(findBlenderAvatarByFile(`./${preset.file}`)?.id, preset.id);
+    assert.ok(I18N.en[`blenderOpt_${preset.id}`], `EN key blenderOpt_${preset.id}`);
+    assert.ok(I18N.ar[`blenderOpt_${preset.id}`], `AR key blenderOpt_${preset.id}`);
+  }
+  for (const cat of MANNEQUIN_CATEGORIES) {
+    assert.ok(getBlenderAvatarsByCategory(cat).length >= 1, `Expected >=1 Blender preset for ${cat}`);
+  }
+  assert.equal(getBlenderAvatarsByCategory('all').length, 9);
+  for (const k of ['mannequinGroupProcedural', 'mannequinGroupBlender', 'blenderCastHeading', 'classicCastHeading']) {
+    assert.ok(I18N.en[k], `EN key ${k}`);
+    assert.ok(I18N.ar[k], `AR key ${k}`);
+  }
+});
+
+test('cloneGLBGeometries, FFD grading, standing repose & syncGLBSceneToProceduralLimbs animate Blender rigs safely', () => {
+  const sourceGroup = new THREE.Group();
+  const torsoGeom = new THREE.CylinderGeometry(0.15, 0.16, 1.45, 12, 8);
+  torsoGeom.translate(0, 0.85, 0);
+  const origPosSnapshot = Float32Array.from(torsoGeom.attributes.position.array);
+  const hips = new THREE.Bone(); hips.name = 'Hips'; hips.position.set(0, 0.92, 0);
+  const spine = new THREE.Bone(); spine.name = 'Spine'; spine.position.set(0, 0.20, 0);
+  const chest = new THREE.Bone(); chest.name = 'Chest'; chest.position.set(0, 0.22, 0);
+  const neck = new THREE.Bone(); neck.name = 'Neck'; neck.position.set(0, 0.14, 0);
+  const head = new THREE.Bone(); head.name = 'Head'; head.position.set(0, 0.14, 0);
+  sourceGroup.add(hips); hips.add(spine); spine.add(chest); chest.add(neck); neck.add(head);
+
+  // Blender -X = Left convention in A-pose (arms angled outward), opposite procedural +X arm1
+  const leftArm = new THREE.Bone(); leftArm.name = 'LeftArm'; leftArm.position.set(-0.16, 0.04, 0);
+  const leftFore = new THREE.Bone(); leftFore.name = 'LeftForeArm'; leftFore.position.set(-0.22, -0.18, 0);
+  const leftHand = new THREE.Bone(); leftHand.name = 'LeftHand'; leftHand.position.set(-0.16, -0.14, 0);
+  chest.add(leftArm); leftArm.add(leftFore); leftFore.add(leftHand);
+
+  const rightArm = new THREE.Bone(); rightArm.name = 'RightArm'; rightArm.position.set(0.16, 0.04, 0);
+  const rightFore = new THREE.Bone(); rightFore.name = 'RightForeArm'; rightFore.position.set(0.22, -0.18, 0);
+  const rightHand = new THREE.Bone(); rightHand.name = 'RightHand'; rightHand.position.set(0.16, -0.14, 0);
+  chest.add(rightArm); rightArm.add(rightFore); rightFore.add(rightHand);
+
+  const leftUp = new THREE.Bone(); leftUp.name = 'LeftUpLeg'; leftUp.position.set(-0.09, -0.04, 0);
+  const leftLow = new THREE.Bone(); leftLow.name = 'LeftLeg'; leftLow.position.set(0, -0.43, 0);
+  const leftFoot = new THREE.Bone(); leftFoot.name = 'LeftFoot'; leftFoot.position.set(0, -0.41, 0);
+  hips.add(leftUp); leftUp.add(leftLow); leftLow.add(leftFoot);
+
+  const rightUp = new THREE.Bone(); rightUp.name = 'RightUpLeg'; rightUp.position.set(0.09, -0.04, 0);
+  const rightLow = new THREE.Bone(); rightLow.name = 'RightLeg'; rightLow.position.set(0, -0.43, 0);
+  const rightFoot = new THREE.Bone(); rightFoot.name = 'RightFoot'; rightFoot.position.set(0, -0.41, 0);
+  hips.add(rightUp); rightUp.add(rightLow); rightLow.add(rightFoot);
+
+  const bodyMesh = new THREE.Mesh(torsoGeom, new THREE.MeshBasicMaterial());
+  sourceGroup.add(bodyMesh);
+  sourceGroup.updateMatrixWorld(true);
+
+  const cloned = sourceGroup.clone(true);
+  cloneGLBGeometries(cloned);
+  const clonedMesh = cloned.children.find((c) => c.isMesh);
+  assert.notEqual(clonedMesh.geometry, torsoGeom, 'cloneGLBGeometries must allocate independent BufferGeometry');
+
+  const mqXL = getMannequinFor('women', 'XL');
+  const dims = {
+    H: mqXL.measurements.height / 100,
+    hipY: (mqXL.measurements.height / 100) * 0.52,
+    span: (mqXL.measurements.height / 100) * 0.29,
+    shoulderY: (mqXL.measurements.height / 100) * 0.81,
+    hipR: (mqXL.measurements.hips / 100) / (2 * Math.PI),
+    waistR: (mqXL.measurements.waist / 100) / (2 * Math.PI),
+    chestR: (mqXL.measurements.chest / 100) / (2 * Math.PI),
+    shoulderHalf: (mqXL.measurements.shoulder / 100) * 0.5,
+    thighR: ((mqXL.measurements.hips / 100) / (2 * Math.PI)) * 0.56,
+    female: true,
+  };
+  assert.equal(applyFFDToGLBScene(THREE, cloned, dims), true);
+  assert.deepEqual(
+    Array.from(torsoGeom.attributes.position.array),
+    Array.from(origPosSnapshot),
+    'Original cached geometry must remain unmutated after FFD on clone',
+  );
+
+  // Standing repose pulls angled A-pose arms close to vertical -Y
+  assert.equal(reposeGLBArmsStanding(THREE, cloned), true);
+  const armP = new THREE.Vector3();
+  const foreP = new THREE.Vector3();
+  cloned.getObjectByName('LeftArm').getWorldPosition(armP);
+  cloned.getObjectByName('LeftForeArm').getWorldPosition(foreP);
+  const armDirY = foreP.clone().sub(armP).normalize().y;
+  assert.ok(armDirY < -0.95, `Standing repose aligns arm nearly vertical (-Y), got y=${armDirY.toFixed(3)}`);
+
+  const restState = snapshotGLBRestState(cloned);
+  const proc = buildHumanMannequin(THREE, 'women', mqXL.measurements, { mannequin: mqXL, pose: 'standing' });
+  applyMannequinPose(proc.limbs, 'standing', proc.dims, { armL_lift: 80 });
+  assert.equal(syncGLBSceneToProceduralLimbs(THREE, cloned, restState, proc.limbs, proc.dims), true);
+
+  // procedural armL (+X arm1) lifts +X GLB arm (`RightArm`), while -X `LeftArm` stays hanging near -Y
+  const rightArmW = new THREE.Vector3();
+  const rightForeW = new THREE.Vector3();
+  cloned.getObjectByName('RightArm').getWorldPosition(rightArmW);
+  cloned.getObjectByName('RightForeArm').getWorldPosition(rightForeW);
+  const liftedY = rightForeW.clone().sub(rightArmW).normalize().y;
+  assert.ok(liftedY > -0.25, `+X GLB arm synced to procedural armL_lift (got dir.y=${liftedY.toFixed(3)})`);
+
+  const leftArmW = new THREE.Vector3();
+  const leftForeW = new THREE.Vector3();
+  cloned.getObjectByName('LeftArm').getWorldPosition(leftArmW);
+  cloned.getObjectByName('LeftForeArm').getWorldPosition(leftForeW);
+  const idleY = leftForeW.clone().sub(leftArmW).normalize().y;
+  assert.ok(idleY < -0.9, `-X GLB arm stays hanging when only armL_lift moves +X (got dir.y=${idleY.toFixed(3)})`);
 });

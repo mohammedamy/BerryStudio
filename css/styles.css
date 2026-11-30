@@ -422,11 +422,37 @@ body.clothlab-fullscreen-active #viewClothLab.show {
   border-color: var(--brand);
   color: var(--brand);
 }
+.v3d-blender-cast {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--line);
+}
+.v3d-cast-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+.v3d-blender-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  max-height: 152px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
 .v3d-mannequin-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 7px;
-  max-height: 360px;
+  max-height: 220px;
   overflow-y: auto;
   padding-inline-end: 2px;
 }

@@ -205,10 +205,23 @@
               <div class="v3d-select-wrap">
                 <label for="v3dModelSelect" class="sr-only" data-i18n="mannequinModel">Mannequin</label>
                 <select id="v3dModelSelect" class="v3d-select" title="Mannequin Model & Body Type">
-                  <option value="women" data-i18n="mannequinWomen">👩 Woman</option>
-                  <option value="men" data-i18n="mannequinMen">👨 Man</option>
-                  <option value="girls" data-i18n="mannequinGirls">👧 Girl</option>
-                  <option value="boys" data-i18n="mannequinBoys">👦 Boy</option>
+                  <optgroup label="Classic Studio (44)" data-i18n-label="mannequinGroupProcedural">
+                    <option value="women" data-i18n="mannequinWomen">👩 Woman</option>
+                    <option value="men" data-i18n="mannequinMen">👨 Man</option>
+                    <option value="girls" data-i18n="mannequinGirls">👧 Girl</option>
+                    <option value="boys" data-i18n="mannequinBoys">👦 Boy</option>
+                  </optgroup>
+                  <optgroup label="Blender 5.2 Studio (GLB)" data-i18n-label="mannequinGroupBlender">
+                    <option value="blender:woman2" data-i18n="blenderOpt_woman2">✨ Woman (Blender)</option>
+                    <option value="blender:woman_curvy" data-i18n="blenderOpt_woman_curvy">✨ Woman Curvy (Blender)</option>
+                    <option value="blender:man" data-i18n="blenderOpt_man">✨ Man (Blender)</option>
+                    <option value="blender:fatman" data-i18n="blenderOpt_fatman">✨ Man Plus (Blender)</option>
+                    <option value="blender:girl" data-i18n="blenderOpt_girl">✨ Girl (Blender)</option>
+                    <option value="blender:girl2" data-i18n="blenderOpt_girl2">✨ Girl 2 (Blender)</option>
+                    <option value="blender:girl3" data-i18n="blenderOpt_girl3">✨ Girl 3 (Blender)</option>
+                    <option value="blender:boy" data-i18n="blenderOpt_boy">✨ Boy (Blender)</option>
+                    <option value="blender:boy2" data-i18n="blenderOpt_boy2">✨ Boy 2 (Blender)</option>
+                  </optgroup>
                 </select>
               </div>
               <div class="v3d-select-wrap">
@@ -331,6 +344,7 @@
                 <button type="button" class="v3d-mq-tab" data-mq-cat="men" data-i18n="men">Men</button>
                 <button type="button" class="v3d-mq-tab" data-mq-cat="boys" data-i18n="boys">Boys</button>
               </div>
+              <div id="v3dBlenderCastSection" class="v3d-blender-cast"></div>
               <div id="v3dMannequinGrid" class="v3d-mannequin-grid"></div>
               <div class="v3d-mannequin-future" data-i18n="mannequinFutureNote">Full range active: XXS – 6XL</div>
             </div>

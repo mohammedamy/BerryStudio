@@ -49,6 +49,17 @@ class AvatarErrorBoundary extends Component {
 // whenever there's no url at all (plain procedural avatar, no GLB-specific
 // limitation possible) — GLBAvatar unmounting doesn't otherwise get a
 // chance to clear whatever it last reported.
+export function resolveAvatarAssetUrl(
+  url,
+  pathname = typeof window !== 'undefined' ? window.location?.pathname || '' : '',
+) {
+  if (!url || typeof url !== 'string') return null
+  if (url.startsWith('avatars/') && String(pathname).includes('/cloth-lab/')) {
+    return `../${url}`
+  }
+  return url
+}
+
 export default function BodyAvatar({
   dims,
   lang = 'en',
@@ -77,15 +88,16 @@ export default function BodyAvatar({
   // ref. Clear it during the URL-changing render so ClothMesh never collides
   // against a body that is no longer on screen while the next GLB is loading,
   // or after it falls back to the procedural body.
+  const resolvedUrl = resolveAvatarAssetUrl(url)
   const lastUrlRef = useRef(undefined)
-  if (lastUrlRef.current !== url) {
-    lastUrlRef.current = url
+  if (lastUrlRef.current !== resolvedUrl) {
+    lastUrlRef.current = resolvedUrl
     if (collisionRigRef) collisionRigRef.current = null
-    if (url && bodyColliderRef) bodyColliderRef.current = null
+    if (resolvedUrl && bodyColliderRef) bodyColliderRef.current = null
   }
   useEffect(() => {
-    if (!url && onPoseWarning) onPoseWarning(null)
-  }, [url, onPoseWarning])
+    if (!resolvedUrl && onPoseWarning) onPoseWarning(null)
+  }, [resolvedUrl, onPoseWarning])
   const avatarNode = (
     <Avatar
       dims={dims}
@@ -107,18 +119,18 @@ export default function BodyAvatar({
       bodyColliderRef={bodyColliderRef}
     />
   )
-  if (!url) return avatarNode
+  if (!resolvedUrl) return avatarNode
   return (
     <AvatarErrorBoundary
       // Error boundaries retain their failure state for their whole mount.
       // Keying by URL makes a valid later choice retry instead of keeping the
       // procedural fallback that a previous bad custom URL selected.
-      key={url}
+      key={resolvedUrl}
       fallback={avatarNode}
       onLoadError={() => onPoseWarning && onPoseWarning(t(lang, 'avatarLoadError'))}
     >
       <Suspense fallback={avatarNode}>
-        <GLBAvatar dims={dims} lang={lang} url={url} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} onRigReady={onRigReady} />
+        <GLBAvatar dims={dims} lang={lang} url={resolvedUrl} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} onRigReady={onRigReady} />
       </Suspense>
     </AvatarErrorBoundary>
   )

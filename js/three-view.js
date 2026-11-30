@@ -25,12 +25,17 @@ import {
   torsoZBump,
 } from "./human-mannequin.js";
 import {
+  applyFFDToGLBScene,
   applyLimbPoseToGLBScene,
+  cloneGLBGeometries,
   createDefaultLimbPose,
+  groundGLBToFloor,
   hasActiveLimbPose,
   normalizeLimbPose,
+  reposeGLBArmsStanding,
   restoreGLBRestState,
   snapshotGLBRestState,
+  syncGLBSceneToProceduralLimbs,
 } from "./mannequin-limb-pose.js";
 import { getMannequinFor } from "./mannequin-catalog.js";
 import { computePatternMetrics3D } from "./pattern-3d-metrics.js";
@@ -784,6 +789,9 @@ export const View3D = (() => {
     curMeasurements = m;
     curMannequin = mannequinPreset || null;
     const prevH = curH;
+    if (activeMannequin?.group && activeMannequin.group !== bodyGroup) {
+      disposeObject3D(activeMannequin.group);
+    }
     disposeObject3D(bodyGroup);
     disposeObject3D(garmentGroup);
     root.clear();
@@ -5782,6 +5790,9 @@ export const View3D = (() => {
         minArmAbduct: computeSafeArmAbduction(d),
         blendAlpha: 1.0,
       });
+      if (bodyGroup?.userData?.isRiggedGLB && bodyGroup.userData.glbRestState) {
+        syncGLBSceneToProceduralLimbs(THREE, bodyGroup, bodyGroup.userData.glbRestState, limbs, d);
+      }
       updateGarmentDynamics(t, walking && !reduceMotion);
     }
   }
@@ -8373,40 +8384,84 @@ export const View3D = (() => {
     });
   }
 
-  async function loadGLB(category, m, onProgress, patternMetrics = null) {
+  async function loadGLB(category, m, onProgress, patternMetrics = null, preserveCamera = false, mannequinPreset = null) {
     if (!GLTFLoader) throw new Error("no loader");
     const url = avatarURLs[category];
-    const avatarId = (url.match(/([^/]+)\.glb(?:[?#].*)?$/i) || [])[1];
+    const isBundled = typeof url === "string" && (url.startsWith("avatars/") || url.includes("/avatars/"));
+    const prevH = curH;
     const gltf = await loadGLTFWithRetry(url, onProgress);
+    if (activeMannequin?.group && activeMannequin.group !== bodyGroup) {
+      disposeObject3D(activeMannequin.group);
+    }
     disposeObject3D(bodyGroup);
     disposeObject3D(garmentGroup);
     root.clear();
     limbs = {};
     activeMannequin = null;
+
     bodyGroup = cloneSkeleton(gltf.scene);
+    cloneGLBGeometries(bodyGroup);
+    bodyGroup.name = "glbMannequin";
     root.add(bodyGroup);
     bodyGroup.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    stripPedestal(bodyGroup);
-    keepLargestComponent(bodyGroup);
+    if (!isBundled) {
+      stripPedestal(bodyGroup);
+      keepLargestComponent(bodyGroup);
+    }
+    bodyGroup.updateMatrixWorld(true);
+    bodyGroup.traverse((o) => {
+      if (o.isSkinnedMesh && typeof o.computeBoundingBox === "function") o.computeBoundingBox();
+    });
     const box = new THREE.Box3().setFromObject(bodyGroup);
     const size = new THREE.Vector3();
     box.getSize(size);
     const H = cm(m.height);
-    curH = H;
     const sc = H / (size.y || 1);
     bodyGroup.scale.setScalar(sc);
-    const box2 = new THREE.Box3().setFromObject(bodyGroup);
-    bodyGroup.position.y -= box2.min.y;
-    bodyGroup.userData.glbRestState = snapshotGLBRestState(bodyGroup);
-    if (hasActiveLimbPose(currentLimbPose)) {
-      applyLimbPoseToGLBScene(THREE, bodyGroup, currentLimbPose, null, { reground: true });
-    }
+    groundGLBToFloor(THREE, bodyGroup, 0);
+
+    // Create a hidden procedural garment rig so tailored skinned garments,
+    // accessories, stitches, poses, walk cycle & limb sliders drive both
+    // the garment and the rigged Blender GLB in exact lockstep.
+    const garmentRig = buildHumanMannequin(THREE, category, m, {
+      mannequin: mannequinPreset,
+      morph: mannequinPreset?.morph,
+      pose: "standing",
+      lowPower: true,
+    });
+    garmentRig.group.visible = false;
+    root.add(garmentRig.group);
+    activeMannequin = garmentRig;
+    limbs = garmentRig.limbs;
+    lastDims = garmentRig.dims;
+    curH = lastDims.H;
     curCategory = category;
     curMeasurements = m;
-    lastDims = computeBodyDims(category, m, AVATAR_LANDMARK_OVERRIDES[avatarId]);
+    curMannequin = mannequinPreset || null;
+
+    applyFFDToGLBScene(THREE, bodyGroup, lastDims);
+    const riggedOk = reposeGLBArmsStanding(THREE, bodyGroup);
+    groundGLBToFloor(THREE, bodyGroup, 0);
+    bodyGroup.userData.isRiggedGLB = riggedOk;
+    bodyGroup.userData.glbRestState = snapshotGLBRestState(bodyGroup);
+
     buildGarment(category, m, lastDims, patternMetrics);
-    controls.target.set(0, H * 0.51, 0);
-    frameCamera(H);
+    if (!riggedOk && hasActiveLimbPose(currentLimbPose)) {
+      applyLimbPoseToGLBScene(THREE, bodyGroup, currentLimbPose, null, { reground: true });
+    }
+    if (preserveCamera && controls && camera) {
+      const oldTarget = controls.target.clone();
+      const offset = camera.position.clone().sub(oldTarget);
+      if (prevH > 0.1 && Math.abs(curH - prevH) > 0.005) {
+        offset.multiplyScalar(curH / prevH);
+      }
+      controls.target.set(0, curH * 0.525, 0);
+      camera.position.copy(controls.target).add(offset);
+      controls.update();
+    } else {
+      controls.target.set(0, curH * 0.525, 0);
+      frameCamera(curH);
+    }
   }
 
   // ---------- public build ----------
@@ -8514,13 +8569,13 @@ export const View3D = (() => {
 
     try {
       const url = avatarURLs[category];
-      const isCustomUserUpload = url && !url.startsWith("avatars/") && !opts.forceMannequin;
-      if (isCustomUserUpload) {
+      const useGLBAvatar = Boolean(url && !opts.forceProcedural);
+      if (useGLBAvatar) {
         onLoading(true, { progress: 0 });
         await nextFrame();
         if (token !== buildToken) return;
         try {
-          await loadGLB(category, m, (pct) => { if (token === buildToken) onLoading(true, { progress: pct }); }, incomingMetrics);
+          await loadGLB(category, m, (pct) => { if (token === buildToken) onLoading(true, { progress: pct }); }, incomingMetrics, preserveCamera, mannequinPreset);
           if (tensionMapEnabled) applyTensionHeatmap();
           else applyFabric();
           applyPieceVisibility();
@@ -9116,6 +9171,9 @@ export const View3D = (() => {
         minArmAbduct: computeSafeArmAbduction(lastDims),
         blendAlpha: 1.0,
       });
+      if (bodyGroup?.userData?.isRiggedGLB && bodyGroup.userData.glbRestState) {
+        syncGLBSceneToProceduralLimbs(THREE, bodyGroup, bodyGroup.userData.glbRestState, limbs, lastDims);
+      }
       updateGarmentDynamics(t, walking && !reduceMotion);
     }
   }
@@ -9210,7 +9268,10 @@ export const View3D = (() => {
     }
     if (activeMannequin && lastDims && limbs && limbs.leg1) {
       if (bodyGroup) {
-        bodyGroup.position.y = 0;
+        if (!bodyGroup.userData?.isRiggedGLB) {
+          bodyGroup.position.x = 0;
+          bodyGroup.position.y = 0;
+        }
         bodyGroup.rotation.set(0, 0, 0);
       }
       if (garmentGroup) {
@@ -9229,6 +9290,14 @@ export const View3D = (() => {
         minArmAbduct: computeSafeArmAbduction(lastDims),
         blendAlpha,
       });
+      if (bodyGroup?.userData?.isRiggedGLB && bodyGroup.userData.glbRestState) {
+        syncGLBSceneToProceduralLimbs(THREE, bodyGroup, bodyGroup.userData.glbRestState, limbs, lastDims);
+      } else if (bodyGroup && bodyGroup.userData?.glbRestState) {
+        restoreGLBRestState(bodyGroup, bodyGroup.userData.glbRestState);
+        if (hasActiveLimbPose(currentLimbPose)) {
+          applyLimbPoseToGLBScene(THREE, bodyGroup, currentLimbPose, null, { reground: true });
+        }
+      }
       updateGarmentDynamics(t, cw ? cw.walkWeight > 0.25 : (walking && !reduceMotion));
       if (cw && root) {
         root.position.z = cw.zOffsetM;
@@ -9314,7 +9383,7 @@ export const View3D = (() => {
   }
 
   function setAvatarURL(category, url) {
-    if (url && !url.startsWith("avatars/")) avatarURLs[category] = url;
+    if (url) avatarURLs[category] = url;
     else delete avatarURLs[category];
   }
 
@@ -9430,7 +9499,17 @@ export const View3D = (() => {
     },
     getLimbPose: () => ({ ...currentLimbPose }),
     stepMotion,
-    getSceneDebugRefs: () => ({ root, bodyGroup, garmentGroup, activeMannequin, curMannequin, limbs, lastDims }),
+    getSceneDebugRefs: () => ({
+      root,
+      bodyGroup,
+      garmentGroup,
+      activeMannequin,
+      curMannequin,
+      limbs,
+      lastDims,
+      isGLBActive: Boolean(bodyGroup?.userData?.glbRestState),
+      isRiggedGLB: Boolean(bodyGroup?.userData?.isRiggedGLB),
+    }),
     getActiveMannequin: () => curMannequin,
     setReduceMotion: (v) => {
       reduceMotion = !!v;

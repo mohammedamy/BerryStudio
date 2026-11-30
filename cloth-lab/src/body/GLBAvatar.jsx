@@ -14,6 +14,7 @@ import {
 } from './reposeGLB'
 import { deriveMeshFitCollisionRig } from './meshFitCollisionRig'
 import { applyFFDLattice } from './ffdLattice'
+import { cloneGLBGeometries } from '../../../js/mannequin-limb-pose.js'
 import { t } from '../i18n'
 
 // useGLTF (drei's Suspense-based GLTFLoader hook) caches by URL and returns
@@ -58,7 +59,9 @@ import { t } from '../i18n'
 // already-showing banner unless SOME OTHER dependency (dims/pose/scene)
 // happened to also force the expensive scene-prep useMemo to rerun.
 export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', limbPose = null, onPoseWarning, onRigReady }) {
-  const gltf = useGLTF(url)
+  // Disable Draco/Meshopt WASM decoders: all bundled GLBs are standard binary glTF
+  // and production CSP disallows 'unsafe-eval' / external decoder fetches.
+  const gltf = useGLTF(url, false, false)
   const { scene, animations } = gltf
   const rootRef = useRef(null)
   const meshWarningRef = useRef(null)
@@ -67,6 +70,7 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
 
   const basePrepared = useMemo(() => {
     const cloned = cloneSkeleton(scene)
+    cloneGLBGeometries(cloned)
     cloned.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
     normalizeGLBHeight(cloned, dims.H)
     applyFFDLattice(cloned, dims)

@@ -623,3 +623,320 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
   }
   return applied;
 }
+
+/**
+ * Clone every BufferGeometry inside a SkeletonUtils-cloned GLB hierarchy so
+ * FFD measurement grading or pedestal cleanup never mutates cached glTF assets.
+ */
+export function cloneGLBGeometries(scene) {
+  if (!scene) return scene;
+  scene.traverse((o) => {
+    if (o.isMesh && o.geometry && typeof o.geometry.clone === "function") {
+      o.geometry = o.geometry.clone();
+    }
+  });
+  return scene;
+}
+
+export function reposeBoneToWorldDirection(THREE, bone, childBone, targetDir) {
+  if (!bone || !childBone || !bone.parent) return false;
+  const bonePos = new THREE.Vector3();
+  const childPos = new THREE.Vector3();
+  bone.getWorldPosition(bonePos);
+  childBone.getWorldPosition(childPos);
+
+  const currentDir = childPos.sub(bonePos);
+  const len = currentDir.length();
+  if (!(len > 1e-6)) return false;
+  currentDir.divideScalar(len);
+
+  const tLenSq = targetDir.lengthSq();
+  if (!(tLenSq > 1e-10)) return false;
+  const normTarget = targetDir.clone().divideScalar(Math.sqrt(tLenSq));
+
+  const correction = new THREE.Quaternion().setFromUnitVectors(currentDir, normTarget);
+  const curWorld = new THREE.Quaternion();
+  const parentWorld = new THREE.Quaternion();
+  bone.getWorldQuaternion(curWorld);
+  bone.parent.getWorldQuaternion(parentWorld);
+  const desiredWorld = correction.multiply(curWorld);
+  bone.quaternion.copy(parentWorld.invert().multiply(desiredWorld));
+  bone.updateMatrixWorld(true);
+  return true;
+}
+
+/**
+ * Bring A/T-pose humanoid GLB arms down into a garment-ready standing posture.
+ */
+export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null) {
+  const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
+  const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
+  const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
+  const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
+  if (!leftArm || !leftFore || !rightArm || !rightFore) return false;
+
+  const reposeArm = (armBone, foreBone) => {
+    const pA = new THREE.Vector3();
+    const pF = new THREE.Vector3();
+    armBone.getWorldPosition(pA);
+    foreBone.getWorldPosition(pF);
+    const dir = pF.sub(pA);
+    if (!(dir.lengthSq() > 1e-10)) return false;
+    dir.normalize();
+    const target = new THREE.Vector3(dir.x * 0.10, -1.0, dir.z * 0.10);
+    return reposeBoneToWorldDirection(THREE, armBone, foreBone, target);
+  };
+
+  scene.updateMatrixWorld(true);
+  return reposeArm(leftArm, leftFore) && reposeArm(rightArm, rightFore);
+}
+
+/**
+ * Pure Three-injected FFD lattice grading so bundled or custom GLB meshes scale
+ * radially/laterally to match XXS-6XL & user body measurements in 3D Preview.
+ */
+export function applyFFDToGLBScene(THREE, scene, dims) {
+  if (!scene || !dims) return false;
+  scene.updateMatrixWorld(true);
+  const legLen = dims.legLen || Math.max(0.35, dims.hipY - (dims.H || 1.67) * 0.05);
+  const regions = [
+    { name: "hip", target: dims.hipR, y: dims.hipY, axis: "radial" },
+    { name: "waist", target: dims.waistR, y: dims.hipY + dims.span * 0.44, axis: "radial" },
+    { name: "bust", target: dims.chestR, y: dims.hipY + dims.span * 0.76, axis: "radial" },
+    { name: "shoulder", target: dims.shoulderHalf, y: dims.shoulderY - dims.span * 0.03, axis: "lateral" },
+    { name: "thigh", target: dims.thighR, y: dims.hipY - legLen * 0.15, axis: "radial" },
+  ];
+  const zScale = dims.female ? 0.72 : 0.78;
+  const raycaster = new THREE.Raycaster();
+  const far = 3;
+
+  const measureRadiusAtY = (y) => {
+    let maxR = null;
+    for (let i = 0; i < 12; i++) {
+      const th = (i / 12) * Math.PI * 2;
+      const dx = Math.sin(th);
+      const dz = Math.cos(th) * zScale;
+      const dl = Math.hypot(dx, dz) || 1;
+      const ox = (dx / dl) * far;
+      const oz = (dz / dl) * far;
+      const origin = new THREE.Vector3(ox, y, oz);
+      const dir = new THREE.Vector3(-ox, 0, -oz).normalize();
+      raycaster.set(origin, dir);
+      const hits = raycaster.intersectObject(scene, true);
+      if (!hits.length) continue;
+      const r = far - hits[0].distance;
+      if (r > 0 && (maxR === null || r > maxR)) maxR = r;
+    }
+    return maxR;
+  };
+
+  const measureHalfWidthAtY = (y) => {
+    let maxR = null;
+    for (const sign of [-1, 1]) {
+      raycaster.set(new THREE.Vector3(sign * far, y, 0), new THREE.Vector3(-sign, 0, 0));
+      const hits = raycaster.intersectObject(scene, true);
+      if (!hits.length) continue;
+      const r = far - hits[0].distance;
+      if (r > 0 && (maxR === null || r > maxR)) maxR = r;
+    }
+    return maxR;
+  };
+
+  const scales = regions.map((r) => {
+    const measured = r.axis === "lateral" ? measureHalfWidthAtY(r.y) : measureRadiusAtY(r.y);
+    return measured && measured > 1e-4 && Number.isFinite(r.target) ? clamp(r.target / measured, 0.65, 1.55) : 1;
+  });
+
+  const BAND_HALF = 0.12;
+  const falloff = (dy) => {
+    const t = Math.min(1, Math.abs(dy) / BAND_HALF);
+    return t >= 1 ? 0 : 0.5 * (1 + Math.cos(t * Math.PI));
+  };
+
+  const v = new THREE.Vector3();
+  const invMat = new THREE.Matrix4();
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const pos = mesh.geometry.attributes?.position;
+    if (!pos) return;
+    invMat.copy(mesh.matrixWorld).invert();
+    let touched = false;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      let rNum = 0, rDen = 0, lNum = 0, lDen = 0;
+      for (let r = 0; r < regions.length; r++) {
+        const w = falloff(v.y - regions[r].y);
+        if (w === 0) continue;
+        const sc = scales[r];
+        if (regions[r].axis === "radial") { rNum += w * sc; rDen += w; }
+        else { lNum += w * sc; lDen += w; }
+      }
+      if (rDen === 0 && lDen === 0) continue;
+      touched = true;
+      if (rDen > 0) { const s = rNum / rDen; v.x *= s; v.z *= s; }
+      if (lDen > 0) { v.x *= lNum / lDen; }
+      v.applyMatrix4(invMat);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    if (touched) {
+      pos.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+    }
+  });
+  return true;
+}
+
+/**
+ * Synchronizes a standing-reposed GLB skeleton onto the live world transforms of
+ * the procedural 17-bone rig (`limbs`) so walk, catwalk, static poses, and limb
+ * sliders animate the GLB avatar in exact lockstep with 3D Preview's skinned garments.
+ */
+export function syncGLBSceneToProceduralLimbs(THREE, scene, restState, limbs, dims, vrmBoneNames = null) {
+  if (!scene || !restState || !limbs || !dims) return false;
+  restoreGLBRestState(scene, restState);
+  limbs.pelvis?.updateMatrixWorld(true);
+
+  const hips = findHumanoidBone(scene, "hips", vrmBoneNames);
+  const spine = findHumanoidBone(scene, "spine", vrmBoneNames);
+  const chest = findHumanoidBone(scene, "chest", vrmBoneNames);
+  const neck = findHumanoidBone(scene, "neck", vrmBoneNames);
+  const head = findHumanoidBone(scene, "head", vrmBoneNames);
+
+  const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
+  const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
+  const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
+  const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
+  const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
+  const rightHand = findHumanoidBone(scene, "rightHand", vrmBoneNames);
+
+  const leftUp = findHumanoidBone(scene, "leftUpLeg", vrmBoneNames);
+  const leftLow = findHumanoidBone(scene, "leftLowLeg", vrmBoneNames);
+  const leftFoot = findHumanoidBone(scene, "leftFoot", vrmBoneNames);
+  const rightUp = findHumanoidBone(scene, "rightUpLeg", vrmBoneNames);
+  const rightLow = findHumanoidBone(scene, "rightLowLeg", vrmBoneNames);
+  const rightFoot = findHumanoidBone(scene, "rightFoot", vrmBoneNames);
+
+  // Snapshot rest world quaternions of axial bones BEFORE rotating parent bones
+  const axialPairs = [
+    [hips, limbs.pelvis],
+    [spine, limbs.spine],
+    [chest, limbs.chest],
+    [neck, limbs.neck],
+    [head, limbs.head],
+  ].filter(([glbB, procB]) => Boolean(glbB && procB));
+
+  const axialRestQuats = axialPairs.map(([glbB]) => {
+    const q = new THREE.Quaternion();
+    glbB.getWorldQuaternion(q);
+    return q;
+  });
+
+  // Determine lateral sides before limbs rotate so `+X` GLB always follows `+X` garments (`arm1`/`leg1`)
+  const pBone = (b) => {
+    const out = new THREE.Vector3();
+    b.getWorldPosition(out);
+    return out;
+  };
+
+  let centerX = 0;
+  if (leftUp && rightUp) centerX = (pBone(leftUp).x + pBone(rightUp).x) * 0.5;
+  else if (leftArm && rightArm) centerX = (pBone(leftArm).x + pBone(rightArm).x) * 0.5;
+
+  const armSideIsPlus = (armB, foreB, fallback) => {
+    if (!armB) return fallback;
+    const ax = pBone(armB).x;
+    if (Math.abs(ax - centerX) > 0.04) return ax >= centerX;
+    if (foreB) return pBone(foreB).x >= centerX;
+    return fallback;
+  };
+  let leftArmMapsToPlus = armSideIsPlus(leftArm, leftFore, false);
+  if (leftArm && rightArm) {
+    const lx = Math.abs(pBone(leftArm).x - centerX) > 0.04 ? pBone(leftArm).x : (leftFore ? pBone(leftFore).x : -1);
+    const rx = Math.abs(pBone(rightArm).x - centerX) > 0.04 ? pBone(rightArm).x : (rightFore ? pBone(rightFore).x : 1);
+    leftArmMapsToPlus = lx >= rx;
+  }
+
+  let leftLegMapsToPlus = false;
+  if (leftUp && rightUp) {
+    leftLegMapsToPlus = pBone(leftUp).x >= pBone(rightUp).x;
+  } else if (leftUp) {
+    leftLegMapsToPlus = pBone(leftUp).x >= centerX;
+  }
+
+  // Root translation follows pelvis bounce & lateral sway while keeping resting sole clearance
+  const pelX = limbs.pelvis?.position?.x;
+  const pelY = limbs.pelvis?.position?.y;
+  scene.position.x = Number.isFinite(pelX) ? pelX : 0;
+  scene.position.y = restState.rootY + ((Number.isFinite(pelY) ? pelY : dims.hipY) - dims.hipY);
+  scene.updateMatrixWorld(true);
+
+  const procWorldQ = new THREE.Quaternion();
+  const parentWorldQ = new THREE.Quaternion();
+  axialPairs.forEach(([glbB, procB], idx) => {
+    if (!glbB.parent) return;
+    procB.getWorldQuaternion(procWorldQ);
+    const desiredWorld = procWorldQ.multiply(axialRestQuats[idx]);
+    glbB.parent.getWorldQuaternion(parentWorldQ);
+    glbB.quaternion.copy(parentWorldQ.invert().multiply(desiredWorld));
+    glbB.updateMatrixWorld(true);
+  });
+
+  const syncArm = (glbArm, glbFore, glbHand, procArm, procElbow, procHand) => {
+    if (!glbArm || !glbFore || !procArm || !procElbow || !procHand) return;
+    const armTarget = pBone(procElbow).sub(pBone(procArm));
+    const foreTarget = pBone(procHand).sub(pBone(procElbow));
+    if (armTarget.lengthSq() > 1e-8) {
+      reposeBoneToWorldDirection(THREE, glbArm, glbFore, armTarget);
+      if (Math.abs(procArm.rotation.y || 0) > 1e-4) {
+        rotateBoneAroundWorldAxis(THREE, glbArm, armTarget, procArm.rotation.y);
+      }
+    }
+    if (foreTarget.lengthSq() > 1e-8) {
+      if (glbHand) {
+        reposeBoneToWorldDirection(THREE, glbFore, glbHand, foreTarget);
+      }
+    }
+    if (glbHand && (Math.abs(procHand.rotation.x || 0) > 1e-4 || Math.abs(procHand.rotation.z || 0) > 1e-4)) {
+      const lat = new THREE.Vector3(1, 0, 0);
+      if (procHand.rotation.x) rotateBoneAroundWorldAxis(THREE, glbHand, lat, procHand.rotation.x);
+      if (procHand.rotation.z) rotateBoneAroundWorldAxis(THREE, glbHand, new THREE.Vector3(0, 0, 1), procHand.rotation.z);
+    }
+  };
+
+  if (leftArmMapsToPlus) {
+    syncArm(leftArm, leftFore, leftHand, limbs.arm1, limbs.elbow1, limbs.hand1);
+    syncArm(rightArm, rightFore, rightHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"]);
+  } else {
+    syncArm(rightArm, rightFore, rightHand, limbs.arm1, limbs.elbow1, limbs.hand1);
+    syncArm(leftArm, leftFore, leftHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"]);
+  }
+
+  const syncLeg = (glbUp, glbLow, glbFoot, procLeg, procKnee, procFoot) => {
+    if (!glbUp || !glbLow || !procLeg || !procKnee || !procFoot) return;
+    const thighTarget = pBone(procKnee).sub(pBone(procLeg));
+    const calfTarget = pBone(procFoot).sub(pBone(procKnee));
+    if (thighTarget.lengthSq() > 1e-8) {
+      reposeBoneToWorldDirection(THREE, glbUp, glbLow, thighTarget);
+      if (Math.abs(procLeg.rotation.y || 0) > 1e-4) {
+        rotateBoneAroundWorldAxis(THREE, glbUp, thighTarget, procLeg.rotation.y);
+      }
+    }
+    if (calfTarget.lengthSq() > 1e-8 && glbFoot) {
+      reposeBoneToWorldDirection(THREE, glbLow, glbFoot, calfTarget);
+    }
+    if (glbFoot && Math.abs(procFoot.rotation.x || 0) > 1e-4) {
+      rotateBoneAroundWorldAxis(THREE, glbFoot, new THREE.Vector3(1, 0, 0), procFoot.rotation.x);
+    }
+  };
+
+  if (leftLegMapsToPlus) {
+    syncLeg(leftUp, leftLow, leftFoot, limbs.leg1, limbs.knee1, limbs.foot1);
+    syncLeg(rightUp, rightLow, rightFoot, limbs["leg-1"], limbs["knee-1"], limbs["foot-1"]);
+  } else {
+    syncLeg(rightUp, rightLow, rightFoot, limbs.leg1, limbs.knee1, limbs.foot1);
+    syncLeg(leftUp, leftLow, leftFoot, limbs["leg-1"], limbs["knee-1"], limbs["foot-1"]);
+  }
+
+  scene.updateMatrixWorld(true);
+  return true;
+}

@@ -218,6 +218,22 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     }
   }
 
+  function handleAvatarGLBChange(nextUrl) {
+    const clean = nextUrl ? String(nextUrl) : ''
+    setAvatarGLBByCategory((prev) => {
+      const next = { ...prev }
+      if (clean) next[category] = clean
+      else delete next[category]
+      return next
+    })
+    if (hostOriginRef.current) {
+      ;(embedded ? window : window.parent).postMessage(
+        { type: 'clothlab:avatarGLB', category, url: clean },
+        hostOriginRef.current,
+      )
+    }
+  }
+
   function handleSelectMannequinSize(nextSize) {
     const mq = getMannequinFor(category, nextSize)
     setMannequinSize(mq.size)
@@ -401,6 +417,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
         imported={imported} restored={savedEditor}
         onEditorChange={editor => { setSavedEditor(editor); persist(answers, editor); setGarment(null) }}
         avatarGLBUrl={avatarGLBByCategory[category]}
+        onAvatarGLBChange={handleAvatarGLBChange}
         onSimulate={(result) => setGarment(result)}
         isFullscreen={isFullscreen} stageOnly={stageOnly}
         onToggleFullscreen={toggleFullscreen} onExitFullscreen={exitFullscreen} onToggleStageOnly={toggleStageOnly}
@@ -430,7 +447,7 @@ const TABS = [
 // Try-on canvas — split out from App so the whole thing can be remounted
 // (via App's key={garmentVersion}) as a unit whenever a new garment import
 // needs a fresh seam-editor rather than picking up on top of a stale one.
-function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, limbPose, onLimbPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onSimulate, isFullscreen = false, stageOnly = false, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
+function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, limbPose, onLimbPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onAvatarGLBChange = null, onSimulate, isFullscreen = false, stageOnly = false, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
   const ar = lang === 'ar', text = (en, arabic) => ar ? arabic : en
   const rawPieces = imported ? imported.rawPieces : []
   const roles = imported ? imported.roles : {}
@@ -561,7 +578,7 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
           // three short panels stay visible together (no tabs hiding Export).
           <div className="cl-tabpanel cl-stack">
             <MeasurementPanel lang={lang} category={category} mannequinSize={mannequinSize} measurements={measurements} onChange={onMeasurementsChange} />
-            <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />
+            <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} avatarGLBUrl={avatarGLBUrl} onAvatarGLBChange={onAvatarGLBChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />
             <ExportPanel lang={lang} exportRef={exportRef} />
           </div>
         ) : <>
@@ -583,7 +600,7 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
               />
             )}
             {tab === 'body' && <MeasurementPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} measurements={measurements} onChange={onMeasurementsChange} />}
-            {tab === 'look' && <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />}
+            {tab === 'look' && <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} avatarGLBUrl={avatarGLBUrl} onAvatarGLBChange={onAvatarGLBChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />}
             {tab === 'export' && <ExportPanel lang={lang} exportRef={exportRef} />}
           </div>
         </>}

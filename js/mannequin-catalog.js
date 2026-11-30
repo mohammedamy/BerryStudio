@@ -675,3 +675,98 @@ export function resolveMannequinMeasurements(category = "women", size = "M", { s
   }
   return out;
 }
+
+export const BLENDER_STUDIO_AVATARS = Object.freeze([
+  Object.freeze({
+    id: "woman2",
+    category: "women",
+    file: "avatars/rigged/woman2.glb",
+    name: Object.freeze({ en: "Studio Woman", ar: "مانيكان حريمي ستوديو" }),
+    buildLabel: Object.freeze({ en: "Blender Classic", ar: "بلندر قياسي" }),
+    skinHex: "#dca98e",
+    hairHex: "#261812",
+  }),
+  Object.freeze({
+    id: "woman_curvy",
+    category: "women",
+    file: "avatars/rigged/woman_curvy.glb",
+    name: Object.freeze({ en: "Studio Woman (Curvy)", ar: "مانيكان حريمي (كيرفي)" }),
+    buildLabel: Object.freeze({ en: "Blender Curvy", ar: "بلندر كيرفي" }),
+    skinHex: "#c88f70",
+    hairHex: "#1f1410",
+  }),
+  Object.freeze({
+    id: "man",
+    category: "men",
+    file: "avatars/rigged/man.glb",
+    name: Object.freeze({ en: "Studio Man", ar: "مانيكان رجالي ستوديو" }),
+    buildLabel: Object.freeze({ en: "Blender Classic", ar: "بلندر قياسي" }),
+    skinHex: "#cb9578",
+    hairHex: "#201610",
+  }),
+  Object.freeze({
+    id: "fatman",
+    category: "men",
+    file: "avatars/rigged/fatman.glb",
+    name: Object.freeze({ en: "Studio Man (Full Build)", ar: "مانيكان رجالي (بنية ممتلئة)" }),
+    buildLabel: Object.freeze({ en: "Blender Plus", ar: "بلندر ممتلئ" }),
+    skinHex: "#ba8366",
+    hairHex: "#1c140f",
+  }),
+  Object.freeze({
+    id: "girl",
+    category: "girls",
+    file: "avatars/rigged/girl.glb",
+    name: Object.freeze({ en: "Studio Girl", ar: "مانيكان بناتي ستوديو" }),
+    buildLabel: Object.freeze({ en: "Blender Classic", ar: "بلندر قياسي" }),
+    skinHex: "#e3b59b",
+    hairHex: "#3b2416",
+  }),
+  Object.freeze({
+    id: "girl2",
+    category: "girls",
+    file: "avatars/rigged/girl2.glb",
+    name: Object.freeze({ en: "Studio Girl (2)", ar: "مانيكان بناتي (٢)" }),
+    buildLabel: Object.freeze({ en: "Blender Petite", ar: "بلندر صغير" }),
+    skinHex: "#d7a287",
+    hairHex: "#281911",
+  }),
+  Object.freeze({
+    id: "girl3",
+    category: "girls",
+    file: "avatars/rigged/girl3.glb",
+    name: Object.freeze({ en: "Studio Girl (3)", ar: "مانيكان بناتي (٣)" }),
+    buildLabel: Object.freeze({ en: "Blender Tall", ar: "بلندر طويل" }),
+    skinHex: "#c98f72",
+    hairHex: "#1e140e",
+  }),
+  Object.freeze({
+    id: "boy",
+    category: "boys",
+    file: "avatars/rigged/boy.glb",
+    name: Object.freeze({ en: "Studio Boy", ar: "مانيكان ولادي ستوديو" }),
+    buildLabel: Object.freeze({ en: "Blender Classic", ar: "بلندر قياسي" }),
+    skinHex: "#d5a286",
+    hairHex: "#2d1d13",
+  }),
+  Object.freeze({
+    id: "boy2",
+    category: "boys",
+    file: "avatars/rigged/boy2.glb",
+    name: Object.freeze({ en: "Studio Boy (2)", ar: "مانيكان ولادي (٢)" }),
+    buildLabel: Object.freeze({ en: "Blender Athletic", ar: "بلندر رياضي" }),
+    skinHex: "#c38d70",
+    hairHex: "#1f150f",
+  }),
+]);
+
+export function getBlenderAvatarsByCategory(category = "all") {
+  if (!category || category === "all") return BLENDER_STUDIO_AVATARS;
+  return BLENDER_STUDIO_AVATARS.filter((b) => b.category === category);
+}
+
+export function findBlenderAvatarByFile(url) {
+  if (!url || typeof url !== "string") return null;
+  const norm = url.replace(/^\.\//, "");
+  return BLENDER_STUDIO_AVATARS.find((b) => b.file === norm || norm.endsWith("/" + b.file)) || null;
+}
