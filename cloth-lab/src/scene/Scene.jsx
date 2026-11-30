@@ -38,7 +38,7 @@ function CatwalkStageController({ groupRef, bodyColliderRef, active }) {
 }
 
 // The actual <Canvas> contents: lighting, ground, avatar, orbit camera.
-export default function Scene({ paused = false, dims, lang = 'en', debugView, fabricId, qualityTier, fitMapMode = 'none', turntable = false, print = null, stitchConfig = null, skinToneId, mannequin = null, poseId, garment, seamEditor, avatarGLBUrl, statsRef, exportRef, onPoseWarning, controlsRef }) {
+export default function Scene({ paused = false, dims, lang = 'en', debugView, fabricId, qualityTier, fitMapMode = 'none', turntable = false, print = null, stitchConfig = null, skinToneId, mannequin = null, poseId, limbPose = null, garment, seamEditor, avatarGLBUrl, statsRef, exportRef, onPoseWarning, controlsRef }) {
   // Disabled while grabbing a cloth particle — otherwise dragging the mouse
   // to move the pin also orbits the camera at the same time, fighting itself.
   const [dragging, setDragging] = useState(false)
@@ -113,6 +113,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
             undercapColor={undercapColor}
             niqabEyeScreen={niqabEyeScreen}
             pose={poseId}
+            limbPose={limbPose}
             paused={paused}
             onPoseWarning={onPoseWarning}
           />

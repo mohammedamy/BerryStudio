@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { buildHumanMannequin, applyNaturalHumanMotion, evaluateCatwalkChoreography } from '../../../js/human-mannequin.js'
+import { applyMannequinPose, applyNaturalHumanMotion, buildHumanMannequin, evaluateCatwalkChoreography } from '../../../js/human-mannequin.js'
+import { hasActiveLimbPose } from '../../../js/mannequin-limb-pose.js'
 import { buildBodyEnvelopeTexture, computeEnvelopeFramesFromLimbs } from './bodyEnvelope'
 import { deriveCollisionRigFromLimbs } from './collisionRig'
 
@@ -49,14 +50,18 @@ export default function Avatar({
   undercapColor = null,
   niqabEyeScreen = null,
   pose = 'standing',
+  limbPose = null,
   paused = false,
   bodyColliderRef = null,
 }) {
   const category = categoryOf(dims.female, dims.kid)
   const walkTimeRef = useRef(0)
+  const isAnimated = pose === 'walk' || pose === 'catwalk'
+  const hasLimbOverrides = hasActiveLimbPose(limbPose)
+  const useLiveRig = isAnimated || hasLimbOverrides
+  const restPoseForMemo = useLiveRig ? 'standing' : pose
 
   const mannequin = useMemo(() => {
-    const isAnimated = pose === 'walk' || pose === 'catwalk'
     let bodyEnvelope = null
     let collisionRig = null
     let envelopeFrames = null
@@ -75,8 +80,8 @@ export default function Avatar({
       undercapColor,
       niqabEyeScreen,
       morph: dims.morph || null,
-      pose: isAnimated ? 'standing' : pose,
-      bakeStatic: !isAnimated,
+      pose: restPoseForMemo,
+      bakeStatic: !useLiveRig,
       collisionSafe: false,
       onBindData: ({ bindGeometry, limbs, landmarks }) => {
         bodyEnvelope = buildBodyEnvelopeTexture(bindGeometry, dims, landmarks)
@@ -102,6 +107,7 @@ export default function Avatar({
         envelopeFrames,
         pinOffset: null,
         pinTransforms: null,
+        limbPoseActive: false,
       }
     }
 
@@ -121,9 +127,55 @@ export default function Avatar({
     headwearLength,
     undercapColor,
     niqabEyeScreen,
-    pose,
+    restPoseForMemo,
+    useLiveRig,
     bodyColliderRef,
   ])
+
+  useLayoutEffect(() => {
+    if (!useLiveRig || isAnimated || !mannequin.skeleton || !mannequin.limbs?.pelvis) return
+    const parent = mannequin.group.parent
+    mannequin.group.matrixWorld.identity()
+    applyMannequinPose(mannequin.limbs, pose || 'standing', mannequin.dims, limbPose)
+    mannequin.limbs.pelvis.updateMatrixWorld(true)
+    const liveRig = deriveCollisionRigFromLimbs(mannequin.dims, mannequin.limbs)
+    const liveFrames = computeEnvelopeFramesFromLimbs(mannequin.limbs, mannequin.dims, mannequin.landmarks)
+    let pinTransforms = null
+    if (mannequin.restChestInv && mannequin.restPelvisInv && mannequin.limbs?.chest && mannequin.limbs?.pelvis) {
+      _chestPinMat.multiplyMatrices(mannequin.limbs.chest.matrixWorld, mannequin.restChestInv)
+      _pelvisPinMat.multiplyMatrices(mannequin.limbs.pelvis.matrixWorld, mannequin.restPelvisInv)
+      if (mannequin.restForearmLInv && mannequin.limbs?.elbow1) {
+        _forearmLPinMat.multiplyMatrices(mannequin.limbs.elbow1.matrixWorld, mannequin.restForearmLInv)
+      } else {
+        _forearmLPinMat.copy(_chestPinMat)
+      }
+      if (mannequin.restForearmRInv && mannequin.limbs?.['elbow-1']) {
+        _forearmRPinMat.multiplyMatrices(mannequin.limbs['elbow-1'].matrixWorld, mannequin.restForearmRInv)
+      } else {
+        _forearmRPinMat.copy(_chestPinMat)
+      }
+      pinTransforms = {
+        chestMatrix: _chestPinMat.elements.slice(),
+        pelvisMatrix: _pelvisPinMat.elements.slice(),
+        forearmLMatrix: _forearmLPinMat.elements.slice(),
+        forearmRMatrix: _forearmRPinMat.elements.slice(),
+        splitY: mannequin.dims.hipY + mannequin.dims.span * 0.50,
+        wristMinX: mannequin.dims.shoulderHalf * 0.80,
+      }
+    }
+    if (parent) mannequin.group.updateMatrixWorld(true)
+    mannequin.skeleton.update()
+    if (bodyColliderRef) {
+      bodyColliderRef.current = {
+        collisionRig: liveRig,
+        bodyEnvelope: mannequin.bodyEnvelope,
+        envelopeFrames: liveFrames,
+        pinOffset: [0, mannequin.limbs.pelvis.position.y - mannequin.dims.hipY, 0],
+        pinTransforms,
+        limbPoseActive: true,
+      }
+    }
+  }, [mannequin, useLiveRig, isAnimated, pose, limbPose, bodyColliderRef])
 
   useFrame((_, delta) => {
     if ((pose !== 'walk' && pose !== 'catwalk') || paused || !mannequin.skeleton) return
@@ -139,6 +191,7 @@ export default function Avatar({
             time: walkTimeRef.current,
             walking: cw.walkWeight > 0.02,
             pose: cw.poseId,
+            limbPose,
             reduceMotion: false,
             category,
             minArmAbduct: 0.14,
@@ -147,6 +200,7 @@ export default function Avatar({
         : {
             time: walkTimeRef.current,
             walking: true,
+            limbPose,
             reduceMotion: false,
             category,
             minArmAbduct: 0.14,

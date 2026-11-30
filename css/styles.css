@@ -496,8 +496,8 @@ body.clothlab-fullscreen-active #viewClothLab.show {
 }
 .v3d-mq-mode-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
   margin-bottom: 8px;
   padding: 3px;
   border-radius: 10px;
@@ -710,6 +710,77 @@ body.clothlab-fullscreen-active #viewClothLab.show {
   background: var(--brand);
   border-color: var(--brand);
   color: #fff;
+}
+.v3d-mq-limbs {
+  gap: 8px;
+}
+.v3d-limb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+}
+.v3d-limb-action-btns {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.v3d-limb-action-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.v3d-limb-action-btn:hover { border-color: var(--brand); }
+.v3d-limb-action-btn.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.v3d-limb-group-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.v3d-limb-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.v3d-limb-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+}
+.v3d-limb-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.v3d-limb-val {
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--brand);
+}
+.v3d-limb-range {
+  width: 100%;
+  accent-color: var(--brand);
+  cursor: pointer;
+  margin: 0;
 }
 .v3d-btn {
   display: inline-flex;

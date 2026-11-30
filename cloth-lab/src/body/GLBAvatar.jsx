@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGLTF, useAnimations } from '@react-three/drei'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
-import { normalizeGLBHeight, applyPoseToGLB, detectVRM, resolveVRMBoneNames } from './reposeGLB'
+import {
+  normalizeGLBHeight,
+  applyPoseToGLB,
+  applyLimbPoseToGLB,
+  updateMeshFitLimbsFromGLB,
+  hasActiveLimbPose,
+  snapshotGLBRestState,
+  restoreGLBRestState,
+  detectVRM,
+  resolveVRMBoneNames,
+} from './reposeGLB'
 import { deriveMeshFitCollisionRig } from './meshFitCollisionRig'
 import { applyFFDLattice } from './ffdLattice'
 import { t } from '../i18n'
@@ -47,7 +57,7 @@ import { t } from '../i18n'
 // string instead would mean a language switch never updates an
 // already-showing banner unless SOME OTHER dependency (dims/pose/scene)
 // happened to also force the expensive scene-prep useMemo to rerun.
-export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', onPoseWarning }) {
+export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', limbPose = null, onPoseWarning }) {
   const gltf = useGLTF(url)
   const { scene, animations } = gltf
   const rootRef = useRef(null)
@@ -55,63 +65,39 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
   const [meshWarning, setMeshWarning] = useState(null)
   const [walkWarning, setWalkWarning] = useState(null)
 
-  const preparedScene = useMemo(() => {
-    meshWarningRef.current = null
+  const basePrepared = useMemo(() => {
     const cloned = cloneSkeleton(scene)
     cloned.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
     normalizeGLBHeight(cloned, dims.H)
-    // WP-8.2: reshape the VISIBLE mesh toward the user's own measurements
-    // before anything else reads it — deriveMeshFitCollisionRig below
-    // needs to measure the already-deformed shape, not the pre-FFD one.
-    // Geometric (raycasting/vertex) only, no bone names needed, so this
-    // runs the same for a recognized rig, an unrecognized one, or a VRM
-    // file — see ffdLattice.js's own header comment for exactly which
-    // regions and why (torso/hip/waist/shoulder/thigh; not bicep).
     applyFFDLattice(cloned, dims)
-    // WP-29: VRM's humanoid.humanBones is a real, separate bone-naming spec
-    // from the Mixamo/RPM convention applyPoseToGLB already knows — not a
-    // guess, a fixed documented vocabulary (resolveVRMBoneNames reads it
-    // straight from the file's own VRM/VRMC_vrm extension data). When it
-    // resolves a working arm rig, VRM files go through the exact same
-    // repose/collision-rig pipeline as any other recognized rig below.
-    // `isVRM` alone (bones NOT resolved — a custom/malformed VRM export)
-    // keeps the original honest "VRM detected, pose has no effect" warning
-    // instead of silently mis-posing or falling through to the generic
-    // "no rig found" message, which would misdescribe why.
     const isVRM = detectVRM(gltf)
     const vrmBoneNames = isVRM ? resolveVRMBoneNames(gltf) : null
-    // WP-8.5: collision/placement (collisionRig.js, placement.js, and the
-    // WP-8.3 mesh-fit rig below) all assume the original arms-down,
-    // legs-straight "standing" convention regardless of which pose the
-    // avatar is DISPLAYED in — re-deriving cloth collision per pose is a
-    // materially larger problem (a seated body needs seated-aware garment
-    // draping, not just a repositioned collider) and out of scope here.
-    // So: always measure the collision rig off the standing correction
-    // first, then apply the actually-requested display pose on top —
-    // reposeBoneToDirection re-measures each bone's CURRENT direction on
-    // every call, so layering a second correction on top of the first
-    // still lands exactly on the final target, not some blended result.
     const { poseFixed: standingFixed } = applyPoseToGLB(cloned, 'standing', vrmBoneNames)
+    let baseWarn = null
     if (!standingFixed && isVRM) {
-      // Unresolved even with VRM's own bone data — a custom/malformed VRM
-      // export. Bail the same way the pre-WP-29 VRM branch always did
-      // (skip the collision rig entirely, never guess): a bad partial
-      // pose read off geometry that wasn't actually reposed would be worse
-      // than the honest "no effect" warning.
       console.warn('GLBAvatar: ' + t('en', 'poseWarnVRM') + ' (VRM humanBones present but did not resolve a full arm rig)')
-      meshWarningRef.current = 'poseWarnVRM'
-      if (collisionRigRef) collisionRigRef.current = null
-      return cloned
+      baseWarn = 'poseWarnVRM'
+      return { cloned, isVRM, vrmBoneNames, standingFixed: false, baseRig: null, restState: null, baseWarn }
     }
     if (!standingFixed) {
       console.warn('GLBAvatar: ' + t('en', 'poseWarnNoRig') + ' (looked for LeftArm/RightArm/LeftForeArm/RightForeArm)')
-      meshWarningRef.current = 'poseWarnNoRig'
+      baseWarn = 'poseWarnNoRig'
     }
-    // WP-8.3: real torso/hip measurements from THIS loaded mesh, not the
-    // generic formula — see meshFitCollisionRig.js's own header comment
-    // for why this is safe post-repose (arms are bone-rotated, torso/hip
-    // geometry stays in bind pose, which is what raycasting actually sees).
-    if (collisionRigRef) collisionRigRef.current = deriveMeshFitCollisionRig(cloned, dims)
+    const baseRig = deriveMeshFitCollisionRig(cloned, dims)
+    const restState = snapshotGLBRestState(cloned)
+    return { cloned, isVRM, vrmBoneNames, standingFixed, baseRig, restState, baseWarn }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene, dims])
+
+  const hasCustomLimbs = hasActiveLimbPose(limbPose)
+  const preparedScene = useMemo(() => {
+    const { cloned, vrmBoneNames, standingFixed, baseRig, restState, baseWarn } = basePrepared
+    meshWarningRef.current = baseWarn
+    if (!baseRig || !restState) {
+      if (collisionRigRef) collisionRigRef.current = null
+      return cloned
+    }
+    restoreGLBRestState(cloned, restState)
     if (standingFixed && pose !== 'standing' && pose !== 'walk') {
       const { legPoseFixed } = applyPoseToGLB(cloned, pose, vrmBoneNames)
       if (pose === 'seated' && !legPoseFixed) {
@@ -119,18 +105,17 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
         meshWarningRef.current = 'poseWarnSeatedLeg'
       }
     }
+    if (standingFixed && hasCustomLimbs) {
+      applyLimbPoseToGLB(cloned, limbPose, vrmBoneNames, { reground: true })
+    }
+    if (collisionRigRef) {
+      collisionRigRef.current = (pose !== 'standing' && pose !== 'walk') || hasCustomLimbs
+        ? updateMeshFitLimbsFromGLB(cloned, baseRig, dims, vrmBoneNames)
+        : baseRig
+    }
     return cloned
-    // `dims` (not just dims.H): the WP-8.3 mesh-fit rig above depends on
-    // the full measurement set (torsoProfile keypoints, zScale, female),
-    // not just height — a measurement edit that leaves height unchanged
-    // still needs this to re-run, or the rig silently goes stale. `pose`:
-    // a pose change needs the whole scene rebuilt from the ORIGINAL cached
-    // gltf.scene, not re-corrected from whatever pose the previous mount
-    // already landed on — reposeBoneToDirection composes correctly across
-    // repeated calls in a single pass, but not across separate stale
-    // clones from different mounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene, dims, pose])
+  }, [basePrepared, pose, limbPose, dims, hasCustomLimbs])
   // Flush the ref computed above into real state — deferred to an effect
   // (never called directly inside the useMemo above) since that's the
   // earliest point in React's render cycle where updating a component's
@@ -143,7 +128,7 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
   const { actions, names } = useAnimations(animations, rootRef)
   useEffect(() => {
     Object.values(actions || {}).forEach((a) => a && a.stop())
-    if (pose !== 'walk') { setWalkWarning(null); return }
+    if (pose !== 'walk' || hasCustomLimbs) { setWalkWarning(null); return }
     if (!names || !names.length) {
       console.warn('GLBAvatar: "walk" pose requested but this GLB has no embedded animation clips — rendering the standing pose instead.')
       setWalkWarning('poseWarnWalkNoClip')
@@ -153,7 +138,7 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
     const walkName = names.find((n) => /walk/i.test(n)) || names[0]
     const action = actions[walkName]
     if (action) action.reset().fadeIn(0.2).play()
-  }, [pose, actions, names])
+  }, [pose, hasCustomLimbs, actions, names])
 
   // Mesh-level limitations (no recognized rig, VRM) take priority over the
   // walk-specific one when both happen to apply — they're the more

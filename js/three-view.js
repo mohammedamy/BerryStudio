@@ -24,6 +24,14 @@ import {
   maleTorsoZBump,
   torsoZBump,
 } from "./human-mannequin.js";
+import {
+  applyLimbPoseToGLBScene,
+  createDefaultLimbPose,
+  hasActiveLimbPose,
+  normalizeLimbPose,
+  restoreGLBRestState,
+  snapshotGLBRestState,
+} from "./mannequin-limb-pose.js";
 import { getMannequinFor } from "./mannequin-catalog.js";
 import { computePatternMetrics3D } from "./pattern-3d-metrics.js";
 import { getFabricTextureSet } from "./fabric-textures.js";
@@ -45,6 +53,7 @@ export const View3D = (() => {
   let ready = false, initPromise = null, initFailed = false;
   let spinning = true, walking = true, catwalkMode = false, t = 0;
   let currentPose = "editorial";
+  let currentLimbPose = createDefaultLimbPose();
   let reduceMotion = false;
   let host, curCategory = "women", curH = 1.7;
   let curMeasurements = null, lastDims = null, curPatternMetrics = null;
@@ -763,9 +772,7 @@ export const View3D = (() => {
     return mesh;
   }
 
-  const AVATAR_LANDMARK_OVERRIDES = {
-    boy2: { shoulderYFrac: 0.65, hipYFrac: 0.33, radiusScale: 2.3 },
-  };
+  const AVATAR_LANDMARK_OVERRIDES = {};
 
   function computeBodyDims(category, m, landmarks) {
     return computeHumanBodyDims(category, m, landmarks);
@@ -5769,6 +5776,7 @@ export const View3D = (() => {
         time: t,
         walking: walking && !reduceMotion,
         pose: currentPose,
+        limbPose: currentLimbPose,
         reduceMotion,
         category,
         minArmAbduct: computeSafeArmAbduction(d),
@@ -8389,6 +8397,10 @@ export const View3D = (() => {
     bodyGroup.scale.setScalar(sc);
     const box2 = new THREE.Box3().setFromObject(bodyGroup);
     bodyGroup.position.y -= box2.min.y;
+    bodyGroup.userData.glbRestState = snapshotGLBRestState(bodyGroup);
+    if (hasActiveLimbPose(currentLimbPose)) {
+      applyLimbPoseToGLBScene(THREE, bodyGroup, currentLimbPose, null, { reground: true });
+    }
     curCategory = category;
     curMeasurements = m;
     lastDims = computeBodyDims(category, m, AVATAR_LANDMARK_OVERRIDES[avatarId]);
@@ -9097,6 +9109,8 @@ export const View3D = (() => {
       applyNaturalHumanMotion(limbs, lastDims, activeMannequin.landmarks, {
         time: t,
         walking: walking && !reduceMotion,
+        pose: currentPose,
+        limbPose: currentLimbPose,
         reduceMotion,
         category: curCategory,
         minArmAbduct: computeSafeArmAbduction(lastDims),
@@ -9209,6 +9223,7 @@ export const View3D = (() => {
         time: t,
         walking: isMoving,
         pose: cw ? cw.poseId : currentPose,
+        limbPose: currentLimbPose,
         reduceMotion,
         category: curCategory,
         minArmAbduct: computeSafeArmAbduction(lastDims),
@@ -9218,6 +9233,19 @@ export const View3D = (() => {
       if (cw && root) {
         root.position.z = cw.zOffsetM;
         root.rotation.y = cw.yawRad;
+      }
+      return true;
+    } else if (bodyGroup && bodyGroup.userData?.glbRestState) {
+      restoreGLBRestState(bodyGroup, bodyGroup.userData.glbRestState);
+      if (hasActiveLimbPose(currentLimbPose)) {
+        applyLimbPoseToGLBScene(THREE, bodyGroup, currentLimbPose, null, { reground: true });
+      }
+      if (walking && !reduceMotion) {
+        const bob = Math.abs(Math.sin(t * 3.0)) * 0.008;
+        bodyGroup.position.y += bob;
+        if (garmentGroup) garmentGroup.position.y = bob;
+      } else if (garmentGroup) {
+        garmentGroup.position.y = bodyGroup.position.y - bodyGroup.userData.glbRestState.rootY;
       }
       return true;
     } else if (walking && !reduceMotion && bodyGroup) {
@@ -9396,6 +9424,11 @@ export const View3D = (() => {
       if (!walking && !catwalkMode) stepMotion(t, 1.0);
     },
     getPose: () => currentPose,
+    setLimbPose: (limbPose) => {
+      currentLimbPose = normalizeLimbPose(limbPose);
+      stepMotion(t, 1.0);
+    },
+    getLimbPose: () => ({ ...currentLimbPose }),
     stepMotion,
     getSceneDebugRefs: () => ({ root, bodyGroup, garmentGroup, activeMannequin, curMannequin, limbs, lastDims }),
     getActiveMannequin: () => curMannequin,

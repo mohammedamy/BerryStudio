@@ -233,6 +233,7 @@
                   <option value="standing" data-i18n="v3dPoseStanding">Natural Stand</option>
                   <option value="apose" data-i18n="v3dPoseApose">Tailor A-Pose</option>
                   <option value="seated" data-i18n="v3dPoseSeated">Seated Drape</option>
+                  <option value="custom_limbs" data-i18n="v3dPoseCustomLimbs">Limb Pose…</option>
                 </select>
               </div>
             </div>
@@ -320,6 +321,7 @@
             <div class="v3d-mq-mode-bar" id="v3dMannequinModeBar" role="tablist">
               <button type="button" class="v3d-mq-mode-btn active" data-mq-mode="catalog" data-i18n="mannequinModeModels">Models (44)</button>
               <button type="button" class="v3d-mq-mode-btn" data-mq-mode="styling" data-i18n="mannequinModeStyling">Hair &amp; Headwear</button>
+              <button type="button" class="v3d-mq-mode-btn" data-mq-mode="limbs" id="v3dMannequinLimbsTab" data-i18n="mannequinModeLimbs">Limbs &amp; Pose</button>
             </div>
             <div id="v3dMannequinCatalogView">
               <div class="v3d-mannequin-tabs" id="v3dMannequinTabs" role="tablist">
@@ -333,6 +335,7 @@
               <div class="v3d-mannequin-future" data-i18n="mannequinFutureNote">Full range active: XXS – 6XL</div>
             </div>
             <div id="v3dMannequinStylingView" class="v3d-mq-styling hidden"></div>
+            <div id="v3dMannequinLimbsView" class="v3d-mq-styling v3d-mq-limbs hidden"></div>
           </div>
 
           <!-- Floating Accessories Drawer / Panel -->

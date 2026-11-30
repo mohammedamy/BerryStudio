@@ -68,6 +68,7 @@ export default function BodyAvatar({
   undercapColor = null,
   niqabEyeScreen = null,
   pose,
+  limbPose = null,
   paused = false,
   onPoseWarning,
 }) {
@@ -100,6 +101,7 @@ export default function BodyAvatar({
       undercapColor={undercapColor}
       niqabEyeScreen={niqabEyeScreen}
       pose={pose}
+      limbPose={limbPose}
       paused={paused}
       bodyColliderRef={bodyColliderRef}
     />
@@ -115,7 +117,7 @@ export default function BodyAvatar({
       onLoadError={() => onPoseWarning && onPoseWarning(t(lang, 'avatarLoadError'))}
     >
       <Suspense fallback={avatarNode}>
-        <GLBAvatar dims={dims} lang={lang} url={url} collisionRigRef={collisionRigRef} pose={pose} onPoseWarning={onPoseWarning} />
+        <GLBAvatar dims={dims} lang={lang} url={url} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} />
       </Suspense>
     </AvatarErrorBoundary>
   )

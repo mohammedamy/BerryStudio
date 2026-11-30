@@ -1,5 +1,15 @@
+import { useState } from 'react'
 import { SKIN_TONES } from '../body/skinTones'
 import { getMannequinsByCategory, isActiveMannequinSize, normalizeMannequinSize } from '../../../js/mannequin-catalog.js'
+import {
+  LIMB_POSE_GROUPS,
+  LIMB_JOINTS,
+  countActiveLimbJoints,
+  createDefaultLimbPose,
+  mirrorLimbPose,
+  normalizeLimbPose,
+  setLimbJointValue,
+} from '../../../js/mannequin-limb-pose.js'
 import {
   HAIR_TYPES,
   HAIR_LENGTH_PRESETS,
@@ -49,7 +59,9 @@ const POSE_I18N_KEYS = {
   walk: 'pose_walk', catwalk: 'pose_catwalk',
 }
 
-export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange }) {
+export default function AvatarPanel({ lang = 'en', category = 'women', mannequinSize = 'M', onMannequinSizeChange, styling = null, onStylingChange = null, skinTone, onChange, pose, onPoseChange, limbPose = null, onLimbPoseChange = null }) {
+  const [limbGroup, setLimbGroup] = useState('arms')
+  const [limbMirror, setLimbMirror] = useState(false)
   const mannequins = getMannequinsByCategory(category)
   const haircuts = getHaircutsForCategory(category)
   const longCuts = haircuts.filter((c) => c.group === 'long')
@@ -467,6 +479,95 @@ export default function AvatarPanel({ lang = 'en', category = 'women', mannequin
           </div>
         </>
       )}
+      {onLimbPoseChange && (() => {
+        const lp = normalizeLimbPose(limbPose)
+        const activeCount = countActiveLimbJoints(lp)
+        const visibleJoints = LIMB_JOINTS.filter((j) => j.group === limbGroup)
+        return (
+          <fieldset style={{ margin: '14px 0 0', padding: '12px 0 0', border: 'none', borderTop: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
+              <legend style={{ ...labelStyle, marginBottom: 0 }}>
+                {t(lang, 'limbPoseTitle')} {activeCount > 0 ? `(${activeCount})` : ''}
+              </legend>
+              <button
+                type="button"
+                data-testid="cl-limb-reset-btn"
+                disabled={activeCount === 0}
+                onClick={() => onLimbPoseChange(createDefaultLimbPose())}
+                style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: 11, fontWeight: 700, cursor: activeCount === 0 ? 'default' : 'pointer', opacity: activeCount === 0 ? 0.45 : 1, padding: 0 }}
+              >
+                {t(lang, 'limbResetAll')}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+              <button
+                type="button"
+                data-testid="cl-limb-mirror-btn"
+                aria-pressed={limbMirror}
+                onClick={() => setLimbMirror((v) => !v)}
+                style={pillStyle(limbMirror)}
+              >
+                {t(lang, 'limbMirrorLock')}
+              </button>
+              <button
+                type="button"
+                data-testid="cl-limb-copy-lr"
+                onClick={() => onLimbPoseChange(mirrorLimbPose(lp, 'L2R'))}
+                style={pillStyle(false)}
+              >
+                {t(lang, 'limbCopyLR')}
+              </button>
+              <button
+                type="button"
+                data-testid="cl-limb-copy-rl"
+                onClick={() => onLimbPoseChange(mirrorLimbPose(lp, 'R2L'))}
+                style={pillStyle(false)}
+              >
+                {t(lang, 'limbCopyRL')}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 10 }}>
+              {LIMB_POSE_GROUPS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  data-testid={`cl-limb-group-${g.id}`}
+                  aria-pressed={limbGroup === g.id}
+                  onClick={() => setLimbGroup(g.id)}
+                  style={pillStyle(limbGroup === g.id)}
+                >
+                  {t(lang, `limbGroup_${g.id}`)}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {visibleJoints.map((j) => {
+                const val = lp[j.key] ?? 0
+                return (
+                  <div key={j.key} style={{ padding: '6px 8px', borderRadius: 8, background: 'var(--panel-2)', border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 700, marginBottom: 3 }}>
+                      <label htmlFor={`cl-limb-${j.key}`}>{ar ? j.label.ar : j.label.en}</label>
+                      <span style={{ color: 'var(--accent)', fontVariantNumeric: 'tabular-nums' }}>{val}°</span>
+                    </div>
+                    <input
+                      id={`cl-limb-${j.key}`}
+                      data-testid={`cl-limb-${j.key}`}
+                      type="range"
+                      min={j.min}
+                      max={j.max}
+                      step={j.step}
+                      value={val}
+                      onChange={(e) => onLimbPoseChange(setLimbJointValue(lp, j.key, e.target.value, { mirror: limbMirror }))}
+                      onDoubleClick={() => onLimbPoseChange(setLimbJointValue(lp, j.key, 0, { mirror: limbMirror }))}
+                      style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer', margin: 0 }}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </fieldset>
+        )
+      })()}
     </div>
   )
 }

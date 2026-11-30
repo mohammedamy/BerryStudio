@@ -1,4 +1,13 @@
 import * as THREE from 'three'
+import {
+  applyLimbPoseToGLBScene,
+  findHumanoidBone,
+  hasActiveLimbPose,
+  restoreGLBRestState,
+  snapshotGLBRestState,
+} from '../../../js/mannequin-limb-pose.js'
+
+export { hasActiveLimbPose, restoreGLBRestState, snapshotGLBRestState }
 
 // Every placement/collision formula in this app (placement.js's sleeve
 // leanOut, collisionRig.js's arm capsules) assumes an "arms hanging at the
@@ -279,4 +288,83 @@ export function applyPoseToGLB(scene, pose = 'standing', vrmBoneNames = null) {
     }
   }
   return { poseFixed: leftOk && rightOk, legPoseFixed }
+}
+
+/**
+ * Applies interactive per-limb degree offsets (`limbPose`) on top of any GLB/VRM
+ * rig (Blender `-X Left` or Mixamo/RPM `+X Left`) and re-grounds feet to `y = 0`.
+ */
+export function applyLimbPoseToGLB(scene, limbPose, vrmBoneNames = null, opts = { reground: true }) {
+  return applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames, opts)
+}
+
+function lerpPt(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ]
+}
+
+/**
+ * Updates arm (`17..22`) and leg (`23..30`) collision capsule endpoints from the
+ * posed bone world coordinates of a rigged GLB so GPU cloth collides against posed limbs.
+ */
+export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = null) {
+  if (!scene || !Array.isArray(baseRig) || baseRig.length < 31) return baseRig
+  scene.updateMatrixWorld(true)
+  const rig = baseRig.map((c) => ({ ...c, a: [...c.a], b: [...c.b] }))
+  const vA = new THREE.Vector3()
+  const vB = new THREE.Vector3()
+  const vC = new THREE.Vector3()
+  const pt = (bone, out) => {
+    bone.getWorldPosition(out)
+    return [out.x, out.y, out.z]
+  }
+
+  const leftArm = findHumanoidBone(scene, 'leftArm', vrmBoneNames)
+  const rightArm = findHumanoidBone(scene, 'rightArm', vrmBoneNames)
+  let centerX = 0
+  if (leftArm && rightArm) {
+    centerX = (pt(leftArm, vA)[0] + pt(rightArm, vB)[0]) * 0.5
+  }
+
+  const updateArm = (armB, foreB, handB) => {
+    if (!armB || !foreB) return
+    const pArm = pt(armB, vA)
+    const pFore = pt(foreB, vB)
+    const sideIdx = pArm[0] >= centerX ? 20 : 17
+    const pHand = handB ? pt(handB, vC) : lerpPt(pArm, pFore, 1.92)
+    const pTip = lerpPt(pFore, pHand, 1.32)
+    rig[sideIdx].a = lerpPt(pArm, pFore, 0.14)
+    rig[sideIdx].b = pFore
+    rig[sideIdx + 1].a = pFore
+    rig[sideIdx + 1].b = pHand
+    rig[sideIdx + 2].a = pHand
+    rig[sideIdx + 2].b = pTip
+  }
+
+  const updateLeg = (upB, lowB, footB) => {
+    if (!upB || !lowB) return
+    const pUp = pt(upB, vA)
+    const pLow = pt(lowB, vB)
+    const sideIdx = pUp[0] >= centerX ? 27 : 23
+    const pFoot = footB ? pt(footB, vC) : lerpPt(pUp, pLow, 1.88)
+    const calfBelly = lerpPt(pLow, pFoot, 0.36)
+    rig[sideIdx].a = pUp
+    rig[sideIdx].b = pLow
+    rig[sideIdx + 1].a = pLow
+    rig[sideIdx + 1].b = calfBelly
+    rig[sideIdx + 2].a = calfBelly
+    rig[sideIdx + 2].b = pFoot
+    const footLen = Math.max(0.14, Math.min(0.29, (dims?.H || 1.68) * 0.145))
+    rig[sideIdx + 3].a = [pFoot[0], Math.max(0.015, pFoot[1] - 0.025), pFoot[2] - footLen * 0.18]
+    rig[sideIdx + 3].b = [pFoot[0], Math.max(0.015, pFoot[1] - 0.025), pFoot[2] + footLen * 0.72]
+  }
+
+  updateArm(leftArm, findHumanoidBone(scene, 'leftFore', vrmBoneNames), findHumanoidBone(scene, 'leftHand', vrmBoneNames))
+  updateArm(rightArm, findHumanoidBone(scene, 'rightFore', vrmBoneNames), findHumanoidBone(scene, 'rightHand', vrmBoneNames))
+  updateLeg(findHumanoidBone(scene, 'leftUpLeg', vrmBoneNames), findHumanoidBone(scene, 'leftLowLeg', vrmBoneNames), findHumanoidBone(scene, 'leftFoot', vrmBoneNames))
+  updateLeg(findHumanoidBone(scene, 'rightUpLeg', vrmBoneNames), findHumanoidBone(scene, 'rightLowLeg', vrmBoneNames), findHumanoidBone(scene, 'rightFoot', vrmBoneNames))
+  return rig
 }

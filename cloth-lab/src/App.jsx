@@ -11,6 +11,7 @@ import Scene from './scene/Scene'
 import { DEFAULT_MEASUREMENTS } from './state/measurements'
 import { getMannequinFor, normalizeMannequinSize } from '../../js/mannequin-catalog.js'
 import { resolveMannequinStyling } from '../../js/mannequin-styling.js'
+import { hasActiveLimbPose, normalizeLimbPose } from '../../js/mannequin-limb-pose.js'
 import {
   createDefaultStitchConfig,
   isExternalStitchPiece,
@@ -119,6 +120,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     }
   })
   const [poseId, setPoseId] = useState(DEFAULT_POSE)
+  const [limbPose, setLimbPose] = useState(() => normalizeLimbPose(pattern?.limbPose))
   // Surfaced from deep inside GLBAvatar (see its own header comment) —
   // unrecognized rig, VRM, no walk clip, no leg rig for "seated". null when
   // the current avatar/pose combination has full support.
@@ -208,6 +210,14 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     }))
   }
 
+  function handleLimbPoseChange(nextLimbPose) {
+    const norm = normalizeLimbPose(nextLimbPose)
+    setLimbPose(norm)
+    if ((poseId === 'walk' || poseId === 'catwalk') && hasActiveLimbPose(norm)) {
+      setPoseId('standing')
+    }
+  }
+
   function handleSelectMannequinSize(nextSize) {
     const mq = getMannequinFor(category, nextSize)
     setMannequinSize(mq.size)
@@ -268,6 +278,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     setMeasurementsByCategory(prev => ({ ...prev, [payload.category]: payload.measurements }))
     setFabricId(resolveDefaultPatternFabric(payload))
     setAvatarGLBByCategory(payload.avatarGLB || {})
+    if (payload.limbPose) setLimbPose(normalizeLimbPose(payload.limbPose))
     const signature = patternSignature(payload)
     if (signature === lastPatternSignatureRef.current) {
       setSource(payload)
@@ -384,6 +395,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
         qualityTier={qualityTier} onQualityTierChange={setQualityTier}
         skinToneId={skinToneId} onSkinToneChange={setSkinToneId}
         poseId={poseId} onPoseChange={setPoseId}
+        limbPose={limbPose} onLimbPoseChange={handleLimbPoseChange}
         poseWarning={poseWarning} onPoseWarning={setPoseWarning}
         garment={garment} notice={notice} onNotice={setNotice} print={source?.lookbookPrint || null}
         imported={imported} restored={savedEditor}
@@ -418,7 +430,7 @@ const TABS = [
 // Try-on canvas — split out from App so the whole thing can be remounted
 // (via App's key={garmentVersion}) as a unit whenever a new garment import
 // needs a fresh seam-editor rather than picking up on top of a stale one.
-function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onSimulate, isFullscreen = false, stageOnly = false, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
+function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, limbPose, onLimbPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onSimulate, isFullscreen = false, stageOnly = false, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
   const ar = lang === 'ar', text = (en, arabic) => ar ? arabic : en
   const rawPieces = imported ? imported.rawPieces : []
   const roles = imported ? imported.roles : {}
@@ -549,7 +561,7 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
           // three short panels stay visible together (no tabs hiding Export).
           <div className="cl-tabpanel cl-stack">
             <MeasurementPanel lang={lang} category={category} mannequinSize={mannequinSize} measurements={measurements} onChange={onMeasurementsChange} />
-            <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} />
+            <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />
             <ExportPanel lang={lang} exportRef={exportRef} />
           </div>
         ) : <>
@@ -571,7 +583,7 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
               />
             )}
             {tab === 'body' && <MeasurementPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} measurements={measurements} onChange={onMeasurementsChange} />}
-            {tab === 'look' && <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} />}
+            {tab === 'look' && <AvatarPanel lang={lang} category={category} mannequinSize={mannequinSize} onMannequinSizeChange={onMannequinSizeChange} styling={styling} onStylingChange={onStylingChange} skinTone={skinToneId} onChange={onSkinToneChange} pose={poseId} onPoseChange={onPoseChange} limbPose={limbPose} onLimbPoseChange={onLimbPoseChange} />}
             {tab === 'export' && <ExportPanel lang={lang} exportRef={exportRef} />}
           </div>
         </>}
@@ -662,7 +674,7 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
           <SceneBoundary key={`${view}-${garment?.pieces?.length}`} lang={lang} onRecover={() => onStep('sew')}>
             <div className="cl-canvas">
               <Canvas key={restartVersion} shadows camera={{ position: [1.6, dims.H * 0.6, 2.2], fov: 40 }}>
-                <Scene dims={dims} lang={lang} debugView={bodyOnly ? 'off' : view} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} turntable={turntable} print={print} stitchConfig={stitchConfig} skinToneId={skinToneId} mannequin={mannequin} poseId={poseId} garment={garment} seamEditor={seamEditor} avatarGLBUrl={avatarGLBUrl} statsRef={statsRef} exportRef={exportRef} onPoseWarning={onPoseWarning} controlsRef={controlsRef} paused={paused} />
+                <Scene dims={dims} lang={lang} debugView={bodyOnly ? 'off' : view} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} turntable={turntable} print={print} stitchConfig={stitchConfig} skinToneId={skinToneId} mannequin={mannequin} poseId={poseId} limbPose={limbPose} garment={garment} seamEditor={seamEditor} avatarGLBUrl={avatarGLBUrl} statsRef={statsRef} exportRef={exportRef} onPoseWarning={onPoseWarning} controlsRef={controlsRef} paused={paused} />
               </Canvas>
             </div>
           </SceneBoundary>

@@ -31,6 +31,17 @@ import {
   getHeadwearSpec,
   resolveMannequinStyling,
 } from './mannequin-styling.js';
+import {
+  LIMB_POSE_GROUPS,
+  LIMB_JOINTS,
+  LIMB_JOINT_MAP,
+  createDefaultLimbPose,
+  normalizeLimbPose,
+  hasActiveLimbPose,
+  countActiveLimbJoints,
+  setLimbJointValue,
+  mirrorLimbPose,
+} from './mannequin-limb-pose.js';
 import { Canvas } from './canvas.js';
 import { View3D } from './three-view.js';
 import { AIGen } from './ai.js';
@@ -201,6 +212,8 @@ import {
     // per-document — reasonable for how this app is actually used, and a
     // clearly separable follow-up if that turns out wrong in practice).
     mannequinStyling: {},
+    limbPose: {},
+    limbMirror: false,
     projects: [], activeProjectId: null,
   };
   let savedRaw = {};
@@ -209,6 +222,7 @@ import {
     if (stored && typeof stored === "object" && !Array.isArray(stored)) savedRaw = stored;
   } catch (e) { console.warn('[project] Saved settings could not be read', e); }
   const state = Object.assign({}, DEF, savedRaw);
+  state.limbPose = normalizeLimbPose(state.limbPose);
   // V6-13: preserve a user's explicit custom URL or "None", but upgrade
   // known bundled static URLs in saved projects to their pose-capable
   // equivalents. Without this narrow migration, only brand-new projects
@@ -217,6 +231,7 @@ import {
     "avatars/man.glb": "avatars/rigged/man.glb",
     "avatars/fatman.glb": "avatars/rigged/fatman.glb",
     "avatars/woman2.glb": "avatars/rigged/woman2.glb",
+    "avatars/woman_curvy.glb": "avatars/rigged/woman_curvy.glb",
     "avatars/boy.glb": "avatars/rigged/boy.glb",
     "avatars/boy2.glb": "avatars/rigged/boy2.glb",
     "avatars/girl.glb": "avatars/rigged/girl.glb",
@@ -288,6 +303,7 @@ import {
     ],
     women: [
       { id: "woman2", file: "avatars/rigged/woman2.glb" },
+      { id: "woman_curvy", file: "avatars/rigged/woman_curvy.glb" },
     ],
     boys: [
       { id: "boy", file: "avatars/rigged/boy.glb" },
@@ -5232,6 +5248,7 @@ import {
 
   let activeMannequinFilterCat = "all";
   let activeMannequinPanelMode = "catalog";
+  let activeLimbGroup = "arms";
   function getStyledMannequinFor(cat, size) {
     const base = getMannequinFor(cat, size);
     const ov = state.mannequinStyling && state.mannequinStyling[base.category];
@@ -5255,16 +5272,132 @@ import {
     });
   }
   function setMannequinPanelMode(mode) {
-    activeMannequinPanelMode = mode === "styling" ? "styling" : "catalog";
+    activeMannequinPanelMode = mode === "styling" ? "styling" : (mode === "limbs" ? "limbs" : "catalog");
     const catView = $("#v3dMannequinCatalogView");
     const styView = $("#v3dMannequinStylingView");
+    const limbView = $("#v3dMannequinLimbsView");
     if (catView) catView.classList.toggle("hidden", activeMannequinPanelMode !== "catalog");
     if (styView) styView.classList.toggle("hidden", activeMannequinPanelMode !== "styling");
+    if (limbView) limbView.classList.toggle("hidden", activeMannequinPanelMode !== "limbs");
     $$("#v3dMannequinModeBar [data-mq-mode]").forEach((b) => {
       b.classList.toggle("active", b.dataset.mqMode === activeMannequinPanelMode);
     });
     if (activeMannequinPanelMode === "styling") renderMannequinStylingPanel();
+    else if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
     else renderMannequinCatalogPanel();
+  }
+  function pauseWalkForCustomLimbPose() {
+    const walkToggle = $("#walkToggle");
+    const poseSelect = $("#v3dPoseSelect");
+    if (walkToggle && walkToggle.checked) {
+      walkToggle.checked = false;
+      View3D.setCatwalk?.(false);
+      View3D.setWalk(false);
+      if (poseSelect && (poseSelect.value === "walk" || poseSelect.value === "catwalk")) {
+        View3D.setPose?.("standing");
+        poseSelect.value = "standing";
+      }
+    } else if (poseSelect && poseSelect.value === "custom_limbs") {
+      const basePose = View3D.getPose?.();
+      if (!basePose || basePose === "walk" || basePose === "catwalk") {
+        View3D.setPose?.("standing");
+      }
+    }
+  }
+  function updateLimbPose(nextPose, { rerender = false, notify = false, saveNow = false } = {}) {
+    state.limbPose = normalizeLimbPose(nextPose);
+    View3D.setLimbPose?.(state.limbPose);
+    if (rerender) {
+      renderMannequinLimbsPanel();
+    } else {
+      const host = $("#v3dMannequinLimbsView");
+      if (host) {
+        const countEl = $("#v3dLimbActiveCount");
+        const activeCount = countActiveLimbJoints(state.limbPose);
+        if (countEl) countEl.textContent = `${activeCount}`;
+        const resetBtn = $("#v3dLimbResetBtn");
+        if (resetBtn) resetBtn.disabled = activeCount === 0;
+        host.querySelectorAll("[data-limb-joint]").forEach((inp) => {
+          const k = inp.dataset.limbJoint;
+          const v = String(state.limbPose[k] ?? 0);
+          if (inp.value !== v) inp.value = v;
+        });
+        host.querySelectorAll("[data-limb-val]").forEach((badge) => {
+          const k = badge.dataset.limbVal;
+          badge.textContent = `${state.limbPose[k] ?? 0}°`;
+        });
+      }
+    }
+    if (saveNow) {
+      save();
+      if (state.view === "clothlab") syncClothLab(true);
+    }
+    if (notify) toast(T("limbResetDone"));
+  }
+  function renderMannequinLimbsPanel() {
+    const host = $("#v3dMannequinLimbsView");
+    if (!host) return;
+    const ar = state.lang === "ar";
+    const lp = normalizeLimbPose(state.limbPose);
+    const activeCount = countActiveLimbJoints(lp);
+    const groupTabsHtml = LIMB_POSE_GROUPS.map((g) => `<button type="button" class="v3d-style-pill${g.id === activeLimbGroup ? " active" : ""}" data-limb-group="${g.id}">${ar ? g.label.ar : g.label.en}</button>`).join("");
+    const visibleJoints = LIMB_JOINTS.filter((j) => j.group === activeLimbGroup);
+    const slidersHtml = visibleJoints.map((j) => {
+      const val = lp[j.key] ?? 0;
+      return `<div class="v3d-limb-row"><div class="v3d-limb-row-head"><label for="v3dLimb_${j.key}">${ar ? j.label.ar : j.label.en}</label><span class="v3d-limb-val" data-limb-val="${j.key}">${val}°</span></div><input id="v3dLimb_${j.key}" class="v3d-limb-range" type="range" data-limb-joint="${j.key}" min="${j.min}" max="${j.max}" step="${j.step}" value="${val}"></div>`;
+    }).join("");
+    host.innerHTML = `<div class="v3d-limb-actions"><span class="v3d-style-cat-pill">${T("limbPoseTitle")} (<span id="v3dLimbActiveCount">${activeCount}</span>)</span><div class="v3d-limb-action-btns"><button type="button" id="v3dLimbMirrorToggle" class="v3d-limb-action-btn${state.limbMirror ? " active" : ""}" aria-pressed="${Boolean(state.limbMirror)}">${T("limbMirrorLock")}</button><button type="button" id="v3dLimbCopyLRBtn" class="v3d-limb-action-btn">${T("limbCopyLR")}</button><button type="button" id="v3dLimbCopyRLBtn" class="v3d-limb-action-btn">${T("limbCopyRL")}</button><button type="button" id="v3dLimbResetBtn" class="v3d-limb-action-btn"${activeCount === 0 ? " disabled" : ""}>${T("limbResetAll")}</button></div></div><div class="v3d-limb-group-tabs" role="tablist">${groupTabsHtml}</div><div class="v3d-limb-sliders">${slidersHtml}</div>`;
+    const mirrorBtn = $("#v3dLimbMirrorToggle");
+    if (mirrorBtn) {
+      mirrorBtn.onclick = () => {
+        state.limbMirror = !state.limbMirror;
+        save();
+        renderMannequinLimbsPanel();
+      };
+    }
+    const copyLR = $("#v3dLimbCopyLRBtn");
+    if (copyLR) {
+      copyLR.onclick = () => {
+        pauseWalkForCustomLimbPose();
+        updateLimbPose(mirrorLimbPose(state.limbPose, "L2R"), { rerender: true, saveNow: true });
+      };
+    }
+    const copyRL = $("#v3dLimbCopyRLBtn");
+    if (copyRL) {
+      copyRL.onclick = () => {
+        pauseWalkForCustomLimbPose();
+        updateLimbPose(mirrorLimbPose(state.limbPose, "R2L"), { rerender: true, saveNow: true });
+      };
+    }
+    const resetBtn = $("#v3dLimbResetBtn");
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        updateLimbPose(createDefaultLimbPose(), { rerender: true, notify: true, saveNow: true });
+      };
+    }
+    $$("#v3dMannequinLimbsView [data-limb-group]").forEach((btn) => {
+      btn.onclick = () => {
+        activeLimbGroup = btn.dataset.limbGroup || "arms";
+        renderMannequinLimbsPanel();
+      };
+    });
+    $$("#v3dMannequinLimbsView [data-limb-joint]").forEach((inp) => {
+      const jointKey = inp.dataset.limbJoint;
+      inp.oninput = (e) => {
+        if (Math.abs(Number(e.target.value)) > 0) pauseWalkForCustomLimbPose();
+        const next = setLimbJointValue(state.limbPose, jointKey, e.target.value, { mirror: Boolean(state.limbMirror) });
+        updateLimbPose(next, { rerender: false, saveNow: false });
+      };
+      inp.onchange = (e) => {
+        const next = setLimbJointValue(state.limbPose, jointKey, e.target.value, { mirror: Boolean(state.limbMirror) });
+        updateLimbPose(next, { rerender: false, saveNow: true });
+      };
+      inp.ondblclick = () => {
+        if (!LIMB_JOINT_MAP[jointKey]) return;
+        const next = setLimbJointValue(state.limbPose, jointKey, 0, { mirror: Boolean(state.limbMirror) });
+        updateLimbPose(next, { rerender: false, saveNow: true });
+      };
+    });
   }
   function updateMannequinStyling(patch, { notify = false } = {}) {
     const cat = state.avatarCategory || state.category || "women";
@@ -5460,6 +5593,8 @@ import {
     syncMannequinSelectorsUI();
     renderMannequinCatalogPanel();
     if (activeMannequinPanelMode === "styling") renderMannequinStylingPanel();
+    else if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
+    View3D.setLimbPose?.(state.limbPose);
     sync3DStitchControlsUI();
     render3DStitchPartsUI();
     if (toastNotify) toast(`${T("mannequinApplied")} · ${L(mq.name)} (${mq.measurements.height} cm)`);
@@ -5586,6 +5721,8 @@ import {
     syncMannequinSelectorsUI();
     renderMannequinCatalogPanel();
     if (activeMannequinPanelMode === "styling") renderMannequinStylingPanel();
+    else if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
+    View3D.setLimbPose?.(state.limbPose);
     sync3DStitchControlsUI();
     render3DStitchPartsUI();
     const fabricSelect = $("#v3dFabricSelect");
@@ -5871,6 +6008,7 @@ import {
       },
       fabricId: dominantFabricId(),
       stitchConfig: getNormalizedStitchConfig(),
+      limbPose: normalizeLimbPose(state.limbPose),
       lookbookPrint,
       avatarGLB: state.avatarGLB || {},
       // cloth-lab was English-only regardless of this app's own language
@@ -6042,6 +6180,8 @@ import {
     syncMannequinSelectorsUI();
     renderMannequinCatalogPanel();
     if (activeMannequinPanelMode === "styling") renderMannequinStylingPanel();
+    else if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
+    View3D.setLimbPose?.(state.limbPose);
     sync3DStitchControlsUI();
     render3DStitchPartsUI();
     update3DStatusPill();
@@ -7680,6 +7820,21 @@ import {
     if (poseSelect) {
       poseSelect.onchange = e => {
         const v = e.target.value;
+        if (v === "custom_limbs") {
+          pauseWalkForCustomLimbPose();
+          const panel = $("#v3dMannequinPanel");
+          const catBtn = $("#v3dMannequinCatalogBtn");
+          if (panel) panel.classList.remove("hidden");
+          if (catBtn) catBtn.classList.add("active");
+          $("#v3dAccPanel")?.classList.add("hidden");
+          $("#v3dAccBtn")?.classList.remove("active");
+          $("#v3dStitchPanel")?.classList.add("hidden");
+          $("#v3dStitchBtn")?.classList.remove("active");
+          $("#v3dPrintsPanel")?.classList.add("hidden");
+          $("#v3dPrintsBtn")?.classList.remove("active");
+          setMannequinPanelMode("limbs");
+          return;
+        }
         if (v === "catwalk") {
           if (walkToggle) walkToggle.checked = true;
           View3D.setCatwalk?.(true);

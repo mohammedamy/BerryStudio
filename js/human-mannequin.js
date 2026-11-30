@@ -7,6 +7,8 @@ import {
   getHeadwearSpec,
   hexToInt,
 } from "./mannequin-styling.js";
+import { applyBlenderSculptDeltas } from "./blender-mannequin-sculpt.js";
+import { applyLimbPoseToTargets, hasActiveLimbPose } from "./mannequin-limb-pose.js";
 
 /* ============================================================
    Unified Lifelike Human Mannequin — BerryStudio 3D System
@@ -281,7 +283,7 @@ let _cachedDermalMaps = null;
 function getDermalSkinMaps(THREE) {
   if (typeof document === "undefined") return { roughnessMap: null, bumpMap: null };
   if (_cachedDermalMaps) return _cachedDermalMaps;
-  const size = 128;
+  const size = 256;
   const roughCv = document.createElement("canvas");
   roughCv.width = roughCv.height = size;
   const rCtx = roughCv.getContext("2d");
@@ -295,14 +297,17 @@ function getDermalSkinMaps(THREE) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const idx = (y * size + x) * 4;
-      // Seamless periodic micro-pore noise (soft organic variance, zero glossy hotspots)
-      const p1 = Math.sin((x / size) * Math.PI * 16 + Math.cos((y / size) * Math.PI * 14) * 1.4);
-      const p2 = Math.cos((y / size) * Math.PI * 22 - Math.sin((x / size) * Math.PI * 18) * 1.2);
+      // Seamless dual-frequency dermal micro-relief + satin sheen dispersion (zero glossy hotspots)
+      const u = x / size;
+      const v = y / size;
+      const p1 = Math.sin(u * Math.PI * 16 + Math.cos(v * Math.PI * 14) * 1.4);
+      const p2 = Math.cos(v * Math.PI * 22 - Math.sin(u * Math.PI * 18) * 1.2);
+      const p3 = Math.sin((u + v) * Math.PI * 36) * 0.35;
       const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
       const fine = ((h & 255) / 255) - 0.5;
-      const pore = 0.5 + 0.25 * p1 * p2 + 0.16 * fine;
-      const rVal = Math.max(158, Math.min(226, Math.round(186 + (pore - 0.5) * 44)));
-      const bVal = Math.max(96, Math.min(164, Math.round(128 + (pore - 0.5) * 38)));
+      const pore = 0.5 + 0.22 * p1 * p2 + 0.14 * p3 + 0.16 * fine;
+      const rVal = Math.max(142, Math.min(214, Math.round(176 + (pore - 0.5) * 52)));
+      const bVal = Math.max(96, Math.min(164, Math.round(128 + (pore - 0.5) * 44)));
       rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rVal;
       rImg.data[idx + 3] = 255;
       bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bVal;
@@ -341,13 +346,13 @@ export function createHumanSkinMaterial(THREE, category, customColor, lowPower =
   return new THREE.MeshPhysicalMaterial({
     color,
     vertexColors: true,
-    roughness: 0.68,
+    roughness: 0.64,
     roughnessMap: roughnessMap || null,
     bumpMap: bumpMap || null,
-    bumpScale: bumpMap ? 0.00042 : 0,
+    bumpScale: bumpMap ? 0.00050 : 0,
     metalness: 0.0,
     clearcoat: 0.0,
-    envMapIntensity: 0.44,
+    envMapIntensity: 0.48,
     sheen: 0.0,
     transparent: false,
     opacity: 1.0,
@@ -1561,6 +1566,9 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     laplacianStep(-0.486);
   }
 
+  // Apply Blender-authored anatomical sculpt & LENGTH_WEIGHTED corrective-smooth deltas
+  applyBlenderSculptDeltas(positions, floorLock, category, d, collisionSafe ? 0.65 : 1.0);
+
   // Grounding pass: shift entire mesh vertically by millimeter residual if needed so plantar soles touch y = 0.000
   let minY = Infinity;
   for (let v = 0; v < vCount; v++) {
@@ -1634,15 +1642,16 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       cg -= 0.035 * earWarm + 0.024 * jawAO;
       cb -= 0.040 * earWarm + 0.026 * jawAO;
     } else if (y < shoulderY + span * 0.04 && y > hipY * 0.25) {
-      // 2. Subtle anatomical subsurface warmth on clavicles, palms/knuckles, knees & ankles
+      // 2. Subtle anatomical subsurface warmth on clavicles, palms/knuckles, scapulae, knees & ankles
       const clavicle = bumpWindow(y, shoulderY - span * 0.02, span * 0.08) * bumpWindow(Math.abs(x), shoulderHalf * 0.45, shoulderHalf * 0.38) * Math.max(0, z / (chestR || 0.15));
       const sternalNotchAO = bumpWindow(y, shoulderY - span * 0.012, span * 0.032) * bumpWindow(x, 0, neckR * 0.95) * Math.max(0, z / (chestR || 0.15));
+      const spineAO = bumpWindow(y, hipY + span * 0.52, span * 0.36) * bumpWindow(x, 0, chestR * 0.18) * Math.max(0, -z / (chestR || 0.15));
       const kneeWarm = bumpWindow(y, lm.kneeY, H * 0.055) * Math.max(0, z / (thighR || 0.1));
       const axillaAO = bumpWindow(y, shoulderY - span * 0.09, span * 0.055) * bumpWindow(Math.abs(x), chestR * 0.96, upperR * 0.7);
-      const warmB = Math.min(1, clavicle * 0.35 + kneeWarm * 0.45);
-      cr += 0.020 * warmB - 0.055 * axillaAO - 0.022 * sternalNotchAO;
-      cg -= 0.022 * warmB + 0.062 * axillaAO + 0.024 * sternalNotchAO;
-      cb -= 0.026 * warmB + 0.066 * axillaAO + 0.026 * sternalNotchAO;
+      const warmB = Math.min(1, clavicle * 0.42 + kneeWarm * 0.48);
+      cr += 0.026 * warmB - 0.055 * axillaAO - 0.028 * sternalNotchAO - 0.020 * spineAO;
+      cg -= 0.024 * warmB + 0.062 * axillaAO + 0.030 * sternalNotchAO + 0.022 * spineAO;
+      cb -= 0.028 * warmB + 0.066 * axillaAO + 0.032 * sternalNotchAO + 0.024 * spineAO;
     }
     // 3. Hand palm & interdigital shadow depth
     const wristWorldY = lm.shoulderPivotY - lm.upperArmLen - lm.forearmLen;
@@ -6340,10 +6349,14 @@ function computeStaticPoseTargets(pose = "standing", minArmAbduct = 0.095, breat
     elbow_1Rx: -0.11 - breath * 0.008,
     elbow_1Rz: 0,
     hand1Rx: 0,
+    hand1Rz: 0,
     hand_1Rx: 0,
+    hand_1Rz: 0,
     leg1Rx: 0,
+    leg1Ry: 0,
     leg1Rz: 0.006,
     leg_1Rx: 0,
+    leg_1Ry: 0,
     leg_1Rz: -0.006,
     knee1Rx: 0.012,
     knee_1Rx: 0.012,
@@ -6474,11 +6487,15 @@ function computeStaticPoseTargets(pose = "standing", minArmAbduct = 0.095, breat
 }
 
 /**
- * Applies a named static fashion/simulation pose to the skeleton.
+ * Applies a named static fashion/simulation pose to the skeleton, optionally
+ * layered with custom per-limb joint angle overrides (`limbPose`).
  */
-export function applyMannequinPose(limbs, pose = "standing", dims = null) {
+export function applyMannequinPose(limbs, pose = "standing", dims = null, limbPose = null) {
   if (!limbs) return;
   const tg = computeStaticPoseTargets(pose, 0.095, 0, 0, dims, null);
+  if (hasActiveLimbPose(limbPose)) {
+    applyLimbPoseToTargets(tg, limbPose, dims, null, { reground: Boolean(dims) && pose !== "seated" });
+  }
   Object.values(limbs).forEach((b) => {
     if (b && b.rotation) b.rotation.set(0, 0, 0);
   });
@@ -6494,10 +6511,10 @@ export function applyMannequinPose(limbs, pose = "standing", dims = null) {
   if (limbs["arm-1"]) limbs["arm-1"].rotation.set(tg.arm_1Rx, tg.arm_1Ry, tg.arm_1Rz);
   if (limbs.elbow1) limbs.elbow1.rotation.set(tg.elbow1Rx, 0, tg.elbow1Rz);
   if (limbs["elbow-1"]) limbs["elbow-1"].rotation.set(tg.elbow_1Rx, 0, tg.elbow_1Rz);
-  if (limbs.hand1) limbs.hand1.rotation.x = tg.hand1Rx;
-  if (limbs["hand-1"]) limbs["hand-1"].rotation.x = tg.hand_1Rx;
-  if (limbs.leg1) limbs.leg1.rotation.set(tg.leg1Rx, 0, tg.leg1Rz);
-  if (limbs["leg-1"]) limbs["leg-1"].rotation.set(tg.leg_1Rx, 0, tg.leg_1Rz);
+  if (limbs.hand1) { limbs.hand1.rotation.x = tg.hand1Rx; limbs.hand1.rotation.z = tg.hand1Rz || 0; }
+  if (limbs["hand-1"]) { limbs["hand-1"].rotation.x = tg.hand_1Rx; limbs["hand-1"].rotation.z = tg.hand_1Rz || 0; }
+  if (limbs.leg1) limbs.leg1.rotation.set(tg.leg1Rx, tg.leg1Ry || 0, tg.leg1Rz);
+  if (limbs["leg-1"]) limbs["leg-1"].rotation.set(tg.leg_1Rx, tg.leg_1Ry || 0, tg.leg_1Rz);
   if (limbs.knee1) limbs.knee1.rotation.x = tg.knee1Rx;
   if (limbs["knee-1"]) limbs["knee-1"].rotation.x = tg.knee_1Rx;
   if (limbs.foot1) limbs.foot1.rotation.x = tg.foot1Rx;
@@ -6558,61 +6575,25 @@ export function applyNaturalHumanMotion(limbs, dims, landmarks, opts = {}) {
     const L = evalLeg(phase);
     const R = evalLeg(phase + Math.PI);
 
-    limbs.leg1.rotation.x = lerpAngle(limbs.leg1.rotation.x, L.hipX);
-    limbs["leg-1"].rotation.x = lerpAngle(limbs["leg-1"].rotation.x, R.hipX);
-    // Subtle natural runway foot tracking (slight stance adduction without leg crossing)
     const addu = isWoman ? -0.018 : -0.008;
-    limbs.leg1.rotation.z = lerpAngle(limbs.leg1.rotation.z, addu * L.stanceWeight);
-    limbs["leg-1"].rotation.z = lerpAngle(limbs["leg-1"].rotation.z, -addu * R.stanceWeight);
-
-    if (limbs.knee1 && limbs["knee-1"]) {
-      limbs.knee1.rotation.x = lerpAngle(limbs.knee1.rotation.x, L.kneeX);
-      limbs["knee-1"].rotation.x = lerpAngle(limbs["knee-1"].rotation.x, R.kneeX);
-    }
-    if (limbs.foot1 && limbs["foot-1"]) {
-      limbs.foot1.rotation.x = lerpAngle(limbs.foot1.rotation.x, L.footX);
-      limbs["foot-1"].rotation.x = lerpAngle(limbs["foot-1"].rotation.x, R.footX);
-    }
-
-    // Counter-swinging arms with phase-lagged humeral shoulder swing, subtle internal rotation & garment-safe abduction
     const armPhase = phase - 0.12;
     const sArm = Math.sin(armPhase);
     const armSwingAmp = strideAmp * (isWoman ? 0.62 : (isKid ? 0.66 : 0.68));
     const armLX = -sArm * armSwingAmp - 0.028 - 0.024 * Math.sin(2 * armPhase);
     const armRX = sArm * armSwingAmp - 0.028 + 0.024 * Math.sin(2 * armPhase);
-    limbs.arm1.rotation.x = lerpAngle(limbs.arm1.rotation.x, armLX);
-    limbs["arm-1"].rotation.x = lerpAngle(limbs["arm-1"].rotation.x, armRX);
 
     const baseAbduct = Math.max(0.095, minArmAbduct);
     const abductL = baseAbduct + 0.028 * Math.abs(sArm) + 0.012 * Math.max(0, armLX);
     const abductR = baseAbduct + 0.028 * Math.abs(sArm) + 0.012 * Math.max(0, armRX);
-    limbs.arm1.rotation.z = lerpAngle(limbs.arm1.rotation.z, abductL);
-    limbs["arm-1"].rotation.z = lerpAngle(limbs["arm-1"].rotation.z, -abductR);
 
-    // Natural anatomical humeral internal/external rotation: arm curves gently medially on forward swing
     const humeralYawScale = isWoman ? 0.22 : 0.18;
     const armLY = armLX * humeralYawScale;
     const armRY = -armRX * humeralYawScale;
-    limbs.arm1.rotation.y = lerpAngle(limbs.arm1.rotation.y || 0, armLY);
-    limbs["arm-1"].rotation.y = lerpAngle(limbs["arm-1"].rotation.y || 0, armRY);
 
-    if (limbs.elbow1 && limbs["elbow-1"]) {
-      const elbL = -0.14 - Math.max(0, -armLX) * 0.58 - 0.035 * Math.abs(Math.sin(armPhase - 0.18));
-      const elbR = -0.14 - Math.max(0, -armRX) * 0.58 - 0.035 * Math.abs(Math.sin(armPhase - 0.18));
-      limbs.elbow1.rotation.x = lerpAngle(limbs.elbow1.rotation.x, elbL);
-      limbs["elbow-1"].rotation.x = lerpAngle(limbs["elbow-1"].rotation.x, elbR);
-      // Slight outward forearm carry when clearing flared skirts
-      const elbowOut = Math.max(0, minArmAbduct - 0.11) * 0.35;
-      limbs.elbow1.rotation.z = lerpAngle(limbs.elbow1.rotation.z || 0, elbowOut);
-      limbs["elbow-1"].rotation.z = lerpAngle(limbs["elbow-1"].rotation.z || 0, -elbowOut);
-    }
+    const elbL = -0.14 - Math.max(0, -armLX) * 0.58 - 0.035 * Math.abs(Math.sin(armPhase - 0.18));
+    const elbR = -0.14 - Math.max(0, -armRX) * 0.58 - 0.035 * Math.abs(Math.sin(armPhase - 0.18));
+    const elbowOut = Math.max(0, minArmAbduct - 0.11) * 0.35;
 
-    if (limbs.hand1 && limbs["hand-1"]) {
-      limbs.hand1.rotation.x = lerpAngle(limbs.hand1.rotation.x, armLX * 0.26 + 0.025 * Math.cos(armPhase));
-      limbs["hand-1"].rotation.x = lerpAngle(limbs["hand-1"].rotation.x, armRX * 0.26 - 0.025 * Math.cos(armPhase));
-    }
-
-    // 3D Pelvis, Spine, Chest, Neck & Head counter-rotation
     const rollAmp = isWoman ? 0.030 : (isKid ? 0.018 : 0.016);
     const yawAmp = isWoman ? 0.042 : (isKid ? 0.028 : 0.038);
     const pelvRoll = Math.sin(phase) * rollAmp;
@@ -6633,45 +6614,134 @@ export function applyNaturalHumanMotion(limbs, dims, landmarks, opts = {}) {
     const minSoleUnadjusted = Math.min(evalSoleWorldY(L, 1), evalSoleWorldY(R, -1));
     const groundedBobY = clamp(-minSoleUnadjusted, -0.055, 0.035);
 
-    if (limbs.pelvis) {
-      limbs.pelvis.position.x = lerpAngle(limbs.pelvis.position.x, swayX);
-      limbs.pelvis.position.y = lerpAngle(limbs.pelvis.position.y, dims.hipY + groundedBobY);
-      limbs.pelvis.rotation.z = lerpAngle(limbs.pelvis.rotation.z, pelvRoll);
-      limbs.pelvis.rotation.y = lerpAngle(limbs.pelvis.rotation.y, pelvYaw);
-      limbs.pelvis.rotation.x = lerpAngle(limbs.pelvis.rotation.x, 0.016 + 0.008 * Math.cos(2 * phase));
-    }
-    if (limbs.spine) {
-      limbs.spine.rotation.z = lerpAngle(limbs.spine.rotation.z, -pelvRoll * 0.58);
-      limbs.spine.rotation.y = lerpAngle(limbs.spine.rotation.y, -pelvYaw * 0.62);
-      limbs.spine.rotation.x = lerpAngle(limbs.spine.rotation.x, -0.010);
-    }
-    if (limbs.chest) {
-      limbs.chest.rotation.z = lerpAngle(limbs.chest.rotation.z, -pelvRoll * 0.48);
-      limbs.chest.rotation.y = lerpAngle(limbs.chest.rotation.y, -pelvYaw * 0.86);
-      limbs.chest.rotation.x = lerpAngle(limbs.chest.rotation.x, 0.008 * Math.sin(2 * phase));
-    }
-    if (limbs.neck) {
-      limbs.neck.rotation.y = lerpAngle(limbs.neck.rotation.y, pelvYaw * 0.26);
-      limbs.neck.rotation.z = lerpAngle(limbs.neck.rotation.z, pelvRoll * 0.12);
-    }
-    if (limbs.head) {
-      limbs.head.rotation.y = lerpAngle(limbs.head.rotation.y, pelvYaw * 0.20);
-      limbs.head.rotation.z = lerpAngle(limbs.head.rotation.z, -pelvRoll * 0.10);
-      limbs.head.rotation.x = lerpAngle(limbs.head.rotation.x, -0.008);
+    const walkTg = {
+      pelvisX: swayX,
+      pelvisY: dims.hipY + groundedBobY,
+      pelvisRx: 0.016 + 0.008 * Math.cos(2 * phase),
+      pelvisRy: pelvYaw,
+      pelvisRz: pelvRoll,
+      spineRx: -0.010,
+      spineRy: -pelvYaw * 0.62,
+      spineRz: -pelvRoll * 0.58,
+      chestRx: 0.008 * Math.sin(2 * phase),
+      chestRy: -pelvYaw * 0.86,
+      chestRz: -pelvRoll * 0.48,
+      neckRy: pelvYaw * 0.26,
+      neckRz: pelvRoll * 0.12,
+      headRx: -0.008,
+      headRy: pelvYaw * 0.20,
+      headRz: -pelvRoll * 0.10,
+      arm1Rx: armLX,
+      arm1Ry: armLY,
+      arm1Rz: abductL,
+      arm_1Rx: armRX,
+      arm_1Ry: armRY,
+      arm_1Rz: -abductR,
+      elbow1Rx: elbL,
+      elbow1Rz: elbowOut,
+      elbow_1Rx: elbR,
+      elbow_1Rz: -elbowOut,
+      hand1Rx: armLX * 0.26 + 0.025 * Math.cos(armPhase),
+      hand1Rz: 0,
+      hand_1Rx: armRX * 0.26 - 0.025 * Math.cos(armPhase),
+      hand_1Rz: 0,
+      leg1Rx: L.hipX,
+      leg1Ry: 0,
+      leg1Rz: addu * L.stanceWeight,
+      leg_1Rx: R.hipX,
+      leg_1Ry: 0,
+      leg_1Rz: -addu * R.stanceWeight,
+      knee1Rx: L.kneeX,
+      knee_1Rx: R.kneeX,
+      foot1Rx: L.footX,
+      foot_1Rx: R.footX,
+    };
+
+    if (hasActiveLimbPose(opts.limbPose)) {
+      applyLimbPoseToTargets(walkTg, opts.limbPose, dims, lm, { reground: true });
     }
 
-    return { phase, stride: Math.sin(phase) * strideAmp, bobY: groundedBobY, swayX };
+    limbs.leg1.rotation.x = lerpAngle(limbs.leg1.rotation.x, walkTg.leg1Rx);
+    limbs["leg-1"].rotation.x = lerpAngle(limbs["leg-1"].rotation.x, walkTg.leg_1Rx);
+    limbs.leg1.rotation.y = lerpAngle(limbs.leg1.rotation.y || 0, walkTg.leg1Ry);
+    limbs["leg-1"].rotation.y = lerpAngle(limbs["leg-1"].rotation.y || 0, walkTg.leg_1Ry);
+    limbs.leg1.rotation.z = lerpAngle(limbs.leg1.rotation.z, walkTg.leg1Rz);
+    limbs["leg-1"].rotation.z = lerpAngle(limbs["leg-1"].rotation.z, walkTg.leg_1Rz);
+
+    if (limbs.knee1 && limbs["knee-1"]) {
+      limbs.knee1.rotation.x = lerpAngle(limbs.knee1.rotation.x, walkTg.knee1Rx);
+      limbs["knee-1"].rotation.x = lerpAngle(limbs["knee-1"].rotation.x, walkTg.knee_1Rx);
+    }
+    if (limbs.foot1 && limbs["foot-1"]) {
+      limbs.foot1.rotation.x = lerpAngle(limbs.foot1.rotation.x, walkTg.foot1Rx);
+      limbs["foot-1"].rotation.x = lerpAngle(limbs["foot-1"].rotation.x, walkTg.foot_1Rx);
+    }
+
+    limbs.arm1.rotation.x = lerpAngle(limbs.arm1.rotation.x, walkTg.arm1Rx);
+    limbs["arm-1"].rotation.x = lerpAngle(limbs["arm-1"].rotation.x, walkTg.arm_1Rx);
+    limbs.arm1.rotation.z = lerpAngle(limbs.arm1.rotation.z, walkTg.arm1Rz);
+    limbs["arm-1"].rotation.z = lerpAngle(limbs["arm-1"].rotation.z, walkTg.arm_1Rz);
+    limbs.arm1.rotation.y = lerpAngle(limbs.arm1.rotation.y || 0, walkTg.arm1Ry);
+    limbs["arm-1"].rotation.y = lerpAngle(limbs["arm-1"].rotation.y || 0, walkTg.arm_1Ry);
+
+    if (limbs.elbow1 && limbs["elbow-1"]) {
+      limbs.elbow1.rotation.x = lerpAngle(limbs.elbow1.rotation.x, walkTg.elbow1Rx);
+      limbs["elbow-1"].rotation.x = lerpAngle(limbs["elbow-1"].rotation.x, walkTg.elbow_1Rx);
+      limbs.elbow1.rotation.z = lerpAngle(limbs.elbow1.rotation.z || 0, walkTg.elbow1Rz);
+      limbs["elbow-1"].rotation.z = lerpAngle(limbs["elbow-1"].rotation.z || 0, walkTg.elbow_1Rz);
+    }
+
+    if (limbs.hand1 && limbs["hand-1"]) {
+      limbs.hand1.rotation.x = lerpAngle(limbs.hand1.rotation.x, walkTg.hand1Rx);
+      limbs.hand1.rotation.z = lerpAngle(limbs.hand1.rotation.z || 0, walkTg.hand1Rz);
+      limbs["hand-1"].rotation.x = lerpAngle(limbs["hand-1"].rotation.x, walkTg.hand_1Rx);
+      limbs["hand-1"].rotation.z = lerpAngle(limbs["hand-1"].rotation.z || 0, walkTg.hand_1Rz);
+    }
+
+    if (limbs.pelvis) {
+      limbs.pelvis.position.x = lerpAngle(limbs.pelvis.position.x, walkTg.pelvisX);
+      limbs.pelvis.position.y = lerpAngle(limbs.pelvis.position.y, walkTg.pelvisY);
+      limbs.pelvis.rotation.z = lerpAngle(limbs.pelvis.rotation.z, walkTg.pelvisRz);
+      limbs.pelvis.rotation.y = lerpAngle(limbs.pelvis.rotation.y, walkTg.pelvisRy);
+      limbs.pelvis.rotation.x = lerpAngle(limbs.pelvis.rotation.x, walkTg.pelvisRx);
+    }
+    if (limbs.spine) {
+      limbs.spine.rotation.z = lerpAngle(limbs.spine.rotation.z, walkTg.spineRz);
+      limbs.spine.rotation.y = lerpAngle(limbs.spine.rotation.y, walkTg.spineRy);
+      limbs.spine.rotation.x = lerpAngle(limbs.spine.rotation.x, walkTg.spineRx);
+    }
+    if (limbs.chest) {
+      limbs.chest.rotation.z = lerpAngle(limbs.chest.rotation.z, walkTg.chestRz);
+      limbs.chest.rotation.y = lerpAngle(limbs.chest.rotation.y, walkTg.chestRy);
+      limbs.chest.rotation.x = lerpAngle(limbs.chest.rotation.x, walkTg.chestRx);
+    }
+    if (limbs.neck) {
+      limbs.neck.rotation.y = lerpAngle(limbs.neck.rotation.y, walkTg.neckRy);
+      limbs.neck.rotation.z = lerpAngle(limbs.neck.rotation.z, walkTg.neckRz);
+    }
+    if (limbs.head) {
+      limbs.head.rotation.y = lerpAngle(limbs.head.rotation.y, walkTg.headRy);
+      limbs.head.rotation.z = lerpAngle(limbs.head.rotation.z, walkTg.headRz);
+      limbs.head.rotation.x = lerpAngle(limbs.head.rotation.x, walkTg.headRx);
+    }
+
+    return { phase, stride: Math.sin(phase) * strideAmp, bobY: walkTg.pelvisY - dims.hipY, swayX };
   }
 
   // Living idle stance & pose hold: gentle respiratory breathing around active fashion pose
   const breath = reduceMotion ? 0 : Math.sin(time * 1.45);
   const idleSway = reduceMotion ? 0 : Math.sin(time * 0.72) * 0.004;
   const tg = computeStaticPoseTargets(opts.pose || "standing", minArmAbduct, breath, idleSway, dims, lm);
+  if (hasActiveLimbPose(opts.limbPose)) {
+    applyLimbPoseToTargets(tg, opts.limbPose, dims, lm, { reground: opts.pose !== "seated" });
+  }
   const damp = blendAlpha >= 0.99 ? 1.0 : Math.min(1.0, Math.max(0.14, blendAlpha));
 
   const dampTo = (cur, target) => cur + (target - cur) * damp;
   limbs.leg1.rotation.x = dampTo(limbs.leg1.rotation.x, tg.leg1Rx);
   limbs["leg-1"].rotation.x = dampTo(limbs["leg-1"].rotation.x, tg.leg_1Rx);
+  limbs.leg1.rotation.y = dampTo(limbs.leg1.rotation.y || 0, tg.leg1Ry || 0);
+  limbs["leg-1"].rotation.y = dampTo(limbs["leg-1"].rotation.y || 0, tg.leg_1Ry || 0);
   limbs.leg1.rotation.z = dampTo(limbs.leg1.rotation.z, tg.leg1Rz);
   limbs["leg-1"].rotation.z = dampTo(limbs["leg-1"].rotation.z, tg.leg_1Rz);
   if (limbs.knee1 && limbs["knee-1"]) {
@@ -6697,7 +6767,9 @@ export function applyNaturalHumanMotion(limbs, dims, landmarks, opts = {}) {
   }
   if (limbs.hand1 && limbs["hand-1"]) {
     limbs.hand1.rotation.x = dampTo(limbs.hand1.rotation.x, tg.hand1Rx);
+    limbs.hand1.rotation.z = dampTo(limbs.hand1.rotation.z || 0, tg.hand1Rz || 0);
     limbs["hand-1"].rotation.x = dampTo(limbs["hand-1"].rotation.x, tg.hand_1Rx);
+    limbs["hand-1"].rotation.z = dampTo(limbs["hand-1"].rotation.z || 0, tg.hand_1Rz || 0);
   }
   if (limbs.pelvis) {
     limbs.pelvis.position.x = dampTo(limbs.pelvis.position.x, tg.pelvisX);
@@ -6851,7 +6923,7 @@ export function buildHumanMannequin(THREE, category = "women", measurementsOrDim
       landmarks: rig.landmarks,
     }
   );
-  applyMannequinPose(rig.limbs, options.pose || "standing", dims);
+  applyMannequinPose(rig.limbs, options.pose || "standing", dims, options.limbPose || null);
   group.updateMatrixWorld(true);
   rig.skeleton.update();
 

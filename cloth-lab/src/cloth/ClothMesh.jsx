@@ -438,6 +438,7 @@ vec3 sampleHeatRamp(float t) {
   }, [printKey, emptyPrintTex])
 
   const simRef = useRef(null)
+  const wasActiveColliderRef = useRef(false)
   useEffect(() => {
     const fabric = FABRIC_PRESETS[fabricId] || FABRIC_PRESETS[DEFAULT_FABRIC]
     // WP-8.3: prefer a real, currently-loaded GLB's own mesh-fit collision
@@ -473,9 +474,13 @@ vec3 sampleHeatRamp(float t) {
     if (!sim) return
     if (!paused) {
       const liveCollider = meshFitRigRef?.current ? null : bodyColliderRef?.current
-      if (liveCollider && (pose === 'walk' || pose === 'catwalk')) {
+      const isDynamicCollider = Boolean(liveCollider && (pose === 'walk' || pose === 'catwalk' || liveCollider.limbPoseActive))
+      if (isDynamicCollider || (liveCollider && wasActiveColliderRef.current)) {
         sim.updateBodyCollider(liveCollider.collisionRig, liveCollider.envelopeFrames, liveCollider.pinOffset, liveCollider.pinTransforms)
+      } else if (meshFitRigRef?.current) {
+        sim.updateBodyCollider(meshFitRigRef.current, null, null, null)
       }
+      wasActiveColliderRef.current = isDynamicCollider
       sim.step(delta)
     }
     positionUniform.current.value = sim.getPositionTexture()

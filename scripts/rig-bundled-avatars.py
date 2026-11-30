@@ -19,7 +19,7 @@ import bpy
 from mathutils import Vector
 
 
-ASSETS = ("man", "fatman", "woman2", "boy", "boy2", "girl", "girl2", "girl3")
+ASSETS = ("man", "fatman", "woman2", "woman_curvy", "boy", "boy2", "girl", "girl2", "girl3")
 
 
 def parse_args():
