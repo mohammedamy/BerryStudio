@@ -13,6 +13,7 @@ import AdaptiveDpr from './AdaptiveDpr'
 import ExportControls from './ExportControls'
 import { getAssetBase } from '../assetBase'
 import { isSoftwareWebGL } from '../perf/softwareGL'
+import { findBlenderAvatarByFile } from '../../../js/mannequin-catalog.js'
 
 function TurntableController({ groupRef, active }) {
   useFrame((_, delta) => {
@@ -59,8 +60,9 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
   // orbit input mid-capture.
   const turntableGroupRef = useRef(null)
   const catwalkGroupRef = useRef(null)
-  const skinColor = skinToneId ? resolveSkinToneHex(skinToneId) : (mannequin?.skinHex || resolveSkinToneHex())
-  const hairColor = mannequin?.hairColor ?? mannequin?.hairHex ?? null
+  const blenderPreset = avatarGLBUrl ? findBlenderAvatarByFile(avatarGLBUrl) : null
+  const skinColor = skinToneId ? resolveSkinToneHex(skinToneId) : (blenderPreset?.skinHex || mannequin?.skinHex || resolveSkinToneHex())
+  const hairColor = mannequin?.hairColor ?? mannequin?.hairHex ?? blenderPreset?.hairHex ?? null
   const hairStyle = mannequin?.hairStyle ?? null
   const hairType = mannequin?.hairType ?? 'straight'
   const hairLength = mannequin?.hairLength ?? 'natural'

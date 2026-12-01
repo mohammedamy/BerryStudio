@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect, useRef } from 'react'
 import Avatar from './Avatar'
 import GLBAvatar from './GLBAvatar'
+import { findBlenderAvatarByFile } from '../../../js/mannequin-catalog.js'
 import { t } from '../i18n'
 
 // Tier-1 fallback: a GLB load failure (bad URL, network, CORS, invalid
@@ -130,7 +131,29 @@ export default function BodyAvatar({
       onLoadError={() => onPoseWarning && onPoseWarning(t(lang, 'avatarLoadError'))}
     >
       <Suspense fallback={avatarNode}>
-        <GLBAvatar dims={dims} lang={lang} url={resolvedUrl} collisionRigRef={collisionRigRef} pose={pose} limbPose={limbPose} onPoseWarning={onPoseWarning} onRigReady={onRigReady} />
+        <GLBAvatar
+          dims={dims}
+          lang={lang}
+          url={resolvedUrl}
+          isBundledStudio={Boolean(findBlenderAvatarByFile(resolvedUrl))}
+          collisionRigRef={collisionRigRef}
+          skinColor={skinColor}
+          hairColor={hairColor}
+          hairStyle={hairStyle}
+          hairType={hairType}
+          hairLength={hairLength}
+          hairHighlight={hairHighlight}
+          headwear={headwear}
+          headwearColor={headwearColor}
+          headwearFabric={headwearFabric}
+          headwearLength={headwearLength}
+          undercapColor={undercapColor}
+          niqabEyeScreen={niqabEyeScreen}
+          pose={pose}
+          limbPose={limbPose}
+          onPoseWarning={onPoseWarning}
+          onRigReady={onRigReady}
+        />
       </Suspense>
     </AvatarErrorBoundary>
   )

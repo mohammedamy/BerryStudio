@@ -14,10 +14,13 @@
    ============================================================ */
 
 import {
+  applyGLBSkinTone,
   applyNaturalHumanMotion,
+  attachGLBHeadStyling,
   BONE_IDX,
   buildHumanMannequin,
   bumpWindow,
+  cloneGLBMaterials,
   computeHumanBodyDims,
   createHumanSkinMaterial,
   evaluateCatwalkChoreography,
@@ -28,7 +31,9 @@ import {
   applyFFDToGLBScene,
   applyLimbPoseToGLBScene,
   cloneGLBGeometries,
+  computeSkinnedArmWeights,
   createDefaultLimbPose,
+  findHumanoidBone,
   groundGLBToFloor,
   hasActiveLimbPose,
   normalizeLimbPose,
@@ -36,8 +41,9 @@ import {
   restoreGLBRestState,
   snapshotGLBRestState,
   syncGLBSceneToProceduralLimbs,
+  weldSeamNormals,
 } from "./mannequin-limb-pose.js";
-import { getMannequinFor } from "./mannequin-catalog.js";
+import { findBlenderAvatarByFile, getMannequinFor } from "./mannequin-catalog.js";
 import { computePatternMetrics3D } from "./pattern-3d-metrics.js";
 import { getFabricTextureSet } from "./fabric-textures.js";
 import {
@@ -8384,6 +8390,322 @@ export const View3D = (() => {
     });
   }
 
+  function smoothEnvelopeSlices(slices, passes = 2) {
+    for (let pass = 0; pass < passes; pass++) {
+      const next = slices.map((sl) => ({ ...sl }));
+      for (let k = 1; k < slices.length - 1; k++) {
+        next[k].dx = 0.25 * slices[k - 1].dx + 0.5 * slices[k].dx + 0.25 * slices[k + 1].dx;
+        next[k].dz = 0.25 * slices[k - 1].dz + 0.5 * slices[k].dz + 0.25 * slices[k + 1].dz;
+      }
+      for (let k = 0; k < slices.length; k++) slices[k] = next[k];
+    }
+  }
+
+  function fillMissingSlices(slices) {
+    let firstValid = -1;
+    for (let k = 0; k < slices.length; k++) {
+      if (slices[k].cnt > 0) { firstValid = k; break; }
+    }
+    if (firstValid < 0) return;
+    for (let k = 0; k < firstValid; k++) {
+      slices[k].dx = slices[firstValid].dx;
+      slices[k].dz = slices[firstValid].dz;
+    }
+    let lastValid = firstValid;
+    for (let k = firstValid + 1; k < slices.length; k++) {
+      if (slices[k].cnt > 0) {
+        lastValid = k;
+      } else {
+        slices[k].dx = slices[lastValid].dx;
+        slices[k].dz = slices[lastValid].dz;
+      }
+    }
+  }
+
+  function sampleConformedSlice(slices, yMin, yMax, y) {
+    const n = slices.length - 1;
+    if (n <= 0) return { dx: 0, dz: 0 };
+    const u = clamp(((y - yMin) / Math.max(1e-5, yMax - yMin)) * n, 0, n);
+    const k0 = Math.min(n - 1, Math.floor(u));
+    const f = u - k0;
+    return {
+      dx: lerp(slices[k0].dx, slices[k0 + 1].dx, f),
+      dz: lerp(slices[k0].dz, slices[k0 + 1].dz, f),
+    };
+  }
+
+  /**
+   * Aligns a skinned GLB mannequin in 3D Preview to the procedural garment rig
+   * centerlines and anatomical envelope (while leaving Cloth Lab's dynamic
+   * XPBD collider sculpt and hands/feet/head untouched).
+   */
+  function conformGLBBodyToGarmentEnvelope(glbScene, d, targetLimbs) {
+    if (!glbScene || !d || !targetLimbs) return false;
+    glbScene.updateMatrixWorld(true);
+
+    const skinnedEntries = [];
+    glbScene.traverse((m) => {
+      if (!m.isSkinnedMesh || !m.geometry?.attributes?.position) return;
+      m.skeleton?.update?.();
+      skinnedEntries.push({
+        mesh: m,
+        armW: computeSkinnedArmWeights(m),
+      });
+    });
+    if (!skinnedEntries.length) return false;
+
+    const limbData = {};
+    for (const side of [-1, 1]) {
+      const sKey = side < 0 ? "-1" : "1";
+      const bArm = targetLimbs[`arm${sKey}`];
+      const bElbow = targetLimbs[`elbow${sKey}`];
+      const bHand = targetLimbs[`hand${sKey}`];
+      if (bArm?.getWorldPosition && bElbow?.getWorldPosition && bHand?.getWorldPosition) {
+        const pArm = new THREE.Vector3();
+        const pElbow = new THREE.Vector3();
+        const pHand = new THREE.Vector3();
+        bArm.getWorldPosition(pArm);
+        bElbow.getWorldPosition(pElbow);
+        bHand.getWorldPosition(pHand);
+        limbData[side] = { pArm, pElbow, pHand };
+      }
+    }
+
+    const workItems = [];
+    const seenPos = new Set();
+    const vTmp = new THREE.Vector3();
+    for (const entry of skinnedEntries) {
+      const pos = entry.mesh.geometry.attributes.position;
+      if (seenPos.has(pos.array)) continue;
+      seenPos.add(pos.array);
+      const count = pos.count;
+      const worldPts = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        if (typeof entry.mesh.getVertexPosition === "function") {
+          entry.mesh.getVertexPosition(i, vTmp);
+        } else {
+          vTmp.fromBufferAttribute(pos, i);
+        }
+        vTmp.applyMatrix4(entry.mesh.matrixWorld);
+        worldPts[i * 3] = vTmp.x;
+        worldPts[i * 3 + 1] = vTmp.y;
+        worldPts[i * 3 + 2] = vTmp.z;
+      }
+      workItems.push({ ...entry, pos, count, worldPts });
+    }
+
+    const torsoYBot = d.hipY - d.legLen * 0.20;
+    const torsoYTop = d.shoulderY + d.span * 0.05;
+    const NS = 24;
+    const torsoSlices = [];
+    for (let s = 0; s <= NS; s++) {
+      const sy = lerp(torsoYBot, torsoYTop, s / NS);
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      let cnt = 0;
+      for (const item of workItems) {
+        const { worldPts, armW, count } = item;
+        for (let i = 0; i < count; i++) {
+          if (armW && armW[i] > 0.25) continue;
+          const wy = worldPts[i * 3 + 1];
+          if (Math.abs(wy - sy) > 0.025) continue;
+          const wz = worldPts[i * 3 + 2];
+          if (wz < minZ) minZ = wz;
+          if (wz > maxZ) maxZ = wz;
+          cnt++;
+        }
+      }
+      const czProc = 0.5 * (getBodySurfacePoint(sy, 0, d, 0)[1] + getBodySurfacePoint(sy, Math.PI, d, 0)[1]);
+      torsoSlices.push({
+        dx: 0,
+        dz: cnt > 0 ? czProc - 0.5 * (minZ + maxZ) : 0,
+        cnt,
+      });
+    }
+    fillMissingSlices(torsoSlices);
+    smoothEnvelopeSlices(torsoSlices, 2);
+
+    const procArmAt = (side, y) => {
+      const ld = limbData[side];
+      if (!ld) return [side * d.shoulderHalf * 0.88, 0];
+      const { pArm, pElbow, pHand } = ld;
+      const yc = clamp(y, pHand.y, pArm.y);
+      if (yc >= pElbow.y) {
+        const t = (pArm.y - yc) / Math.max(1e-4, pArm.y - pElbow.y);
+        return [lerp(pArm.x, pElbow.x, t), lerp(pArm.z, pElbow.z, t)];
+      }
+      const t = (pElbow.y - yc) / Math.max(1e-4, pElbow.y - pHand.y);
+      return [lerp(pElbow.x, pHand.x, t), lerp(pElbow.z, pHand.z, t)];
+    };
+
+    const armSlices = {};
+    const armRanges = {};
+    const AS = 16;
+    for (const side of [-1, 1]) {
+      const ld = limbData[side];
+      const yMin = ld ? ld.pHand.y : d.hipY;
+      const yMax = d.shoulderY;
+      const slices = [];
+      for (let s = 0; s <= AS; s++) {
+        const sy = lerp(yMin, yMax, s / AS);
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
+        let cnt = 0;
+        for (const item of workItems) {
+          const { worldPts, armW, count } = item;
+          if (!armW) continue;
+          for (let i = 0; i < count; i++) {
+            if (armW[i] < 0.55) continue;
+            const wx = worldPts[i * 3];
+            if (wx * side <= 0) continue;
+            const wy = worldPts[i * 3 + 1];
+            if (Math.abs(wy - sy) > 0.024) continue;
+            const wz = worldPts[i * 3 + 2];
+            if (wx < minX) minX = wx;
+            if (wx > maxX) maxX = wx;
+            if (wz < minZ) minZ = wz;
+            if (wz > maxZ) maxZ = wz;
+            cnt++;
+          }
+        }
+        const [cxProc, czProc] = procArmAt(side, sy);
+        slices.push({
+          dx: cnt > 0 ? cxProc - 0.5 * (minX + maxX) : 0,
+          dz: cnt > 0 ? czProc - 0.5 * (minZ + maxZ) : 0,
+          cnt,
+        });
+      }
+      fillMissingSlices(slices);
+      smoothEnvelopeSlices(slices, 2);
+      armSlices[side] = slices;
+      armRanges[side] = { yMin, yMax };
+    }
+
+    const sampleArmShift = (side, wy) => {
+      const range = armRanges[side];
+      const slices = armSlices[side];
+      if (!range || !slices) return { dx: 0, dz: 0 };
+      const yClamped = clamp(wy, range.yMin, range.yMax);
+      const res = sampleConformedSlice(slices, range.yMin, range.yMax, yClamped);
+      const topFade = wy > d.shoulderY
+        ? 1 - smoothstep(d.shoulderY + d.span * 0.02, d.neckTopY, wy)
+        : 1;
+      res.dx *= topFade;
+      res.dz *= topFade;
+      return res;
+    };
+
+    const invWorld = new THREE.Matrix4();
+    for (const item of workItems) {
+      const { mesh, pos, armW, count, worldPts } = item;
+      invWorld.copy(mesh.matrixWorld).invert();
+      for (let i = 0; i < count; i++) {
+        let wx = worldPts[i * 3];
+        let wy = worldPts[i * 3 + 1];
+        let wz = worldPts[i * 3 + 2];
+        const aw = armW ? armW[i] : 0;
+        const side = wx < 0 ? -1 : 1;
+
+        const yTorsoFade = smoothstep(d.hipY - d.legLen * 0.22, d.hipY - d.legLen * 0.08, wy)
+          * (1 - smoothstep(d.shoulderY + d.span * 0.02, d.neckTopY, wy));
+        const torsoShift = sampleConformedSlice(torsoSlices, torsoYBot, torsoYTop, wy);
+        const armShift = sampleArmShift(side, wy);
+
+        wx += aw * armShift.dx;
+        wz += (1 - aw) * yTorsoFade * torsoShift.dz + aw * armShift.dz;
+
+        if (Math.abs(wx) > d.neckR * 1.18 && wy > d.shoulderY - d.span * 0.14 && wy < d.neckTopY) {
+          const yCap = getAnatomicalShoulderTopY(Math.abs(wx), d, -0.004);
+          if (wy > yCap) {
+            const blend = 1 - smoothstep(d.shoulderY + d.span * 0.035, d.neckTopY, wy);
+            wy += (yCap - wy) * blend;
+          }
+        }
+
+        if (wy >= d.hipY - d.span * 0.09 && wy <= d.shoulderY + d.span * 0.055 && aw < 0.72) {
+          const czP = 0.5 * (getBodySurfacePoint(wy, 0, d, 0)[1] + getBodySurfacePoint(wy, Math.PI, d, 0)[1]);
+          const dzRel = wz - czP;
+          const phi = Math.atan2(wx, dzRel);
+          const [sx, sz] = getBodySurfacePoint(wy, phi, d, -0.0045, 0, true);
+          const rAllow = Math.hypot(sx, sz - czP);
+          const rCur = Math.hypot(wx, dzRel);
+          const wEnv = smoothstep(d.hipY - d.span * 0.09, d.hipY - d.span * 0.02, wy)
+            * (1 - smoothstep(d.shoulderY + d.span * 0.025, d.neckTopY, wy))
+            * smoothstep(0.72, 0.10, aw);
+          if (rCur > rAllow && rCur > 1e-5 && wEnv > 0) {
+            const scaleR = lerp(rCur, rAllow, wEnv) / rCur;
+            wx *= scaleR;
+            wz = czP + dzRel * scaleR;
+          }
+        }
+
+        const ld = limbData[side];
+        if (ld && aw >= 0.25 && wy > ld.pHand.y + 0.025 && wy <= d.shoulderY + d.span * 0.05) {
+          const [cxP, czP] = procArmAt(side, wy);
+          const spanArm = Math.max(0.12, ld.pArm.y - ld.pHand.y);
+          const uArm = clamp((ld.pArm.y - wy) / spanArm, 0, 1);
+          const elbowRatio = clamp((ld.pArm.y - ld.pElbow.y) / spanArm, 0.35, 0.70);
+          const wristR = d.wristR || d.upperR * 0.62;
+          const elbowR = d.upperR * 0.78;
+          const armAllowR = uArm <= elbowRatio
+            ? lerp(d.upperR * 1.05, elbowR, uArm / Math.max(1e-4, elbowRatio))
+            : lerp(elbowR, wristR * 1.15, (uArm - elbowRatio) / Math.max(1e-4, 1 - elbowRatio));
+          const wWrist = smoothstep(ld.pHand.y + 0.025, ld.pHand.y + 0.065, wy);
+          const dxRel = wx - cxP;
+          const dzRel = wz - czP;
+          const rArm = Math.hypot(dxRel, dzRel);
+          if (rArm > armAllowR && rArm > 1e-5 && wWrist > 0) {
+            const wTube = wWrist * Math.min(1, aw * 1.25);
+            const scaleA = lerp(rArm, armAllowR, wTube) / rArm;
+            wx = cxP + dxRel * scaleA;
+            wz = czP + dzRel * scaleA;
+          }
+        }
+
+        vTmp.set(wx, wy, wz).applyMatrix4(invWorld);
+        pos.setXYZ(i, vTmp.x, vTmp.y, vTmp.z);
+      }
+      pos.needsUpdate = true;
+    }
+
+    const boneDesires = [];
+    for (const [side, chainKeys] of [
+      [-1, ["leftArm", "leftFore", "leftHand"]],
+      [1, ["rightArm", "rightFore", "rightHand"]],
+    ]) {
+      for (const bk of chainKeys) {
+        const bone = findHumanoidBone(glbScene, bk);
+        if (!bone || !bone.parent) continue;
+        const bWorld = new THREE.Vector3();
+        bone.getWorldPosition(bWorld);
+        const shift = sampleArmShift(side, bWorld.y);
+        bWorld.x += shift.dx;
+        bWorld.z += shift.dz;
+        boneDesires.push({ bone, worldPos: bWorld });
+      }
+    }
+    for (const { bone, worldPos } of boneDesires) {
+      bone.parent.updateMatrixWorld(true);
+      const localPos = bone.parent.worldToLocal(worldPos.clone());
+      bone.position.copy(localPos);
+      bone.updateMatrixWorld(true);
+    }
+
+    glbScene.updateMatrixWorld(true);
+    weldSeamNormals(THREE, skinnedEntries.map((e) => e.mesh));
+    for (const { mesh } of skinnedEntries) {
+      mesh.bindMatrix.copy(mesh.matrixWorld);
+      mesh.bindMatrixInverse.copy(mesh.bindMatrix).invert();
+      mesh.skeleton?.calculateInverses?.();
+      mesh.skeleton?.update?.();
+      mesh.computeBoundingBox?.();
+      mesh.computeBoundingSphere?.();
+    }
+    return true;
+  }
+
   async function loadGLB(category, m, onProgress, patternMetrics = null, preserveCamera = false, mannequinPreset = null) {
     if (!GLTFLoader) throw new Error("no loader");
     const url = avatarURLs[category];
@@ -8401,6 +8723,7 @@ export const View3D = (() => {
 
     bodyGroup = cloneSkeleton(gltf.scene);
     cloneGLBGeometries(bodyGroup);
+    cloneGLBMaterials(bodyGroup);
     bodyGroup.name = "glbMannequin";
     root.add(bodyGroup);
     bodyGroup.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -8440,8 +8763,31 @@ export const View3D = (() => {
     curMannequin = mannequinPreset || null;
 
     applyFFDToGLBScene(THREE, bodyGroup, lastDims);
-    const riggedOk = reposeGLBArmsStanding(THREE, bodyGroup);
+    garmentRig.group.updateMatrixWorld(true);
+    const riggedOk = reposeGLBArmsStanding(THREE, bodyGroup, null, garmentRig.limbs);
     groundGLBToFloor(THREE, bodyGroup, 0);
+    conformGLBBodyToGarmentEnvelope(bodyGroup, lastDims, garmentRig.limbs);
+    groundGLBToFloor(THREE, bodyGroup, 0);
+    const blenderPreset = findBlenderAvatarByFile(url);
+    const activeSkinColor = blenderPreset?.skinHex ?? mannequinPreset?.skinColor ?? null;
+    applyGLBSkinTone(THREE, bodyGroup, activeSkinColor);
+    if (isBundled || mannequinPreset?.hairStyle || (mannequinPreset?.headwear && mannequinPreset.headwear !== "none")) {
+      attachGLBHeadStyling(THREE, bodyGroup, category, lastDims, {
+        skinColor: activeSkinColor,
+        hairColor: mannequinPreset?.hairColor ?? blenderPreset?.hairHex ?? null,
+        hairStyle: mannequinPreset?.hairStyle ?? null,
+        hairType: mannequinPreset?.hairType || "straight",
+        hairLength: mannequinPreset?.hairLength || "natural",
+        hairHighlight: mannequinPreset?.hairHighlight ?? "none",
+        headwear: mannequinPreset?.headwear || "none",
+        headwearColor: mannequinPreset?.headwearColor ?? null,
+        headwearFabric: mannequinPreset?.headwearFabric || null,
+        headwearLength: mannequinPreset?.headwearLength || null,
+        undercapColor: mannequinPreset?.undercapColor ?? null,
+        niqabEyeScreen: mannequinPreset?.niqabEyeScreen ?? null,
+        lowPower: isSoftwareGL,
+      });
+    }
     bodyGroup.userData.isRiggedGLB = riggedOk;
     bodyGroup.userData.glbRestState = snapshotGLBRestState(bodyGroup);
 

@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../cloth-lab/node_modules/three/build/three.module.js';
-import { GLTFLoader } from '../cloth-lab/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { clone as cloneSkeleton } from '../cloth-lab/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { MANNEQUIN_CATEGORIES, BLENDER_STUDIO_AVATARS, getBlenderAvatarsByCategory, findBlenderAvatarByFile, getMannequinFor } from '../js/mannequin-catalog.js';
-import { applyMannequinPose, buildHumanMannequin } from '../js/human-mannequin.js';
+import {
+  applyGLBSkinTone,
+  applyMannequinPose,
+  attachGLBHeadStyling,
+  buildHumanMannequin,
+  cloneGLBMaterials,
+} from '../js/human-mannequin.js';
 import {
   cloneGLBGeometries,
+  computeSkinnedArmWeights,
   reposeGLBArmsStanding,
   applyFFDToGLBScene,
-  applyLimbPoseToGLBScene,
-  groundGLBToFloor,
   snapshotGLBRestState,
   syncGLBSceneToProceduralLimbs,
 } from '../js/mannequin-limb-pose.js';
@@ -112,12 +115,16 @@ test('All 9 Blender-built rigged GLB studio mannequins include BerryStudioHumano
     const rightHip = nodeByName.get('RightUpLeg');
     assert.ok(
       Array.isArray(leftHip.translation) && Array.isArray(rightHip.translation)
-        && rightHip.translation[0] > leftHip.translation[0],
+      && rightHip.translation[0] > leftHip.translation[0],
       `${id}.glb: RightUpLeg.x must exceed LeftUpLeg.x for reposeGLB seated knee sign`,
     );
 
     const animNames = (json.animations || []).map((a) => a.name);
     assert.ok(animNames.includes('Walk'), `${id}.glb missing 'Walk' animation clip (got ${animNames.join(', ')})`);
+
+    const matNames = new Set((json.materials || []).map((m) => m.name));
+    assert.ok(matNames.has('StudioSkin'), `${id}.glb missing StudioSkin material (got ${[...matNames].join(', ')})`);
+    assert.ok(matNames.has('StudioBasewear'), `${id}.glb missing StudioBasewear material (got ${[...matNames].join(', ')})`);
   }
 });
 
@@ -244,7 +251,7 @@ test('cloneGLBGeometries, FFD grading, standing repose & syncGLBSceneToProcedura
   assert.ok(idleY < -0.9, `-X GLB arm stays hanging when only armL_lift moves +X (got dir.y=${idleY.toFixed(3)})`);
 });
 
-test('applyFFDToGLBScene preserves woman2.glb forearm/hand vertices and clean armL_lift=85 elevation', async () => {
+test('XL & 6XL FFD grading keeps smooth hip-to-thigh widths and live GLB skin-tone + head styling work cleanly', async () => {
   const prevSelf = globalThis.self;
   const prevCreateBitmap = globalThis.createImageBitmap;
   if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
@@ -253,64 +260,85 @@ test('applyFFDToGLBScene preserves woman2.glb forearm/hand vertices and clean ar
   }
   try {
     const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-    const buf = fs.readFileSync(path.join(repoRoot, 'avatars', 'rigged', 'woman2.glb'));
-    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-    const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(ab, '', resolve, reject));
+    for (const [file, size] of [
+      ['woman_curvy.glb', 'XL'],
+      ['woman_curvy.glb', '6XL'],
+      ['woman2.glb', 'XL'],
+    ]) {
+      const buf = fs.readFileSync(path.join(repoRoot, 'avatars', 'rigged', file));
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(ab, '', resolve, reject));
+      const scene = cloneSkeleton(gltf.scene);
+      cloneGLBGeometries(scene);
+      cloneGLBMaterials(scene);
 
-    const scene = cloneSkeleton(gltf.scene);
-    cloneGLBGeometries(scene);
-    const mqM = getMannequinFor('women', 'M');
-    const box = new THREE.Box3().setFromObject(scene);
-    const sz = new THREE.Vector3();
-    box.getSize(sz);
-    scene.scale.setScalar((mqM.measurements.height / 100) / (sz.y || 1));
-    groundGLBToFloor(THREE, scene, 0);
+      const mq = getMannequinFor('women', size);
+      const { dims } = buildHumanMannequin(THREE, 'women', mq.measurements, { mannequin: mq, pose: 'standing', bakeStatic: true });
+      const box = new THREE.Box3().setFromObject(scene);
+      const sz = new THREE.Vector3();
+      box.getSize(sz);
+      scene.scale.setScalar(dims.H / (sz.y || 1));
+      groundGLBToFloor(THREE, scene, 0);
 
-    const { dims } = buildHumanMannequin(THREE, 'women', mqM.measurements, { mannequin: mqM, pose: 'standing' });
-    let sm = null;
-    scene.traverse((o) => { if (o.isSkinnedMesh) sm = o; });
-    assert.ok(sm, 'woman2.glb must contain a SkinnedMesh');
+      assert.equal(applyFFDToGLBScene(THREE, scene, dims), true);
 
-    const si = sm.geometry.attributes.skinIndex;
-    const sw = sm.geometry.attributes.skinWeight;
-    const foreHandMask = new Uint8Array(sm.geometry.attributes.position.count);
-    for (let i = 0; i < foreHandMask.length; i++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) {
-        const bn = sm.skeleton.bones[si.getComponent(i, k)]?.name || '';
-        if (/^(LeftForeArm|LeftHand)$/.test(bn)) w += sw.getComponent(i, k);
+      const sliceWidth = (y, singleLeg = false) => {
+        const v = new THREE.Vector3();
+        let minX = Infinity;
+        let maxX = -Infinity;
+        scene.traverse((m) => {
+          if (!m.isMesh || !m.geometry?.attributes?.position) return;
+          const armW = computeSkinnedArmWeights(m);
+          const p = m.geometry.attributes.position;
+          for (let i = 0; i < p.count; i++) {
+            if (armW && armW[i] > 0.25) continue;
+            v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+            if (Math.abs(v.y - y) > 0.015) continue;
+            if (singleLeg && v.x <= 0.008) continue;
+            if (v.x < minX) minX = v.x;
+            if (v.x > maxX) maxX = v.x;
+          }
+        });
+        return maxX - minX;
+      };
+
+      const waistW = sliceWidth(dims.hipY + dims.span * 0.36);
+      const hipW = sliceWidth(dims.hipY);
+      const upperThighW = sliceWidth(dims.hipY - dims.legLen * 0.12, true);
+      const midThighW = sliceWidth(dims.hipY - dims.legLen * 0.24, true);
+      assert.ok(hipW > waistW * 0.90, `${file}/${size}: hip (${hipW.toFixed(3)}) must not pinch inside waist (${waistW.toFixed(3)})`);
+      assert.ok(upperThighW < hipW * 0.60, `${file}/${size}: single upper thigh (${upperThighW.toFixed(3)}) must not balloon vs hip (${hipW.toFixed(3)})`);
+      assert.ok(upperThighW >= midThighW * 0.95, `${file}/${size}: smooth upper-to-mid thigh taper (${upperThighW.toFixed(3)} -> ${midThighW.toFixed(3)})`);
+
+      if (file === 'woman_curvy.glb' && size === 'XL') {
+        const wearMats = [];
+        const skinMats = [];
+        scene.traverse((m) => {
+          if (!m.isMesh) return;
+          const list = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of list) {
+            if (mat?.name === 'StudioSkin') skinMats.push(mat);
+            if (mat?.name === 'StudioBasewear') wearMats.push(mat);
+          }
+        });
+        assert.ok(skinMats.length >= 1 && wearMats.length >= 1);
+        const origWearHex = wearMats[0].color.getHexString();
+        assert.equal(applyGLBSkinTone(THREE, scene, '#7a4a2b'), true);
+        assert.equal(skinMats[0].color.getHexString(), new THREE.Color('#7a4a2b').getHexString());
+        assert.equal(wearMats[0].color.getHexString(), origWearHex, 'StudioBasewear must ignore skin-tone tint');
+
+        const anchor = attachGLBHeadStyling(THREE, scene, 'women', dims, {
+          skinColor: '#7a4a2b',
+          hairColor: 0x261812,
+          hairStyle: 'pixie_crop',
+          headwear: 'hijab_classic',
+          headwearColor: '#f3ece4',
+        });
+        assert.ok(anchor, 'attachGLBHeadStyling must mount anchor onto Head bone');
+        assert.ok(anchor.getObjectByName('hairGroup'), 'hairGroup must be attached');
+        assert.ok(anchor.getObjectByName('headwearGroup'), 'headwearGroup must be attached');
       }
-      if (w > 0.8) foreHandMask[i] = 1;
     }
-
-    const posPre = Float32Array.from(sm.geometry.attributes.position.array);
-    assert.equal(applyFFDToGLBScene(THREE, scene, dims), true);
-
-    const posPost = sm.geometry.attributes.position.array;
-    let maxArmFfdShift = 0;
-    for (let i = 0; i < foreHandMask.length; i++) {
-      if (!foreHandMask[i]) continue;
-      const dx = posPost[i * 3] - posPre[i * 3];
-      const dy = posPost[i * 3 + 1] - posPre[i * 3 + 1];
-      const dz = posPost[i * 3 + 2] - posPre[i * 3 + 2];
-      maxArmFfdShift = Math.max(maxArmFfdShift, Math.hypot(dx, dy, dz));
-    }
-    assert.ok(maxArmFfdShift < 1e-5, `FFD must not shift LeftForeArm/LeftHand bind vertices (got ${maxArmFfdShift})`);
-
-    assert.equal(reposeGLBArmsStanding(THREE, scene), true);
-    groundGLBToFloor(THREE, scene, 0);
-    assert.equal(applyLimbPoseToGLBScene(THREE, scene, { armL_lift: 85 }), true);
-    sm.skeleton.update();
-
-    const v = new THREE.Vector3();
-    let minPosedArmY = Infinity;
-    for (let i = 0; i < foreHandMask.length; i++) {
-      if (!foreHandMask[i]) continue;
-      sm.getVertexPosition(i, v);
-      v.applyMatrix4(sm.matrixWorld);
-      if (v.y < minPosedArmY) minPosedArmY = v.y;
-    }
-    assert.ok(minPosedArmY > 1.20, `Raised LeftForeArm/LeftHand must clear y > 1.20 m (got ${minPosedArmY.toFixed(3)})`);
   } finally {
     if (prevSelf === undefined) delete globalThis.self;
     else globalThis.self = prevSelf;

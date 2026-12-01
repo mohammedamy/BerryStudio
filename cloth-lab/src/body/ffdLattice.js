@@ -1,6 +1,5 @@
 import * as THREE from 'three'
-import { applySkinnedTorsoEnvelope } from '../../../js/mannequin-limb-pose.js'
-import { torsoProfile } from './computeBodyDims.js'
+import { applyHumanoidFFD, isHumanoidSkinnedRig } from '../../../js/mannequin-limb-pose.js'
 import { buildHorizontalSliceMesh, computeSkinnedArmWeights, measureMeshRadiusAtHeight } from './meshFitCollisionRig.js'
 
 // WP-8.2 FFD lattice: per-body-region deformation for a loaded GLB avatar,
@@ -131,22 +130,28 @@ function measureMeshHalfWidthAtHeight(sliceMesh, y) {
 // instead of applying each region sequentially avoids the result depending
 // on REGIONS' array order wherever two bands' falloff tails overlap.
 export function applyFFDLattice(scene, dims) {
+  if (isHumanoidSkinnedRig(scene)) {
+    applyHumanoidFFD(THREE, scene, dims, { findMorphTargetFn: findMorphTarget })
+    return
+  }
   const scales = computeRegionScales(scene, dims)
   const regionY = REGIONS.map((r) => r.y(dims))
-  const torsoProf = torsoProfile(dims)
   const v = new THREE.Vector3()
   const invMatrix = new THREE.Matrix4()
+  const seenPos = new Set()
 
   scene.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry) return
     const pos = mesh.geometry.attributes.position
     if (!pos) return
-    const armWeights = computeSkinnedArmWeights(mesh)
-    const activeRegions = REGIONS.map((region) => findMorphTarget(mesh, region.morphNames) < 0)
-    if (mesh.isSkinnedMesh && armWeights && activeRegions.slice(0, 3).every(Boolean)) {
-      applySkinnedTorsoEnvelope(THREE, mesh, dims, armWeights, torsoProf)
+    if (seenPos.has(pos.array)) {
+      pos.needsUpdate = true
+      mesh.geometry.computeVertexNormals()
       return
     }
+    seenPos.add(pos.array)
+    const armWeights = computeSkinnedArmWeights(mesh)
+    const activeRegions = REGIONS.map((region) => findMorphTarget(mesh, region.morphNames) < 0)
     invMatrix.copy(mesh.matrixWorld).invert()
 
     let touched = false

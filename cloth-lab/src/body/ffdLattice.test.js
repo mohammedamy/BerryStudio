@@ -153,4 +153,75 @@ describe('applyFFDLattice', () => {
     const measuredTorso = measureMeshRadiusAtHeight(scene, waistY, zScale)
     expect(measuredTorso).toBeLessThan(torsoR * 0.85)
   })
+
+  it('grades two-legged SkinnedMesh humanoid thighs smoothly per leg without hip pinch', () => {
+    const dims = computeBodyDims({ ...WOMEN_M, hips: 112, thigh: 64, height: 172 }, 'women')
+    const torsoH = Math.max(0.45, dims.shoulderY - dims.hipY + 0.12)
+    const torsoGeo = new THREE.CylinderGeometry(0.14, 0.16, torsoH, 18, 24)
+    torsoGeo.translate(0, dims.hipY - 0.04 + torsoH * 0.5, 0)
+    const leftLegGeo = new THREE.CylinderGeometry(0.07, 0.08, dims.legLen, 14, 36)
+    leftLegGeo.translate(-0.10, dims.legLen * 0.5, 0)
+    const rightLegGeo = new THREE.CylinderGeometry(0.07, 0.08, dims.legLen, 14, 36)
+    rightLegGeo.translate(0.10, dims.legLen * 0.5, 0)
+
+    const geos = [
+      { geo: torsoGeo, boneIdx: 0 },
+      { geo: leftLegGeo, boneIdx: 1 },
+      { geo: rightLegGeo, boneIdx: 2 },
+    ]
+    const totalVerts = geos.reduce((s, g) => s + g.geo.attributes.position.count, 0)
+    const posArr = new Float32Array(totalVerts * 3)
+    const siArr = new Uint16Array(totalVerts * 4)
+    const swArr = new Float32Array(totalVerts * 4)
+    const idxArr = []
+    let vOff = 0
+    for (const { geo, boneIdx } of geos) {
+      const p = geo.attributes.position
+      posArr.set(p.array, vOff * 3)
+      for (let i = 0; i < p.count; i++) {
+        siArr[(vOff + i) * 4] = boneIdx
+        swArr[(vOff + i) * 4] = 1
+      }
+      for (let k = 0; k < geo.index.count; k++) idxArr.push(geo.index.getX(k) + vOff)
+      vOff += p.count
+    }
+
+    const merged = new THREE.BufferGeometry()
+    merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3))
+    merged.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(siArr, 4))
+    merged.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swArr, 4))
+    merged.setIndex(idxArr)
+
+    const hips = new THREE.Bone(); hips.name = 'Hips'; hips.position.set(0, dims.hipY, 0)
+    const leftUp = new THREE.Bone(); leftUp.name = 'LeftUpLeg'; leftUp.position.set(-0.10, 0, 0)
+    const rightUp = new THREE.Bone(); rightUp.name = 'RightUpLeg'; rightUp.position.set(0.10, 0, 0)
+    hips.add(leftUp, rightUp)
+
+    const skinned = new THREE.SkinnedMesh(merged, new THREE.MeshBasicMaterial())
+    skinned.add(hips)
+    skinned.bind(new THREE.Skeleton([hips, leftUp, rightUp]))
+    const scene = new THREE.Group()
+    scene.add(skinned)
+    scene.updateMatrixWorld(true)
+
+    applyFFDLattice(scene, dims)
+
+    const thighY = dims.hipY - dims.legLen * 0.24
+    const pAttr = merged.attributes.position
+    let minRightX = Infinity
+    let maxRightX = -Infinity
+    for (let i = 0; i < pAttr.count; i++) {
+      const x = pAttr.getX(i)
+      const y = pAttr.getY(i)
+      if (Math.abs(y - thighY) < 0.04 && x > 0.01) {
+        if (x < minRightX) minRightX = x
+        if (x > maxRightX) maxRightX = x
+      }
+    }
+    const gradedRightWidth = maxRightX - minRightX
+    // Target thigh=64cm -> diam ~ 0.204m; raw cylinder was 0.14m -> expanded symmetrically around +0.10m
+    expect(gradedRightWidth).toBeGreaterThan(0.175)
+    expect(gradedRightWidth).toBeLessThan(0.24)
+    expect(Math.abs(0.5 * (minRightX + maxRightX) - 0.10)).toBeLessThan(0.015)
+  })
 })

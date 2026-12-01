@@ -668,7 +668,7 @@ export function reposeBoneToWorldDirection(THREE, bone, childBone, targetDir) {
 /**
  * Bring A/T-pose humanoid GLB arms down into a garment-ready standing posture.
  */
-export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null) {
+export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetLimbs = null) {
   const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
   const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
   const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
@@ -688,7 +688,32 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null) {
     const sideSign = Math.abs(dir.x) > 0.02
       ? Math.sign(dir.x)
       : (pA.x >= 0 ? 1 : -1);
-    const target = new THREE.Vector3(sideSign * 0.10, -1.0, dir.z * 0.10);
+    const sKey = sideSign < 0 ? "-1" : "1";
+    const tArm = targetLimbs?.[`arm${sKey}`];
+    const tElbow = targetLimbs?.[`elbow${sKey}`];
+    const tHand = targetLimbs?.[`hand${sKey}`];
+    if (tArm?.getWorldPosition && tElbow?.getWorldPosition) {
+      const aW = new THREE.Vector3();
+      const eW = new THREE.Vector3();
+      tArm.getWorldPosition(aW);
+      tElbow.getWorldPosition(eW);
+      const upperTarget = eW.clone().sub(aW);
+      if (upperTarget.lengthSq() > 1e-8) {
+        const armOk = reposeBoneToWorldDirection(THREE, armBone, foreBone, upperTarget);
+        if (armOk && handBone) {
+          let lowerTarget = upperTarget;
+          if (tHand?.getWorldPosition) {
+            const hW = new THREE.Vector3();
+            tHand.getWorldPosition(hW);
+            const foreVec = hW.sub(eW);
+            if (foreVec.lengthSq() > 1e-8) lowerTarget = foreVec;
+          }
+          reposeBoneToWorldDirection(THREE, foreBone, handBone, lowerTarget);
+        }
+        return armOk;
+      }
+    }
+    const target = new THREE.Vector3(sideSign * 0.15, -1.0, dir.z * 0.10);
     const armOk = reposeBoneToWorldDirection(THREE, armBone, foreBone, target);
     if (armOk && handBone) {
       reposeBoneToWorldDirection(THREE, foreBone, handBone, target);
@@ -855,11 +880,470 @@ export function applySkinnedTorsoEnvelope(THREE, mesh, dims, armWeights, profile
 }
 
 /**
+ * Detects whether a scene is a humanoid two-legged SkinnedMesh rig (such as
+ * BerryStudio's Blender GLBs or Mixamo/VRM characters) rather than a minimal
+ * arm/cylinder test fixture.
+ */
+export function isHumanoidSkinnedRig(scene, vrmBoneNames = null) {
+  if (!scene) return false;
+  let hasSkinned = false;
+  scene.traverse((m) => {
+    if (m.isSkinnedMesh) hasSkinned = true;
+  });
+  if (!hasSkinned) return false;
+  return Boolean(findHumanoidBone(scene, "leftUpLeg", vrmBoneNames) && findHumanoidBone(scene, "rightUpLeg", vrmBoneNames));
+}
+
+export function weldSeamNormals(THREE, meshes) {
+  if (!THREE || !Array.isArray(meshes) || !meshes.length) return false;
+  const seenNorm = new Set();
+  for (let mIdx = 0; mIdx < meshes.length; mIdx++) {
+    const geo = meshes[mIdx]?.geometry;
+    if (!geo?.attributes?.position) continue;
+    const normAttr = geo.attributes.normal;
+    if (normAttr && seenNorm.has(normAttr.array)) {
+      geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(normAttr.array.length), 3));
+    }
+    geo.computeVertexNormals();
+    if (geo.attributes.normal) seenNorm.add(geo.attributes.normal.array);
+  }
+  if (meshes.length <= 1) return true;
+
+  const accum = new Map();
+  const refs = [];
+  for (let mIdx = 0; mIdx < meshes.length; mIdx++) {
+    const geo = meshes[mIdx]?.geometry;
+    const pos = geo?.attributes?.position;
+    const norm = geo?.attributes?.normal;
+    if (!pos || !norm) continue;
+    const idxAttr = geo.index;
+    const used = new Uint8Array(pos.count);
+    if (idxAttr) {
+      for (let k = 0; k < idxAttr.count; k++) used[idxAttr.getX(k)] = 1;
+    } else {
+      used.fill(1);
+    }
+    for (let i = 0; i < pos.count; i++) {
+      if (!used[i]) continue;
+      const nx = norm.getX(i);
+      const ny = norm.getY(i);
+      const nz = norm.getZ(i);
+      if (nx * nx + ny * ny + nz * nz < 1e-10) continue;
+      const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+      let slot = accum.get(key);
+      if (!slot) {
+        slot = { sx: 0, sy: 0, sz: 0, n: 0 };
+        accum.set(key, slot);
+      }
+      slot.sx += nx;
+      slot.sy += ny;
+      slot.sz += nz;
+      slot.n++;
+      refs.push({ norm, i, slot });
+    }
+  }
+  for (const slot of accum.values()) {
+    if (slot.n <= 1) continue;
+    const len = Math.hypot(slot.sx, slot.sy, slot.sz);
+    if (len > 1e-8) {
+      slot.sx /= len;
+      slot.sy /= len;
+      slot.sz /= len;
+    }
+  }
+  const dirtyNorms = new Set();
+  for (let r = 0; r < refs.length; r++) {
+    const { norm, i, slot } = refs[r];
+    if (slot.n <= 1) continue;
+    norm.setXYZ(i, slot.sx, slot.sy, slot.sz);
+    dirtyNorms.add(norm);
+  }
+  for (const norm of dirtyNorms) norm.needsUpdate = true;
+  return true;
+}
+
+/**
+ * Computes arm skin-weight exclusion and grades humanoid two-legged SkinnedMesh
+ * proportions smoothly across hip, waist, bust, shoulder, and per-leg thigh
+ * bands without crossing the pelvis or distending upper thighs.
+ */
+export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
+  if (!scene || !dims) return false;
+  scene.updateMatrixWorld(true);
+  const legLen = dims.legLen || Math.max(0.35, dims.hipY - (dims.H || 1.67) * 0.05);
+  const findMorphTargetFn = opts.findMorphTargetFn || null;
+
+  const torsoBands = [
+    {
+      name: "hip",
+      y: dims.hipY,
+      target: dims.female ? dims.hipR / 1.03 : dims.hipR,
+      morphNames: ["hip", "hips"],
+      minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
+    },
+    {
+      name: "waist",
+      y: dims.hipY + dims.span * 0.44,
+      target: dims.female ? dims.waistR / 0.86 : dims.waistR / 0.97,
+      morphNames: ["waist"],
+      minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
+    },
+    {
+      name: "bust",
+      y: dims.hipY + dims.span * 0.74,
+      target: dims.female ? dims.chestR : dims.chestR / 1.03,
+      morphNames: ["bust", "chest"],
+      minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
+    },
+  ];
+  const shoulderBand = {
+    name: "shoulder",
+    y: dims.shoulderY - dims.span * 0.03,
+    target: dims.shoulderHalf * 0.86,
+    morphNames: ["shoulder", "shoulders"],
+    minX: Infinity, maxX: -Infinity, count: 0,
+  };
+  const thighBand = {
+    name: "thigh",
+    y: dims.hipY - legLen * 0.24,
+    target: dims.thighR ? (dims.thighR / (dims.female ? 0.86 : 0.85)) : null,
+    morphNames: ["thigh", "thighs"],
+    minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
+  };
+
+  const meshList = [];
+  const v = new THREE.Vector3();
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+    meshList.push({ mesh, armW: computeSkinnedArmWeights(mesh) });
+  });
+
+  if (!meshList.length) return false;
+
+  const sampleBands = (tol) => {
+    for (const tb of torsoBands) {
+      tb.minX = Infinity; tb.maxX = -Infinity; tb.minZ = Infinity; tb.maxZ = -Infinity; tb.count = 0;
+    }
+    shoulderBand.minX = Infinity; shoulderBand.maxX = -Infinity; shoulderBand.count = 0;
+    thighBand.minX = Infinity; thighBand.maxX = -Infinity; thighBand.minZ = Infinity; thighBand.maxZ = -Infinity; thighBand.count = 0;
+    for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
+      const { mesh, armW } = meshList[mIdx];
+      const pos = mesh.geometry.attributes.position;
+      const mw = mesh.matrixWorld;
+      for (let i = 0; i < pos.count; i++) {
+        const aw = armW ? armW[i] : 0;
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+        if (aw <= 0.25) {
+          for (let b = 0; b < torsoBands.length; b++) {
+            const tb = torsoBands[b];
+            if (Math.abs(v.y - tb.y) <= tol) {
+              if (v.x < tb.minX) tb.minX = v.x;
+              if (v.x > tb.maxX) tb.maxX = v.x;
+              if (v.z < tb.minZ) tb.minZ = v.z;
+              if (v.z > tb.maxZ) tb.maxZ = v.z;
+              tb.count++;
+            }
+          }
+          if (v.x > 0.008 && Math.abs(v.y - thighBand.y) <= tol) {
+            if (v.x < thighBand.minX) thighBand.minX = v.x;
+            if (v.x > thighBand.maxX) thighBand.maxX = v.x;
+            if (v.z < thighBand.minZ) thighBand.minZ = v.z;
+            if (v.z > thighBand.maxZ) thighBand.maxZ = v.z;
+            thighBand.count++;
+          }
+        }
+        if (aw <= 0.55 && Math.abs(v.y - shoulderBand.y) <= tol) {
+          if (v.x < shoulderBand.minX) shoulderBand.minX = v.x;
+          if (v.x > shoulderBand.maxX) shoulderBand.maxX = v.x;
+          shoulderBand.count++;
+        }
+      }
+    }
+  };
+
+  sampleBands(0.018);
+  if (thighBand.count === 0 || torsoBands.some((tb) => tb.count === 0)) {
+    sampleBands(0.045);
+  }
+
+  const torsoZAspect = (name) => (
+    dims.female
+      ? (name === "bust" ? 0.74 : (name === "waist" ? 0.71 : 0.76))
+      : 0.78
+  );
+
+  for (let b = 0; b < torsoBands.length; b++) {
+    const tb = torsoBands[b];
+    if (tb.count > 0) {
+      const a = 0.5 * (tb.maxX - tb.minX);
+      const bz = 0.5 * (tb.maxZ - tb.minZ);
+      const zAspect = torsoZAspect(tb.name);
+      const norm = Math.sqrt(0.5 * (1 + zAspect * zAspect));
+      const targetX = tb.target / norm;
+      const targetZ = (tb.target * zAspect) / norm;
+      tb.scaleX = a > 1e-4 && Number.isFinite(tb.target) ? clamp(targetX / a, 0.76, 1.36) : 1;
+      tb.scaleZ = bz > 1e-4 && Number.isFinite(tb.target) ? clamp(targetZ / bz, 0.65, 1.28) : 1;
+      tb.cz = 0.5 * (tb.minZ + tb.maxZ);
+    } else {
+      tb.scaleX = 1;
+      tb.scaleZ = 1;
+      tb.cz = 0;
+    }
+  }
+
+  const sampleSlices = (tol) => {
+    const NS = 18;
+    const yBot = torsoBands[0].y - dims.span * 0.04;
+    const yTop = shoulderBand.y;
+    const rawSlices = [];
+    for (let s = 0; s <= NS; s++) {
+      rawSlices.push({
+        y: yBot + (yTop - yBot) * (s / NS),
+        minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
+      });
+    }
+    for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
+      const { mesh, armW } = meshList[mIdx];
+      const pos = mesh.geometry.attributes.position;
+      const mw = mesh.matrixWorld;
+      for (let i = 0; i < pos.count; i++) {
+        const aw = armW ? armW[i] : 0;
+        if (aw > 0.25) continue;
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+        if (v.y < yBot - tol || v.y > yTop + tol) continue;
+        for (let s = 0; s <= NS; s++) {
+          const sl = rawSlices[s];
+          if (Math.abs(v.y - sl.y) <= tol) {
+            if (v.x < sl.minX) sl.minX = v.x;
+            if (v.x > sl.maxX) sl.maxX = v.x;
+            if (v.z < sl.minZ) sl.minZ = v.z;
+            if (v.z > sl.maxZ) sl.maxZ = v.z;
+            sl.count++;
+          }
+        }
+      }
+    }
+    return { yBot, yTop, slices: rawSlices };
+  };
+
+  let denseData = sampleSlices(0.022);
+  if (denseData.slices.some((sl) => sl.count === 0)) {
+    const widen = sampleSlices(0.048);
+    for (let s = 0; s < denseData.slices.length; s++) {
+      if (denseData.slices[s].count === 0) denseData.slices[s] = widen.slices[s];
+    }
+  }
+
+  const targetOf = (tb) => {
+    const zAsp = torsoZAspect(tb.name);
+    const norm = Math.sqrt(0.5 * (1 + zAsp * zAsp));
+    return {
+      y: tb.y,
+      tx: Number.isFinite(tb.target) ? tb.target / norm : null,
+      tz: Number.isFinite(tb.target) ? (tb.target * zAsp) / norm : null,
+    };
+  };
+  const hipTargetPt = targetOf(torsoBands[0]);
+  const waistTargetPt = targetOf(torsoBands[1]);
+  const bustTargetPt = targetOf(torsoBands[2]);
+
+  const denseProfile = [];
+  const hipBandValid = torsoBands[0].count > 0 && hipTargetPt.tx !== null;
+  const waistBandValid = torsoBands[1].count > 0 && waistTargetPt.tx !== null;
+  const bustBandValid = torsoBands[2].count > 0 && bustTargetPt.tx !== null;
+
+  let bustEndSx = torsoBands[2].scaleX;
+  let bustEndSz = torsoBands[2].scaleZ;
+  if (bustBandValid && torsoBands[2].scaleX) {
+    bustEndSx = torsoBands[2].scaleX;
+    bustEndSz = torsoBands[2].scaleZ;
+  }
+
+  for (let s = 0; s < denseData.slices.length; s++) {
+    const sl = denseData.slices[s];
+    if (sl.count > 0 && hipBandValid && waistBandValid && bustBandValid) {
+      const curA = Math.max(0.02, 0.5 * (sl.maxX - sl.minX));
+      const curBz = Math.max(0.02, 0.5 * (sl.maxZ - sl.minZ));
+      const cz = 0.5 * (sl.minZ + sl.maxZ);
+      let sx, sz;
+      if (sl.y <= hipTargetPt.y) {
+        sx = torsoBands[0].scaleX;
+        sz = torsoBands[0].scaleZ;
+      } else if (sl.y <= waistTargetPt.y) {
+        const u = clamp((sl.y - hipTargetPt.y) / Math.max(1e-4, waistTargetPt.y - hipTargetPt.y), 0, 1);
+        const ue = u * u * (3 - 2 * u);
+        const tx = hipTargetPt.tx + (waistTargetPt.tx - hipTargetPt.tx) * ue;
+        const tz = hipTargetPt.tz + (waistTargetPt.tz - hipTargetPt.tz) * ue;
+        sx = clamp(tx / curA, 0.72, 1.38);
+        sz = clamp(tz / curBz, 0.65, 1.36);
+      } else if (sl.y <= bustTargetPt.y) {
+        const u = clamp((sl.y - waistTargetPt.y) / Math.max(1e-4, bustTargetPt.y - waistTargetPt.y), 0, 1);
+        const ue = u * u * (3 - 2 * u);
+        const tx = waistTargetPt.tx + (bustTargetPt.tx - waistTargetPt.tx) * ue;
+        const tz = waistTargetPt.tz + (bustTargetPt.tz - waistTargetPt.tz) * ue;
+        sx = clamp(tx / curA, 0.72, 1.38);
+        sz = clamp(tz / curBz, 0.65, 1.36);
+      } else {
+        const u = clamp((sl.y - bustTargetPt.y) / Math.max(1e-4, denseData.yTop - bustTargetPt.y), 0, 1);
+        const ue = u * u * (3 - 2 * u);
+        sx = bustEndSx + (1 + (bustEndSx - 1) * 0.30 - bustEndSx) * ue;
+        sz = bustEndSz + (1 + (bustEndSz - 1) * 0.30 - bustEndSz) * ue;
+      }
+      denseProfile.push({ y: sl.y, sx, sz, cz, ok: true });
+    } else {
+      denseProfile.push({ y: sl.y, sx: 1, sz: 1, cz: 0, ok: false });
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const next = denseProfile.map((p) => ({ ...p }));
+    for (let s = 1; s < denseProfile.length - 1; s++) {
+      if (!denseProfile[s].ok) continue;
+      next[s].sx = 0.25 * denseProfile[s - 1].sx + 0.5 * denseProfile[s].sx + 0.25 * denseProfile[s + 1].sx;
+      next[s].sz = 0.25 * denseProfile[s - 1].sz + 0.5 * denseProfile[s].sz + 0.25 * denseProfile[s + 1].sz;
+      next[s].cz = 0.25 * denseProfile[s - 1].cz + 0.5 * denseProfile[s].cz + 0.25 * denseProfile[s + 1].cz;
+    }
+    for (let s = 0; s < denseProfile.length; s++) denseProfile[s] = next[s];
+  }
+  const hasDenseTorso = denseProfile.length >= 2 && denseProfile.every((p) => p.ok);
+
+  let shoulderScale = 1;
+  if (shoulderBand.count > 0 && Number.isFinite(shoulderBand.target)) {
+    const halfW = 0.5 * (shoulderBand.maxX - shoulderBand.minX);
+    if (halfW > 1e-4) shoulderScale = clamp(shoulderBand.target / halfW, 0.82, 1.28);
+  }
+
+  let thighScale = 1;
+  let legCx = 0.10;
+  let legCz = 0;
+  if (thighBand.count > 0 && Number.isFinite(thighBand.target)) {
+    legCx = 0.5 * (thighBand.minX + thighBand.maxX);
+    legCz = 0.5 * (thighBand.minZ + thighBand.maxZ);
+    const a = 0.5 * (thighBand.maxX - thighBand.minX);
+    const bz = 0.5 * (thighBand.maxZ - thighBand.minZ);
+    const eqR = Math.sqrt(0.5 * (a * a + bz * bz));
+    if (eqR > 1e-4) thighScale = clamp(thighBand.target / eqR, 0.82, 1.32);
+  }
+
+  const TORSO_HALF = 0.145;
+  const THIGH_HALF = 0.16;
+  const falloff = (dy, hw) => {
+    const t = Math.min(1, Math.abs(dy) / hw);
+    return t >= 1 ? 0 : 0.5 * (1 + Math.cos(t * Math.PI));
+  };
+  const invMat = new THREE.Matrix4();
+  const seenPos = new Set();
+
+  for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
+    const { mesh, armW } = meshList[mIdx];
+    const pos = mesh.geometry.attributes.position;
+    if (seenPos.has(pos.array)) {
+      pos.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      continue;
+    }
+    seenPos.add(pos.array);
+    const activeTorso = torsoBands.map((tb) => !findMorphTargetFn || findMorphTargetFn(mesh, tb.morphNames) < 0);
+    const activeShoulder = !findMorphTargetFn || findMorphTargetFn(mesh, shoulderBand.morphNames) < 0;
+    const activeThigh = !findMorphTargetFn || findMorphTargetFn(mesh, thighBand.morphNames) < 0;
+    invMat.copy(mesh.matrixWorld).invert();
+    let touched = false;
+
+    for (let i = 0; i < pos.count; i++) {
+      const torsoFactor = armW ? 1 - armW[i] : 1;
+      if (torsoFactor <= 1e-4) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+
+      const useDenseTorso = hasDenseTorso && activeTorso[0] && activeTorso[1] && activeTorso[2];
+      let txNum = 0, tzNum = 0, czNum = 0, tDen = 0;
+      if (useDenseTorso) {
+        const yBot = denseData.yBot;
+        const yTop = denseData.yTop;
+        let fade = 1;
+        if (v.y < yBot) fade = falloff(yBot - v.y, 0.12);
+        else if (v.y > yTop) fade = falloff(v.y - yTop, 0.08);
+        if (fade > 0) {
+          const nSeg = denseProfile.length - 1;
+          const u = clamp(((v.y - yBot) / Math.max(1e-5, yTop - yBot)) * nSeg, 0, nSeg);
+          const k0 = Math.min(nSeg - 1, Math.floor(u));
+          const f = u - k0;
+          const p0 = denseProfile[k0];
+          const p1 = denseProfile[k0 + 1];
+          const sx = p0.sx + (p1.sx - p0.sx) * f;
+          const sz = p0.sz + (p1.sz - p0.sz) * f;
+          const cz = p0.cz + (p1.cz - p0.cz) * f;
+          txNum = fade * sx;
+          tzNum = fade * sz;
+          czNum = fade * cz;
+          tDen = fade;
+        }
+      } else {
+        for (let b = 0; b < torsoBands.length; b++) {
+          if (!activeTorso[b]) continue;
+          const w = falloff(v.y - torsoBands[b].y, TORSO_HALF);
+          if (w <= 0) continue;
+          txNum += w * torsoBands[b].scaleX;
+          tzNum += w * torsoBands[b].scaleZ;
+          czNum += w * torsoBands[b].cz;
+          tDen += w;
+        }
+      }
+
+      const wSh = activeShoulder ? falloff(v.y - shoulderBand.y, TORSO_HALF) : 0;
+
+      let wThigh = 0;
+      if (activeThigh && Math.abs(thighScale - 1) > 1e-4 && v.y < dims.hipY + 0.02) {
+        const fTh = falloff(v.y - thighBand.y, THIGH_HALF);
+        if (fTh > 0) {
+          const pelvDropU = clamp((dims.hipY + 0.02 - v.y) / 0.08, 0, 1);
+          const pelvDrop = pelvDropU * pelvDropU * (3 - 2 * pelvDropU);
+          const medU = clamp(Math.abs(v.x) / 0.025, 0, 1);
+          const med = medU * medU * (3 - 2 * medU);
+          wThigh = fTh * pelvDrop * med;
+        }
+      }
+
+      if (tDen === 0 && wSh === 0 && wThigh === 0) continue;
+      touched = true;
+
+      if (tDen > 0) {
+        const sxTorso = 1 + (txNum - tDen * 1) * torsoFactor / (useDenseTorso ? 1 : tDen);
+        const szTorso = 1 + (tzNum - tDen * 1) * torsoFactor / (useDenseTorso ? 1 : tDen);
+        const cz = czNum / tDen;
+        v.x *= sxTorso;
+        v.z = cz + (v.z - cz) * szTorso;
+      }
+      if (wSh > 0) {
+        const sLat = 1 + (shoulderScale - 1) * wSh * torsoFactor;
+        v.x *= sLat;
+      }
+      if (wThigh > 0) {
+        const sTh = 1 + (thighScale - 1) * wThigh * torsoFactor;
+        const anchorX = (v.x >= 0 ? 1 : -1) * legCx;
+        v.x = anchorX + (v.x - anchorX) * sTh;
+        v.z = legCz + (v.z - legCz) * sTh;
+      }
+
+      v.applyMatrix4(invMat);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+
+    if (touched) {
+      pos.needsUpdate = true;
+    }
+  }
+  weldSeamNormals(THREE, meshList.map((e) => e.mesh));
+  return true;
+}
+
+/**
  * Pure Three-injected FFD lattice grading so bundled or custom GLB meshes scale
  * radially/laterally to match XXS-6XL & user body measurements in 3D Preview.
  */
 export function applyFFDToGLBScene(THREE, scene, dims) {
   if (!scene || !dims) return false;
+  if (isHumanoidSkinnedRig(scene)) {
+    return applyHumanoidFFD(THREE, scene, dims);
+  }
   scene.updateMatrixWorld(true);
   const legLen = dims.legLen || Math.max(0.35, dims.hipY - (dims.H || 1.67) * 0.05);
   const regions = [
@@ -987,16 +1471,18 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
 
   const v = new THREE.Vector3();
   const invMat = new THREE.Matrix4();
-  const torsoProf = buildTorsoEnvelopeProfile(dims);
+  const seenPos = new Set();
   scene.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry) return;
     const pos = mesh.geometry.attributes?.position;
     if (!pos) return;
-    const armW = computeSkinnedArmWeights(mesh);
-    if (mesh.isSkinnedMesh && armW) {
-      applySkinnedTorsoEnvelope(THREE, mesh, dims, armW, torsoProf);
+    if (seenPos.has(pos.array)) {
+      pos.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
       return;
     }
+    seenPos.add(pos.array);
+    const armW = computeSkinnedArmWeights(mesh);
     invMat.copy(mesh.matrixWorld).invert();
     let touched = false;
     for (let i = 0; i < pos.count; i++) {

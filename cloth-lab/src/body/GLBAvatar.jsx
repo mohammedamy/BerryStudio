@@ -16,6 +16,7 @@ import {
 } from './reposeGLB'
 import { deriveMeshFitCollisionRig } from './meshFitCollisionRig'
 import { applyFFDLattice } from './ffdLattice'
+import { applyGLBSkinTone, attachGLBHeadStyling, cloneGLBMaterials } from '../../../js/human-mannequin.js'
 import { cloneGLBGeometries } from '../../../js/mannequin-limb-pose.js'
 import { isSoftwareWebGL } from '../perf/softwareGL'
 import { t } from '../i18n'
@@ -61,13 +62,36 @@ import { t } from '../i18n'
 // string instead would mean a language switch never updates an
 // already-showing banner unless SOME OTHER dependency (dims/pose/scene)
 // happened to also force the expensive scene-prep useMemo to rerun.
-export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pose = 'standing', limbPose = null, onPoseWarning, onRigReady }) {
+export default function GLBAvatar({
+  dims,
+  lang = 'en',
+  url,
+  isBundledStudio = false,
+  collisionRigRef,
+  skinColor = null,
+  hairColor = null,
+  hairStyle = null,
+  hairType = 'straight',
+  hairLength = 'natural',
+  hairHighlight = 'none',
+  headwear = 'none',
+  headwearColor = null,
+  headwearFabric = null,
+  headwearLength = null,
+  undercapColor = null,
+  niqabEyeScreen = null,
+  pose = 'standing',
+  limbPose = null,
+  onPoseWarning,
+  onRigReady,
+}) {
   // Disable Draco/Meshopt WASM decoders: all bundled GLBs are standard binary glTF
   // and production CSP disallows 'unsafe-eval' / external decoder fetches.
   const gltf = useGLTF(url, false, false)
   const { scene, animations } = gltf
   const gl = useThree((s) => s.gl)
   const softwareGL = useMemo(() => isSoftwareWebGL(gl), [gl])
+  const category = dims.female ? (dims.kid ? 'girls' : 'women') : (dims.kid ? 'boys' : 'men')
   const rootRef = useRef(null)
   const meshWarningRef = useRef(null)
   const [meshWarning, setMeshWarning] = useState(null)
@@ -76,18 +100,24 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
   const basePrepared = useMemo(() => {
     const cloned = cloneSkeleton(scene)
     cloneGLBGeometries(cloned)
+    cloneGLBMaterials(cloned)
     cloned.traverse((o) => {
       if (!o.isMesh) return
       o.castShadow = !softwareGL
       o.receiveShadow = !softwareGL
       if (softwareGL && o.material) {
-        const toFastMat = (m) => new THREE.MeshLambertMaterial({
-          color: m.color ? m.color.clone() : new THREE.Color(0xdca98e),
-          map: m.map || null,
-          transparent: Boolean(m.transparent),
-          opacity: m.opacity ?? 1,
-          side: m.side ?? THREE.FrontSide,
-        })
+        const toFastMat = (m) => {
+          const fm = new THREE.MeshLambertMaterial({
+            name: m.name || '',
+            color: m.color ? m.color.clone() : new THREE.Color(0xdca98e),
+            map: m.map || null,
+            transparent: Boolean(m.transparent),
+            opacity: m.opacity ?? 1,
+            side: m.side ?? THREE.FrontSide,
+          })
+          fm.name = m.name || ''
+          return fm
+        }
         o.material = Array.isArray(o.material) ? o.material.map(toFastMat) : toFastMat(o.material)
       }
     })
@@ -115,9 +145,53 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, dims, softwareGL])
 
+  const styledBase = useMemo(() => {
+    const { cloned, vrmBoneNames, restState, standingFixed } = basePrepared
+    if (!cloned) return basePrepared
+    if (restState) restoreGLBRestState(cloned, restState)
+    applyGLBSkinTone(THREE, cloned, skinColor)
+    if (standingFixed && (isBundledStudio || hairStyle || (headwear && headwear !== 'none'))) {
+      attachGLBHeadStyling(THREE, cloned, category, dims, {
+        skinColor,
+        hairColor,
+        hairStyle,
+        hairType,
+        hairLength,
+        hairHighlight,
+        headwear,
+        headwearColor,
+        headwearFabric,
+        headwearLength,
+        undercapColor,
+        niqabEyeScreen,
+        lowPower: softwareGL,
+        vrmBoneNames,
+      })
+    }
+    return basePrepared
+  }, [
+    basePrepared,
+    category,
+    dims,
+    isBundledStudio,
+    skinColor,
+    hairColor,
+    hairStyle,
+    hairType,
+    hairLength,
+    hairHighlight,
+    headwear,
+    headwearColor,
+    headwearFabric,
+    headwearLength,
+    undercapColor,
+    niqabEyeScreen,
+    softwareGL,
+  ])
+
   const hasCustomLimbs = hasActiveLimbPose(limbPose)
   const preparedScene = useMemo(() => {
-    const { cloned, vrmBoneNames, standingFixed, baseRig, restState, baseWarn } = basePrepared
+    const { cloned, vrmBoneNames, standingFixed, baseRig, restState, baseWarn } = styledBase
     meshWarningRef.current = baseWarn
     if (!baseRig || !restState) {
       if (collisionRigRef) collisionRigRef.current = null
@@ -141,7 +215,7 @@ export default function GLBAvatar({ dims, lang = 'en', url, collisionRigRef, pos
     }
     return cloned
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basePrepared, pose, limbPose, dims, hasCustomLimbs])
+  }, [styledBase, pose, limbPose, dims, hasCustomLimbs])
   useEffect(() => {
     if (basePrepared?.baseRig) onRigReady?.()
   }, [basePrepared, onRigReady])

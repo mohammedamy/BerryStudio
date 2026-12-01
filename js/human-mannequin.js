@@ -8,7 +8,7 @@ import {
   hexToInt,
 } from "./mannequin-styling.js";
 import { applyBlenderSculptDeltas } from "./blender-mannequin-sculpt.js";
-import { applyLimbPoseToTargets, hasActiveLimbPose } from "./mannequin-limb-pose.js";
+import { applyLimbPoseToTargets, computeSkinnedArmWeights, findHumanoidBone, hasActiveLimbPose } from "./mannequin-limb-pose.js";
 
 /* ============================================================
    Unified Lifelike Human Mannequin — BerryStudio 3D System
@@ -2164,6 +2164,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   }
 
   // Classical human mid-head eye placement (5-eye facial width proportion & layered cornea/iris realism)
+  const skipFacialFeatures = Boolean(styleOptions?.skipFacialFeatures);
   const ey = headH * (kid ? 0.014 : 0.036);
   const ex = headH * (kid ? 0.130 : 0.134);
   const eyeHalfW = headH * (kid ? 0.064 : 0.060);
@@ -2192,7 +2193,8 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   const hairBaseC = new THREE.Color(hairColor);
   const browBaseC = hairBaseC.clone().lerp(baseSkin, 0.18);
 
-  [-1, 1].forEach((s) => {
+  if (!skipFacialFeatures) {
+    [-1, 1].forEach((s) => {
     const eyeCenterX = s * ex;
     // 1. Softly shaded sclera (warm eyelid rim blend + corner shadow so sclera never reads as flat white sticker ovals)
     const scleraGeo = new THREE.SphereGeometry(eyeHalfW, 24, 16);
@@ -2399,10 +2401,11 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     headH * 0.0005,
     headH * 0.0018
   );
-  const lipMesh = new THREE.Mesh(lipGeo, lipRibbonMat);
-  lipMesh.name = "lipMesh";
-  lipMesh.castShadow = false;
-  headBone.add(lipMesh);
+    const lipMesh = new THREE.Mesh(lipGeo, lipRibbonMat);
+    lipMesh.name = "lipMesh";
+    lipMesh.castShadow = false;
+    headBone.add(lipMesh);
+  }
   void browMat; void lidMat; void lashMat; void eyeWhiteMat; void irisMat; void lipMat;
 
   // =========================================================================
@@ -6986,4 +6989,211 @@ export function buildHumanMannequin(THREE, category = "women", measurementsOrDim
     landmarks: rig.landmarks,
     mannequinMeta: preset,
   };
+}
+
+/**
+ * Clones every material inside a SkeletonUtils-cloned GLB hierarchy once so
+ * live skin-tone tinting never mutates cached glTF assets across mounts.
+ */
+export function cloneGLBMaterials(scene) {
+  if (!scene) return scene;
+  const clonedMap = new Map();
+  const cloneOne = (m) => {
+    if (!m || typeof m.clone !== "function") return m;
+    if (clonedMap.has(m)) return clonedMap.get(m);
+    const next = m.clone();
+    next.name = m.name || "";
+    clonedMap.set(m, next);
+    return next;
+  };
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    obj.material = Array.isArray(obj.material) ? obj.material.map(cloneOne) : cloneOne(obj.material);
+  });
+  return scene;
+}
+
+/**
+ * Applies a live skin-tone hex/int tint strictly to `StudioSkin` materials on
+ * BerryStudio's Blender GLBs while leaving `StudioBasewear` and external assets intact.
+ */
+export function applyGLBSkinTone(THREE, scene, skinColor) {
+  if (!THREE || !scene || skinColor == null) return false;
+  let updated = false;
+  const target = new THREE.Color(skinColor);
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      if (!m || typeof m.name !== "string") continue;
+      if (m.name === "StudioSkin" || m.name.startsWith("StudioSkin")) {
+        if (m.color && typeof m.color.copy === "function") {
+          m.color.copy(target);
+          m.needsUpdate = true;
+          updated = true;
+        }
+      }
+    }
+  });
+  return updated;
+}
+
+function disposeAttachedStyling(group) {
+  if (!group) return;
+  const mats = new Set();
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.geometry && typeof o.geometry.dispose === "function") o.geometry.dispose();
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) {
+      if (!m) continue;
+      mats.add(m);
+      if (m.map && typeof m.map.dispose === "function") m.map.dispose();
+      if (m.bumpMap && typeof m.bumpMap.dispose === "function") m.bumpMap.dispose();
+      if (m.normalMap && typeof m.normalMap.dispose === "function") m.normalMap.dispose();
+    }
+  });
+  mats.forEach((m) => typeof m.dispose === "function" && m.dispose());
+}
+
+/**
+ * Fits and attaches BerryStudio's 3D haircut & headwear geometry onto a GLB
+ * humanoid's `Head` bone using real standing mesh cranial/torso bounds.
+ */
+export function attachGLBHeadStyling(THREE, scene, category = "women", dims = null, options = {}) {
+  if (!THREE || !scene || !dims) return null;
+  const headBone = findHumanoidBone(scene, "head", options.vrmBoneNames || null);
+  if (!headBone) return null;
+
+  const prev = headBone.getObjectByName("glbHeadStyling");
+  if (prev) {
+    headBone.remove(prev);
+    disposeAttachedStyling(prev);
+  }
+
+  scene.updateMatrixWorld(true);
+  const allMeshes = [];
+  let hasStudioSkin = false;
+  scene.traverse((m) => {
+    if (!m.isMesh || !m.geometry?.attributes?.position) return;
+    const matName = Array.isArray(m.material) ? (m.material[0]?.name || "") : (m.material?.name || "");
+    const isSkinMat = matName === "StudioSkin" || matName.startsWith("StudioSkin");
+    if (isSkinMat) hasStudioSkin = true;
+    allMeshes.push({ mesh: m, isSkinMat });
+  });
+  const srcMeshes = hasStudioSkin ? allMeshes.filter((e) => e.isSkinMat) : allMeshes;
+  if (!srcMeshes.length) return null;
+
+  const v = new THREE.Vector3();
+  const minHeadYThreshold = dims.H * 0.865;
+  let mnX = Infinity, mxX = -Infinity, mxY = -Infinity, mnZ = Infinity, mxZ = -Infinity;
+  let headPts = 0;
+
+  for (const { mesh } of srcMeshes) {
+    const pos = mesh.geometry.attributes.position;
+    const armW = computeSkinnedArmWeights(mesh);
+    const mw = mesh.matrixWorld;
+    for (let i = 0; i < pos.count; i++) {
+      if (armW && armW[i] > 0.35) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      const vx = v.x - scene.position.x;
+      const vy = v.y - scene.position.y;
+      const vz = v.z - scene.position.z;
+      if (vy >= minHeadYThreshold) {
+        if (vx < mnX) mnX = vx;
+        if (vx > mxX) mxX = vx;
+        if (vy > mxY) mxY = vy;
+        if (vz < mnZ) mnZ = vz;
+        if (vz > mxZ) mxZ = vz;
+        headPts++;
+      }
+    }
+  }
+  if (!headPts) return null;
+
+  const fallbackHeadH = dims.headH || dims.H * 0.132;
+  const glbHeadH = clamp(mxY - minHeadYThreshold, fallbackHeadH * 0.90, fallbackHeadH * 1.08);
+  const glbHeadCenterX = 0.5 * (mnX + mxX);
+  const glbHeadCenterY = mxY - glbHeadH * 0.50;
+  const glbHeadCenterZ = 0.5 * (mnZ + mxZ);
+  const glbHeadWidthScale = clamp((mxX - mnX) / glbHeadH, 0.68, 0.94);
+  const glbHeadDepthScale = clamp((mxZ - mnZ) / glbHeadH, 0.78, 1.06);
+
+  const posFlat = [];
+  const idxFlat = [];
+  for (const { mesh } of allMeshes) {
+    const pos = mesh.geometry.attributes.position;
+    const idx = mesh.geometry.index;
+    const armW = computeSkinnedArmWeights(mesh);
+    const mw = mesh.matrixWorld;
+    const vOffset = Math.floor(posFlat.length / 3);
+    const keep = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const excluded = armW && armW[i] > 0.35;
+      keep[i] = excluded ? 0 : 1;
+      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      posFlat.push(
+        v.x - scene.position.x - glbHeadCenterX,
+        v.y - scene.position.y,
+        v.z - scene.position.z - glbHeadCenterZ
+      );
+    }
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    for (let t = 0; t < triCount; t++) {
+      const a = idx ? idx.getX(t * 3) : t * 3;
+      const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      if (keep[a] && keep[b] && keep[c]) {
+        idxFlat.push(vOffset + a, vOffset + b, vOffset + c);
+      }
+    }
+  }
+
+  const tempBodyGeo = new THREE.BufferGeometry();
+  tempBodyGeo.setAttribute("position", new THREE.Float32BufferAttribute(posFlat, 3));
+  if (idxFlat.length) tempBodyGeo.setIndex(idxFlat);
+
+  const anchor = new THREE.Group();
+  anchor.name = "glbHeadStyling";
+
+  populateHeadFeatures(
+    THREE,
+    anchor,
+    glbHeadH,
+    category,
+    options.hairColor ?? null,
+    tempBodyGeo,
+    glbHeadCenterY,
+    Boolean(options.lowPower),
+    options.skinColor ?? null,
+    options.hairStyle ?? null,
+    {
+      hairType: options.hairType || "straight",
+      hairLength: options.hairLength || "natural",
+      hairHighlight: options.hairHighlight || "none",
+      headwear: options.headwear || "none",
+      headwearColor: options.headwearColor ?? null,
+      headwearFabric: options.headwearFabric || null,
+      headwearLength: options.headwearLength || null,
+      undercapColor: options.undercapColor ?? null,
+      niqabEyeScreen: options.niqabEyeScreen ?? null,
+      headWidthScale: glbHeadWidthScale,
+      headDepthScale: glbHeadDepthScale,
+      dims,
+      skipFacialFeatures: true,
+    }
+  );
+  tempBodyGeo.dispose();
+
+  const anchorWorld = new THREE.Matrix4().makeTranslation(
+    scene.position.x + glbHeadCenterX,
+    scene.position.y + glbHeadCenterY,
+    scene.position.z + glbHeadCenterZ
+  );
+  const localMat = headBone.matrixWorld.clone().invert().multiply(anchorWorld);
+  localMat.decompose(anchor.position, anchor.quaternion, anchor.scale);
+  headBone.add(anchor);
+  headBone.updateMatrixWorld(true);
+  return anchor;
 }
