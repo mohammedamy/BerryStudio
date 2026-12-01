@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {
   applyLimbPoseToGLBScene,
+  computeSkinnedArmWeights,
   findHumanoidBone,
   hasActiveLimbPose,
   restoreGLBRestState,
@@ -22,8 +23,10 @@ export { hasActiveLimbPose, restoreGLBRestState, snapshotGLBRestState }
 const ARM_BONE_NAMES = {
   left: ['LeftArm', 'mixamorig:LeftArm'],
   leftFore: ['LeftForeArm', 'mixamorig:LeftForeArm'],
+  leftHand: ['LeftHand', 'mixamorig:LeftHand'],
   right: ['RightArm', 'mixamorig:RightArm'],
   rightFore: ['RightForeArm', 'mixamorig:RightForeArm'],
+  rightHand: ['RightHand', 'mixamorig:RightHand'],
 }
 // WP-8.5: only used by the `seated` pose's leg bend (see reposeSeatedLegs
 // below) — standing/apose/tpose/contrapposto only ever touch the arms,
@@ -124,8 +127,8 @@ export function resolveVRMBoneNames(gltfResult) {
 // Maps this file's internal arm/leg roles to VRM's canonical bone-name
 // vocabulary — shared by both VRM 0.x and 1.0, per the spec linked above.
 const VRM_BONE_KEYS = {
-  left: 'leftUpperArm', leftFore: 'leftLowerArm',
-  right: 'rightUpperArm', rightFore: 'rightLowerArm',
+  left: 'leftUpperArm', leftFore: 'leftLowerArm', leftHand: 'leftHand',
+  right: 'rightUpperArm', rightFore: 'rightLowerArm', rightHand: 'rightHand',
   leftUp: 'leftUpperLeg', leftLow: 'leftLowerLeg', leftFoot: 'leftFoot',
   rightUp: 'rightUpperLeg', rightLow: 'rightLowerLeg', rightFoot: 'rightFoot',
 }
@@ -199,9 +202,10 @@ function reposeBoneToDirection(bone, childBone, targetDir) {
 }
 
 // Same world-space, side-preserving trick as `standing` always used,
-// generalized to any {out, down} target (see ARM_POSE_TARGET) — `out`
-// scales the target's horizontal magnitude, `down` its vertical.
-function reposeOneArm(armBone, foreArmBone, { out, down }) {
+// generalized to any {out, down} target (see ARM_POSE_TARGET) — `sideSign`
+// keeps each arm on its anatomical side regardless of rest angle, so rest-posed
+// standing GLBs never pull inward into skirts or kink elbows.
+function reposeOneArm(armBone, foreArmBone, handBone, { out, down }) {
   const shoulderPos = new THREE.Vector3()
   const elbowPos = new THREE.Vector3()
   armBone.getWorldPosition(shoulderPos)
@@ -210,8 +214,15 @@ function reposeOneArm(armBone, foreArmBone, { out, down }) {
   const len = currentDir.length()
   if (!(len > 1e-6)) return false
   currentDir.divideScalar(len)
-  const targetDir = new THREE.Vector3(currentDir.x * out, -down, currentDir.z * RESIDUAL_LEAN)
-  return reposeBoneToDirection(armBone, foreArmBone, targetDir)
+  const sideSign = Math.abs(currentDir.x) > 0.02
+    ? Math.sign(currentDir.x)
+    : (shoulderPos.x >= 0 ? 1 : -1)
+  const targetDir = new THREE.Vector3(sideSign * out, -down, currentDir.z * RESIDUAL_LEAN)
+  const armOk = reposeBoneToDirection(armBone, foreArmBone, targetDir)
+  if (armOk && handBone) {
+    reposeBoneToDirection(foreArmBone, handBone, targetDir)
+  }
+  return armOk
 }
 
 // WP-8.5 `seated`: bends the knee via two independent bone corrections —
@@ -259,13 +270,15 @@ export function applyPoseToGLB(scene, pose = 'standing', vrmBoneNames = null) {
   const target = ARM_POSE_TARGET[pose] || ARM_POSE_TARGET.standing
   const leftArm = findBone(scene, ARM_BONE_NAMES.left, VRM_BONE_KEYS.left, vrmBoneNames)
   const leftFore = findBone(scene, ARM_BONE_NAMES.leftFore, VRM_BONE_KEYS.leftFore, vrmBoneNames)
+  const leftHand = findBone(scene, ARM_BONE_NAMES.leftHand, VRM_BONE_KEYS.leftHand, vrmBoneNames)
   const rightArm = findBone(scene, ARM_BONE_NAMES.right, VRM_BONE_KEYS.right, vrmBoneNames)
   const rightFore = findBone(scene, ARM_BONE_NAMES.rightFore, VRM_BONE_KEYS.rightFore, vrmBoneNames)
+  const rightHand = findBone(scene, ARM_BONE_NAMES.rightHand, VRM_BONE_KEYS.rightHand, vrmBoneNames)
   if (!leftArm || !leftFore || !rightArm || !rightFore) return { poseFixed: false, legPoseFixed: false }
 
-  const leftOk = reposeOneArm(leftArm, leftFore, target)
+  const leftOk = reposeOneArm(leftArm, leftFore, leftHand, target)
   const relaxedTarget = pose === 'contrapposto' ? ARM_POSE_TARGET.apose : target
-  const rightOk = reposeOneArm(rightArm, rightFore, relaxedTarget)
+  const rightOk = reposeOneArm(rightArm, rightFore, rightHand, relaxedTarget)
 
   let legPoseFixed = false
   if (pose === 'seated') {
@@ -430,6 +443,43 @@ export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = n
     updateLeg(leftUp, leftLow, leftFoot, legLatX(leftUp, leftLow) >= centerX ? 27 : 23)
   } else if (hasRightLeg) {
     updateLeg(rightUp, rightLow, rightFoot, legLatX(rightUp, rightLow) >= centerX ? 27 : 23)
+  }
+
+  // Ensure upper-thigh capsules (#23 / #27) enclose standing SkinnedMesh outer hip/thigh contours
+  const capR = (dims?.hipR || 0.16) * 0.82
+  const thighSlots = [23, 27].filter((tidx) => {
+    const c = rig[tidx]
+    return c && Math.abs(c.a[2] - c.b[2]) < 0.10 && Math.abs(c.b[1] - c.a[1]) > 0.05
+  })
+  if (thighSlots.length > 0) {
+    const tv = new THREE.Vector3()
+    scene.traverse((mesh) => {
+      if (!mesh.isSkinnedMesh || !mesh.geometry?.attributes?.position) return
+      const pos = mesh.geometry.attributes.position
+      const armW = computeSkinnedArmWeights(mesh)
+      const mw = mesh.matrixWorld
+      for (const tidx of thighSlots) {
+        const c = rig[tidx]
+        const yMin = Math.min(c.a[1], c.b[1])
+        const yMax = Math.max(c.a[1], c.b[1])
+        const sideSign = Math.sign(c.a[0]) || (tidx === 23 ? -1 : 1)
+        let maxLo = c.ra || 0
+        let maxHi = c.rb || 0
+        for (let i = 0; i < pos.count; i++) {
+          if (armW && armW[i] > 0.25) continue
+          tv.fromBufferAttribute(pos, i).applyMatrix4(mw)
+          if (tv.y < yMin || tv.y > yMax || Math.sign(tv.x) !== sideSign || Math.abs(tv.x) <= 0.01) continue
+          const t = (tv.y - c.a[1]) / (c.b[1] - c.a[1])
+          const cx = c.a[0] + (c.b[0] - c.a[0]) * t
+          const cz = c.a[2] + (c.b[2] - c.a[2]) * t
+          const d = Math.hypot(tv.x - cx, tv.z - cz) + 0.005
+          if (t <= 0.55 && d > maxLo) maxLo = d
+          if (t >= 0.45 && d > maxHi) maxHi = d
+        }
+        c.ra = Math.min(capR, maxLo)
+        c.rb = Math.min(capR, maxHi)
+      }
+    })
   }
 
   rig.pinOffset = [0, deltaY, 0]

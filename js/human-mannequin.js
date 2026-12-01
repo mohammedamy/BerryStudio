@@ -346,13 +346,13 @@ export function createHumanSkinMaterial(THREE, category, customColor, lowPower =
   return new THREE.MeshPhysicalMaterial({
     color,
     vertexColors: true,
-    roughness: 0.64,
+    roughness: 0.76,
     roughnessMap: roughnessMap || null,
     bumpMap: bumpMap || null,
-    bumpScale: bumpMap ? 0.00050 : 0,
+    bumpScale: bumpMap ? 0.00024 : 0,
     metalness: 0.0,
     clearcoat: 0.0,
-    envMapIntensity: 0.48,
+    envMapIntensity: 0.22,
     sheen: 0.0,
     transparent: false,
     opacity: 1.0,
@@ -1296,11 +1296,11 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   const neckSpan = Math.max(H * 0.025, neckTopY - shoulderY);
   const headCenterY = neckTopY + headH * 0.50;
 
-  // Smooth equilateral anterior azimuth (d(phi)/d(theta) >= 0.74 -> zero sliver triangles & zero x=0 normal crease!)
+  // Smooth equilateral anterior azimuth concentrating ~1.7x facial resolution without x=0 crease
   function headAzimuth(k, frontFocus) {
     const wrapped = k <= 24 ? k : k - 48; // (-24 .. +24]
     const theta = (2 * Math.PI * wrapped) / 48;
-    return theta - frontFocus * 0.26 * Math.sin(theta);
+    return theta - frontFocus * (0.42 * Math.sin(theta) + 0.07 * Math.sin(2 * theta));
   }
 
   function superGauss(x, center, halfW, power = 2.4) {
@@ -1310,9 +1310,9 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
   const neckSpecs = [
     // [ny, nrx, nrz, zShift, sw, focus]
-    [shoulderY + neckSpan * 0.46, neckR * 1.09, neckR * 1.06, 0.002, 0.42, 0.25],
-    [shoulderY + neckSpan * 0.70, neckR * 0.97, neckR * 0.99, 0.004, 0.30, 0.55],
-    [shoulderY + neckSpan * 0.91, neckR * 0.91, neckR * 0.95, 0.006, 0.20, 0.82],
+    [shoulderY + neckSpan * 0.46, neckR * 0.99, neckR * 0.98, 0.002, 0.42, 0.25],
+    [shoulderY + neckSpan * 0.70, neckR * 0.91, neckR * 0.93, 0.004, 0.30, 0.55],
+    [shoulderY + neckSpan * 0.91, neckR * 0.87, neckR * 0.90, 0.006, 0.20, 0.82],
   ];
 
   // Two naturally sloped trapezius / supraclavicular rings rise ~15-18 deg from sloped acromion up to side of neck!
@@ -1325,8 +1325,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       const bx0 = positions[baseVid], by0 = positions[baseVid + 1], bz0 = positions[baseVid + 2];
       const phi = headAzimuth(k, 0.14 * trapFrac);
       const cosP = Math.cos(phi);
-      const tx = neckR * (trapFrac < 0.5 ? 1.24 : 1.13) * Math.sin(phi);
-      const tz = 0.002 + neckR * 1.06 * cosP - 0.0018 * Math.max(0, cosP) * Math.sin(Math.abs(phi) * 1.6) * (1 - trapFrac);
+      const tx = neckR * (trapFrac < 0.5 ? 1.10 : 1.02) * Math.sin(phi);
+      const tz = 0.002 + neckR * 0.98 * cosP - 0.0018 * Math.max(0, cosP) * Math.sin(Math.abs(phi) * 1.6) * (1 - trapFrac);
       const x = bx0 * (1 - trapFrac) + tx * trapFrac;
       // Natural slightly concave human trapezius slope from acromion up to side of neck
       const trapArch = Math.pow(trapFrac, 0.92);
@@ -1383,24 +1383,24 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
   const headSlices = [
     // [yFrac, craniumFrac, sw]
-    [-0.485, 0.370, 0.26], // upper throat / hyoid junction
-    [-0.445, 0.382, 0.24], // smooth submental transition
-    [-0.425, 0.387, 0.24], // smoothed sub-chin pad blend
-    [-0.405, 0.390, 0.20], // chin (menton) rounded pad
-    [-0.348, 0.396, 0.09], // mentolabial hollow & anterior jaw taper
-    [-0.285, 0.400, 0.09], // lower lip cushion & gonial mandibular angle
-    [-0.238, 0.403, 0.08], // oral rima / mouth corners
-    [-0.196, 0.405, 0.08], // upper lip Cupid's bow & philtrum
-    [-0.158, 0.407, 0.08], // subnasale / columella septum beneath nose
-    [-0.125, 0.409, 0.08], // pronasale rounded nasal tip & nostril alae
-    [-0.075, 0.411, 0.08], // mid nasal dorsum & malar cheeks
-    [-0.020, 0.412, 0.08], // upper nasal bridge & infraorbital rim
-    [0.036, 0.412, 0.08], // almond eyes & nasion root
-    [0.092, 0.413, 0.09], // supraorbital brow arch & glabella
-    [0.175, 0.410, 0.10], // frontal forehead
-    [0.280, 0.390, 0.11], // upper forehead / trichion
-    [0.380, 0.332, 0.12], // parietal cranial vault
-    [0.460, 0.212, 0.14], // crown arch
+    [-0.485, 0.370, 0.24], // upper throat / hyoid junction
+    [-0.445, 0.382, 0.20], // smooth submental transition
+    [-0.425, 0.387, 0.18], // smoothed sub-chin pad blend
+    [-0.405, 0.390, 0.12], // chin (menton) rounded pad
+    [-0.348, 0.396, 0.020], // mentolabial hollow & anterior jaw taper
+    [-0.285, 0.400, 0.020], // lower lip cushion & gonial mandibular angle
+    [-0.238, 0.403, 0.020], // oral rima / mouth corners
+    [-0.196, 0.405, 0.020], // upper lip Cupid's bow & philtrum
+    [-0.158, 0.407, 0.020], // subnasale / columella septum beneath nose
+    [-0.125, 0.409, 0.020], // pronasale rounded nasal tip & nostril alae
+    [-0.075, 0.411, 0.020], // mid nasal dorsum & malar cheeks
+    [-0.020, 0.412, 0.020], // upper nasal bridge & infraorbital rim
+    [0.036, 0.412, 0.020], // almond eyes & nasion root
+    [0.092, 0.413, 0.030], // supraorbital brow arch & glabella
+    [0.175, 0.410, 0.08], // frontal forehead
+    [0.280, 0.390, 0.10], // upper forehead / trichion
+    [0.380, 0.332, 0.11], // parietal cranial vault
+    [0.460, 0.212, 0.12], // crown arch
   ];
 
   const jawSlopeRise = category === "men" ? 0.138 : (kid ? 0.170 : 0.158);
@@ -1447,8 +1447,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       dz += browAmp * bumpWindow(yLocal, headH * 0.090, headH * 0.048) * superGauss(phi, 0, 0.56, 2.6);
       dz -= headH * 0.004 * bumpWindow(yLocal, headH * 0.046, headH * 0.032) * superGauss(phi, 0, 0.20, 2.6);
 
-      // 2. Gently recessed almond orbital eye sockets
-      const orbitAmp = -headH * 0.009;
+      // 2. Recessed almond orbital eye sockets
+      const orbitAmp = -headH * 0.0135;
       const orbitLobe = superGauss(phi, 0.37, 0.19, 2.2) + superGauss(phi, -0.37, 0.19, 2.2);
       dz += orbitAmp * bumpWindow(yLocal, headH * 0.036, headH * 0.044) * orbitLobe;
 
@@ -1626,8 +1626,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
         }
         // Subtle upturned oral rima parting crease & gentle corner smile dimple
         const rimaCrease = bumpWindow(yHead, mouthYRel + smileRiseV - headH * 0.002, headH * 0.011) * bumpWindow(absPhiF, 0, 0.30);
-        const cornerAO = bumpWindow(yHead, mouthYRel + smileAmpV * 0.90, headH * 0.018) * bumpWindow(absPhiF, 0.28, 0.065) * 0.045;
-        cr -= 0.095 * rimaCrease + cornerAO; cg -= 0.115 * rimaCrease + cornerAO; cb -= 0.115 * rimaCrease + cornerAO;
+        const cornerAO = bumpWindow(yHead, mouthYRel + smileAmpV * 0.90, headH * 0.018) * bumpWindow(absPhiF, 0.28, 0.065) * 0.018;
+        cr -= 0.022 * rimaCrease + cornerAO; cg -= 0.028 * rimaCrease + cornerAO; cb -= 0.028 * rimaCrease + cornerAO;
 
         // Soft orbital socket + under-brow + subnasale AO depth
         const orbitAO = bumpWindow(yHead, headH * 0.038, headH * 0.052) * bumpWindow(absPhiF, 0.37, 0.22);
@@ -1638,9 +1638,9 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       // Submental jawline & neck-base ambient shadow
       const jawAO = bumpWindow(yHead, -headH * 0.46, headH * 0.11) * smoothstep(0.3, -0.05, z / headH);
       const earWarm = bumpWindow(yHead, -headH * 0.03, headH * 0.11) * bumpWindow(Math.abs(x), headH * 0.32, headH * 0.09);
-      cr += 0.025 * earWarm - 0.020 * jawAO;
-      cg -= 0.035 * earWarm + 0.024 * jawAO;
-      cb -= 0.040 * earWarm + 0.026 * jawAO;
+      cr += 0.025 * earWarm - 0.007 * jawAO;
+      cg -= 0.035 * earWarm + 0.009 * jawAO;
+      cb -= 0.040 * earWarm + 0.010 * jawAO;
     } else if (y < shoulderY + span * 0.04 && y > hipY * 0.25) {
       // 2. Subtle anatomical subsurface warmth on clavicles, palms/knuckles, scapulae, knees & ankles
       const clavicle = bumpWindow(y, shoulderY - span * 0.02, span * 0.08) * bumpWindow(Math.abs(x), shoulderHalf * 0.45, shoulderHalf * 0.38) * Math.max(0, z / (chestR || 0.15));
@@ -2167,11 +2167,11 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   const ey = headH * (kid ? 0.014 : 0.036);
   const ex = headH * (kid ? 0.130 : 0.134);
   const eyeHalfW = headH * (kid ? 0.064 : 0.060);
-  const eyeHalfH = headH * (kid ? 0.032 : 0.029);
+  const eyeHalfH = headH * (kid ? 0.028 : 0.0255);
 
   const scleraVertMat = lowPower
     ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 48, specular: 0x3a3a3a })
-    : new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, clearcoat: 0.35, clearcoatRoughness: 0.18 });
+    : new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, clearcoat: 0.12, clearcoatRoughness: 0.24 });
   const irisVertMat = lowPower
     ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 72, specular: 0x555555 })
     : new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.18, clearcoat: 0.65, clearcoatRoughness: 0.10 });
@@ -2224,7 +2224,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     headBone.add(caruncle);
 
     // 2. High-detail radially shaded Iris strictly in front of sclera peak Z (zero sclera occlusion!)
-    const irisR = headH * (kid ? 0.031 : 0.0295);
+    const irisR = headH * (kid ? 0.033 : 0.0315);
     const irisCx = eyeCenterX * 0.98;
     const irisCy = ey + headH * 0.0015;
     const irisGeo = new THREE.SphereGeometry(irisR, 24, 16);
@@ -2274,12 +2274,12 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     // 3. Glossy specular cornea catchlights strictly in front of pupil & iris
     const gx = irisCx + headH * 0.0068;
     const gy = irisCy + headH * 0.0068;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0044, 8, 8), glintMat);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0028, 8, 8), glintMat);
     glint.position.set(gx, gy, sampleHeadFrontZ(gx, gy) + headH * 0.0086);
     headBone.add(glint);
     const gx2 = irisCx - headH * 0.0052;
     const gy2 = irisCy - headH * 0.0042;
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0022, 6, 6), glintMat);
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0014, 6, 6), glintMat);
     glint2.position.set(gx2, gy2, sampleHeadFrontZ(gx2, gy2) + headH * 0.0084);
     headBone.add(glint2);
 
@@ -2289,7 +2289,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const lid2x = s * (ex + eyeHalfW * 1.04), lid2y = ey + (female ? eyeHalfH * 0.14 : eyeHalfH * 0.05);
     const lashRibbonGeo = createConformedRibbonGeo(
       [[lid0x, lid0y, 0], [lid1x, lid1y, 0], [lid2x, lid2y, 0]],
-      (u) => headH * (female ? 0.0044 : 0.0032) * Math.pow(Math.sin(Math.PI * u), 0.7),
+      (u) => headH * (female ? 0.0054 : 0.0038) * Math.pow(Math.sin(Math.PI * u), 0.7),
       (_u, v) => {
         const edgeFade = 1 - 0.15 * v;
         return [0.09 * edgeFade, 0.06 * edgeFade, 0.05 * edgeFade];

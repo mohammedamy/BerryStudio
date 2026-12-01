@@ -1,6 +1,9 @@
 import * as THREE from 'three'
+import { computeSkinnedArmWeights } from '../../../js/mannequin-limb-pose.js'
 import { torsoProfile } from './computeBodyDims.js'
 import { deriveCollisionRig } from './collisionRig.js'
+
+export { computeSkinnedArmWeights }
 
 // WP-8.3 (plan's own numbering: WP-8 item 3) — mesh-fit collision rig for a
 // loaded GLB avatar: measure the ACTUAL mesh surface at known heights
@@ -28,7 +31,7 @@ const FAR_DISTANCE = 3 // meters — comfortably outside any human torso radius
 // one target height in `heights`. Raycasting this tiny non-skinned triangle
 // subset instead of traversing a 50k+ tri SkinnedMesh per ray avoids CPU bone
 // skinning on every sample (~700x faster, identical bind-pose intersection).
-export function buildHorizontalSliceMesh(scene, heights) {
+export function buildHorizontalSliceMesh(scene, heights, { excludeArmSkin = true } = {}) {
   if (!scene || !Array.isArray(heights) || heights.length === 0) return null
   scene.updateMatrixWorld(true)
   let minTargetY = Infinity
@@ -48,6 +51,7 @@ export function buildHorizontalSliceMesh(scene, heights) {
   const v2 = new THREE.Vector3()
   scene.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return
+    const armW = excludeArmSkin ? computeSkinnedArmWeights(mesh) : null
     const pos = mesh.geometry.attributes.position
     const idx = mesh.geometry.index
     const mw = mesh.matrixWorld
@@ -56,6 +60,7 @@ export function buildHorizontalSliceMesh(scene, heights) {
       const i0 = idx ? idx.getX(t * 3) : t * 3
       const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1
       const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2
+      if (armW && (armW[i0] > 0.25 || armW[i1] > 0.25 || armW[i2] > 0.25)) continue
       v0.fromBufferAttribute(pos, i0).applyMatrix4(mw)
       v1.fromBufferAttribute(pos, i1).applyMatrix4(mw)
       v2.fromBufferAttribute(pos, i2).applyMatrix4(mw)
@@ -150,5 +155,41 @@ export function deriveMeshFitCollisionRig(scene, dims, { formulaRig = deriveColl
     if (measuredR[i] !== null) seg.ra = measuredR[i]
     if (measuredR[i + 1] !== null) seg.rb = measuredR[i + 1]
   }
+
+  // Ensure every torso segment capsule (evaluated elliptically via zScale in
+  // ClothSimulation) strictly encloses all non-arm vertices of any SkinnedMesh.
+  const v = new THREE.Vector3()
+  scene.traverse((mesh) => {
+    if (!mesh.isSkinnedMesh || !mesh.geometry?.attributes?.position) return
+    const pos = mesh.geometry.attributes.position
+    const armW = computeSkinnedArmWeights(mesh)
+    const mw = mesh.matrixWorld
+    const segCount = formulaProfile.length - 1
+    const maxLo = new Float32Array(segCount)
+    const maxHi = new Float32Array(segCount)
+    for (let i = 0; i < pos.count; i++) {
+      if (armW && armW[i] > 0.25) continue
+      v.fromBufferAttribute(pos, i).applyMatrix4(mw)
+      const er = Math.hypot(v.x, v.z / zScale) + 0.006
+      for (let s = 0; s < segCount; s++) {
+        const y0 = formulaProfile[s][1]
+        const y1 = formulaProfile[s + 1][1]
+        if (v.y < y0 - 0.015 || v.y > y1 + 0.015) continue
+        const t = (v.y - y0) / Math.max(1e-4, y1 - y0)
+        if (t <= 0.55 && er > maxLo[s]) maxLo[s] = er
+        if (t >= 0.45 && er > maxHi[s]) maxHi[s] = er
+      }
+    }
+    for (let s = 0; s < segCount; s++) {
+      if (maxLo[s] > 0) rig[s].ra = Math.max(rig[s].ra, maxLo[s])
+      if (maxHi[s] > 0) rig[s].rb = Math.max(rig[s].rb, maxHi[s])
+    }
+    for (let s = 0; s < segCount - 1; s++) {
+      const sharedR = Math.max(rig[s].rb, rig[s + 1].ra)
+      rig[s].rb = sharedR
+      rig[s + 1].ra = sharedR
+    }
+  })
+
   return rig
 }

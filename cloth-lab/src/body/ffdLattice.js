@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { buildHorizontalSliceMesh, measureMeshRadiusAtHeight } from './meshFitCollisionRig.js'
+import { applySkinnedTorsoEnvelope } from '../../../js/mannequin-limb-pose.js'
+import { torsoProfile } from './computeBodyDims.js'
+import { buildHorizontalSliceMesh, computeSkinnedArmWeights, measureMeshRadiusAtHeight } from './meshFitCollisionRig.js'
 
 // WP-8.2 FFD lattice: per-body-region deformation for a loaded GLB avatar,
 // so its VISIBLE shape — not just the collision rig (meshFitCollisionRig.js)
@@ -65,13 +67,21 @@ function findMorphTarget(mesh, names) {
 // WIDTH is the measurement that actually matters there, not circumference.
 function computeRegionScales(scene, dims) {
   const heights = REGIONS.map((region) => region.y(dims))
-  const sliceMesh = buildHorizontalSliceMesh(scene, heights)
+  const radialHeights = []
+  const lateralHeights = []
+  for (let i = 0; i < REGIONS.length; i++) {
+    if (REGIONS[i].axis === 'lateral') lateralHeights.push(heights[i])
+    else radialHeights.push(heights[i])
+  }
+  const torsoSliceMesh = buildHorizontalSliceMesh(scene, radialHeights, { excludeArmSkin: true })
+  const shoulderSliceMesh = buildHorizontalSliceMesh(scene, lateralHeights, { excludeArmSkin: false })
   const scales = {}
   try {
     for (let i = 0; i < REGIONS.length; i++) {
       const region = REGIONS[i]
       const y = heights[i]
       const target = dims[region.dimsKey]
+      const sliceMesh = region.axis === 'lateral' ? shoulderSliceMesh : torsoSliceMesh
       const measured = !sliceMesh
         ? null
         : region.axis === 'lateral'
@@ -80,9 +90,13 @@ function computeRegionScales(scene, dims) {
       scales[region.name] = measured && measured > 1e-4 ? target / measured : 1
     }
   } finally {
-    if (sliceMesh) {
-      sliceMesh.geometry?.dispose()
-      sliceMesh.material?.dispose()
+    if (torsoSliceMesh) {
+      torsoSliceMesh.geometry?.dispose()
+      torsoSliceMesh.material?.dispose()
+    }
+    if (shoulderSliceMesh) {
+      shoulderSliceMesh.geometry?.dispose()
+      shoulderSliceMesh.material?.dispose()
     }
   }
   return scales
@@ -119,6 +133,7 @@ function measureMeshHalfWidthAtHeight(sliceMesh, y) {
 export function applyFFDLattice(scene, dims) {
   const scales = computeRegionScales(scene, dims)
   const regionY = REGIONS.map((r) => r.y(dims))
+  const torsoProf = torsoProfile(dims)
   const v = new THREE.Vector3()
   const invMatrix = new THREE.Matrix4()
 
@@ -126,11 +141,18 @@ export function applyFFDLattice(scene, dims) {
     if (!mesh.isMesh || !mesh.geometry) return
     const pos = mesh.geometry.attributes.position
     if (!pos) return
-    invMatrix.copy(mesh.matrixWorld).invert()
+    const armWeights = computeSkinnedArmWeights(mesh)
     const activeRegions = REGIONS.map((region) => findMorphTarget(mesh, region.morphNames) < 0)
+    if (mesh.isSkinnedMesh && armWeights && activeRegions.slice(0, 3).every(Boolean)) {
+      applySkinnedTorsoEnvelope(THREE, mesh, dims, armWeights, torsoProf)
+      return
+    }
+    invMatrix.copy(mesh.matrixWorld).invert()
 
     let touched = false
     for (let i = 0; i < pos.count; i++) {
+      const torsoFactor = armWeights ? 1 - armWeights[i] : 1
+      if (torsoFactor <= 1e-4) continue
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
 
       let radialNum = 0, radialDen = 0, lateralNum = 0, lateralDen = 0
@@ -144,8 +166,8 @@ export function applyFFDLattice(scene, dims) {
       }
       if (radialDen === 0 && lateralDen === 0) continue
       touched = true
-      if (radialDen > 0) { const s = radialNum / radialDen; v.x *= s; v.z *= s }
-      if (lateralDen > 0) { v.x *= lateralNum / lateralDen }
+      if (radialDen > 0) { const s = 1 + (radialNum / radialDen - 1) * torsoFactor; v.x *= s; v.z *= s }
+      if (lateralDen > 0) { const s = 1 + (lateralNum / lateralDen - 1) * torsoFactor; v.x *= s }
       v.applyMatrix4(invMatrix)
       pos.setXYZ(i, v.x, v.y, v.z)
     }

@@ -140,8 +140,8 @@ test('Cloth Lab full screen demonstration mode expands across full viewport and 
   // Exit full screen via the stage button and verify normal layout returns.
   await root.getByTestId('cl-fullscreen-stage-btn').click();
   await expect(root).not.toHaveClass(/is-fullscreen/);
+  await expect.poll(async () => (await root.boundingBox())?.y ?? 0).toBeGreaterThan(40);
   const restoredBox = await root.boundingBox();
-  expect(restoredBox.y).toBeGreaterThan(40);
   expect(restoredBox.width).toBeLessThan(1200);
 
   // Enter again via header button and verify Escape key exits full screen.

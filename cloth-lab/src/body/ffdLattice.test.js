@@ -80,4 +80,77 @@ describe('applyFFDLattice', () => {
     const measured = measureMeshRadiusAtHeight(scene, dims.hipY, zScale)
     expect(measured).toBeCloseTo(narrowR, 1) // close to untouched — the fast-path deferred hip itself to the morph target
   })
+
+  it('excludes standing-bind-pose hanging arms from torso slicing and preserves arm vertices under FFD', () => {
+    const dims = computeBodyDims(WOMEN_M, 'women')
+    const waistY = dims.hipY + dims.span * 0.44
+    const torsoR = dims.waistR * 1.45
+
+    // Build a single SkinnedMesh combining a wide torso cylinder (weighted to Spine, bone 0)
+    // and hanging left/right arm cylinders at |x| = torsoR + 0.08 (weighted to LeftForeArm/RightForeArm, bones 1/2).
+    const torsoGeo = new THREE.CylinderGeometry(torsoR, torsoR, dims.H + 0.4, 20, 24)
+    torsoGeo.translate(0, (dims.H + 0.4) * 0.5, 0)
+    const armOffset = torsoR + 0.08
+    const leftArmGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.5, 10, 12)
+    leftArmGeo.translate(-armOffset, waistY, 0)
+    const rightArmGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.5, 10, 12)
+    rightArmGeo.translate(armOffset, waistY, 0)
+
+    const geos = [
+      { geo: torsoGeo, boneIdx: 0 },
+      { geo: leftArmGeo, boneIdx: 1 },
+      { geo: rightArmGeo, boneIdx: 2 },
+    ]
+    const totalVerts = geos.reduce((sum, g) => sum + g.geo.attributes.position.count, 0)
+    const posArr = new Float32Array(totalVerts * 3)
+    const siArr = new Uint16Array(totalVerts * 4)
+    const swArr = new Float32Array(totalVerts * 4)
+    const idxArr = []
+    let vOff = 0
+    for (const { geo, boneIdx } of geos) {
+      const p = geo.attributes.position
+      posArr.set(p.array, vOff * 3)
+      for (let i = 0; i < p.count; i++) {
+        siArr[(vOff + i) * 4] = boneIdx
+        swArr[(vOff + i) * 4] = 1
+      }
+      const gi = geo.index
+      for (let k = 0; k < gi.count; k++) idxArr.push(gi.getX(k) + vOff)
+      vOff += p.count
+    }
+
+    const merged = new THREE.BufferGeometry()
+    merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3))
+    merged.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(siArr, 4))
+    merged.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swArr, 4))
+    merged.setIndex(idxArr)
+
+    const spine = new THREE.Bone(); spine.name = 'Spine'
+    const leftFore = new THREE.Bone(); leftFore.name = 'LeftForeArm'; leftFore.position.set(-armOffset, waistY, 0)
+    const rightFore = new THREE.Bone(); rightFore.name = 'RightForeArm'; rightFore.position.set(armOffset, waistY, 0)
+    spine.add(leftFore, rightFore)
+
+    const skinned = new THREE.SkinnedMesh(merged, new THREE.MeshBasicMaterial())
+    skinned.add(spine)
+    skinned.bind(new THREE.Skeleton([spine, leftFore, rightFore]))
+    const scene = new THREE.Group()
+    scene.add(skinned)
+    scene.updateMatrixWorld(true)
+
+    const torsoCount = torsoGeo.attributes.position.count
+    const armStart = torsoCount
+    const armEnd = armStart + leftArmGeo.attributes.position.count
+    const origArmX = Float32Array.from({ length: armEnd - armStart }, (_, k) => merged.attributes.position.getX(armStart + k))
+
+    applyFFDLattice(scene, dims)
+
+    // LeftForeArm vertices must remain completely unshifted (< 1e-5 m)
+    for (let k = 0; k < origArmX.length; k++) {
+      expect(Math.abs(merged.attributes.position.getX(armStart + k) - origArmX[k])).toBeLessThan(1e-5)
+    }
+    // Torso waist itself must still grade inward toward dims.waistR (ignoring the outer arm cylinders!)
+    const zScale = dims.female ? 0.72 : 0.78
+    const measuredTorso = measureMeshRadiusAtHeight(scene, waistY, zScale)
+    expect(measuredTorso).toBeLessThan(torsoR * 0.85)
+  })
 })

@@ -671,11 +671,13 @@ export function reposeBoneToWorldDirection(THREE, bone, childBone, targetDir) {
 export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null) {
   const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
   const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
+  const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
   const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
   const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
+  const rightHand = findHumanoidBone(scene, "rightHand", vrmBoneNames);
   if (!leftArm || !leftFore || !rightArm || !rightFore) return false;
 
-  const reposeArm = (armBone, foreBone) => {
+  const reposeArm = (armBone, foreBone, handBone) => {
     const pA = new THREE.Vector3();
     const pF = new THREE.Vector3();
     armBone.getWorldPosition(pA);
@@ -683,12 +685,173 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null) {
     const dir = pF.sub(pA);
     if (!(dir.lengthSq() > 1e-10)) return false;
     dir.normalize();
-    const target = new THREE.Vector3(dir.x * 0.10, -1.0, dir.z * 0.10);
-    return reposeBoneToWorldDirection(THREE, armBone, foreBone, target);
+    const sideSign = Math.abs(dir.x) > 0.02
+      ? Math.sign(dir.x)
+      : (pA.x >= 0 ? 1 : -1);
+    const target = new THREE.Vector3(sideSign * 0.10, -1.0, dir.z * 0.10);
+    const armOk = reposeBoneToWorldDirection(THREE, armBone, foreBone, target);
+    if (armOk && handBone) {
+      reposeBoneToWorldDirection(THREE, foreBone, handBone, target);
+    }
+    return armOk;
   };
 
   scene.updateMatrixWorld(true);
-  return reposeArm(leftArm, leftFore) && reposeArm(rightArm, rightFore);
+  return reposeArm(leftArm, leftFore, leftHand) && reposeArm(rightArm, rightFore, rightHand);
+}
+
+const ARM_SKIN_BONE_RE = /arm|forearm|hand|wrist|finger|thumb|index|middle|ring|pinky/i;
+
+export function computeSkinnedArmWeights(mesh) {
+  if (
+    !mesh?.isSkinnedMesh
+    || !mesh.skeleton?.bones
+    || !mesh.geometry?.attributes?.skinIndex
+    || !mesh.geometry?.attributes?.skinWeight
+  ) {
+    return null;
+  }
+  const isArmBone = mesh.skeleton.bones.map((b) => ARM_SKIN_BONE_RE.test(b?.name || ""));
+  if (!isArmBone.some(Boolean)) return null;
+  const si = mesh.geometry.attributes.skinIndex;
+  const sw = mesh.geometry.attributes.skinWeight;
+  const out = new Float32Array(si.count);
+  for (let i = 0; i < si.count; i++) {
+    let w = 0;
+    for (let k = 0; k < 4; k++) {
+      const bw = sw.getComponent(i, k);
+      if (bw > 0 && isArmBone[si.getComponent(i, k)]) w += bw;
+    }
+    out[i] = Math.min(1, w);
+  }
+  return out;
+}
+
+export function buildTorsoEnvelopeProfile(dims) {
+  const { hipR, waistR, chestR, hipY, shoulderY, span, female } = dims;
+  const neckR = dims.neckR || chestR * 0.35;
+  return [
+    [hipR * 0.55, hipY - span * 0.16],
+    [hipR * 0.98, hipY],
+    [hipR, hipY + span * 0.05],
+    [hipR * 0.94, hipY + span * 0.22],
+    [waistR, hipY + span * 0.44],
+    [waistR * 1.07, hipY + span * 0.58],
+    [chestR * (female ? 0.98 : 1.02), hipY + span * 0.76],
+    [chestR * (female ? 0.9 : 1.06), shoulderY - span * 0.03],
+    [neckR * 1.15, shoulderY + span * 0.02],
+  ];
+}
+
+/**
+ * Fits a humanoid SkinnedMesh torso smoothly into its graded elliptical
+ * garment envelope (with Z-center alignment and zero disturbance to arms,
+ * hands, knees, or head) so tailored garments drape with zero poke-through.
+ */
+export function applySkinnedTorsoEnvelope(THREE, mesh, dims, armWeights, profile) {
+  const pos = mesh?.geometry?.attributes?.position;
+  if (!pos || !dims || !armWeights || !Array.isArray(profile) || profile.length < 2) return false;
+
+  const zScale = dims.female ? 0.72 : 0.78;
+  const legLen = dims.legLen || Math.max(0.35, dims.hipY - (dims.H || 1.67) * 0.05);
+  const yStart = dims.hipY - legLen * 0.28;
+  const yEnd = dims.shoulderY - dims.span * 0.01;
+  if (!(yEnd > yStart + 0.05)) return false;
+
+  const interpProfileR = (y) => {
+    if (y <= profile[0][1]) {
+      const t = clamp((dims.hipY - y) / Math.max(0.05, legLen * 0.30), 0, 1);
+      return dims.hipR * (1 - 0.20 * t);
+    }
+    for (let k = 0; k < profile.length - 1; k++) {
+      const [r0, y0] = profile[k];
+      const [r1, y1] = profile[k + 1];
+      if (y >= y0 && y <= y1) {
+        const t = (y - y0) / Math.max(1e-5, y1 - y0);
+        return r0 + (r1 - r0) * t;
+      }
+    }
+    return profile[profile.length - 1][0];
+  };
+
+  const N = 20;
+  const v = new THREE.Vector3();
+  const slices = [];
+  for (let s = 0; s <= N; s++) {
+    const sy = yStart + (yEnd - yStart) * (s / N);
+    const rTarget = interpProfileR(sy) * 0.92;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, cnt = 0;
+    for (let i = 0; i < pos.count; i++) {
+      if (armWeights[i] > 0.25) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(v.y - sy) > 0.028) continue;
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.z < minZ) minZ = v.z;
+      if (v.z > maxZ) maxZ = v.z;
+      cnt++;
+    }
+    if (!cnt) {
+      slices.push({ y: sy, cz: 0, sx: 1, sz: 1 });
+      continue;
+    }
+    const cz = 0.5 * (minZ + maxZ);
+    const hx = Math.max(0.02, Math.abs(minX), Math.abs(maxX));
+    const hz = Math.max(0.02, 0.5 * (maxZ - minZ));
+    slices.push({
+      y: sy,
+      cz,
+      sx: clamp(rTarget / hx, 0.45, 1.22),
+      sz: clamp((rTarget * zScale) / hz, 0.45, 1.22),
+    });
+  }
+
+  for (let pass = 0; pass < 1; pass++) {
+    const next = slices.map((sl) => ({ ...sl }));
+    for (let k = 1; k < slices.length - 1; k++) {
+      next[k].cz = 0.25 * slices[k - 1].cz + 0.5 * slices[k].cz + 0.25 * slices[k + 1].cz;
+      next[k].sx = 0.25 * slices[k - 1].sx + 0.5 * slices[k].sx + 0.25 * slices[k + 1].sx;
+      next[k].sz = 0.25 * slices[k - 1].sz + 0.5 * slices[k].sz + 0.25 * slices[k + 1].sz;
+    }
+    for (let k = 0; k < slices.length; k++) slices[k] = next[k];
+  }
+
+  const topFade = Math.min(0.045, Math.max(0.015, ((dims.neckTopY || (dims.H || 1.67) * 0.85) - yEnd) * 0.65));
+  const invMat = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+  let touched = false;
+  for (let i = 0; i < pos.count; i++) {
+    const torsoFactor = 1 - armWeights[i];
+    if (torsoFactor <= 1e-4) continue;
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    let yEnv = 1;
+    if (v.y < yStart) {
+      const t = Math.max(0, 1 - (yStart - v.y) / 0.10);
+      yEnv = 0.5 * (1 - Math.cos(t * Math.PI));
+    } else if (v.y > yEnd) {
+      const t = Math.max(0, 1 - (v.y - yEnd) / topFade);
+      yEnv = 0.5 * (1 - Math.cos(t * Math.PI));
+    }
+    const eff = torsoFactor * yEnv;
+    if (eff <= 1e-4) continue;
+    const u = clamp(((v.y - yStart) / (yEnd - yStart)) * N, 0, N);
+    const k0 = Math.min(N - 1, Math.floor(u));
+    const f = u - k0;
+    const s0 = slices[k0];
+    const s1 = slices[k0 + 1];
+    const cz = s0.cz + (s1.cz - s0.cz) * f;
+    const sxRaw = s0.sx + (s1.sx - s0.sx) * f;
+    const szRaw = s0.sz + (s1.sz - s0.sz) * f;
+    v.x *= 1 + (sxRaw - 1) * eff;
+    v.z = (v.z - cz * eff) * (1 + (szRaw - 1) * eff);
+    v.applyMatrix4(invMat);
+    pos.setXYZ(i, v.x, v.y, v.z);
+    touched = true;
+  }
+  if (touched) {
+    pos.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+  }
+  return touched;
 }
 
 /**
@@ -709,16 +872,18 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
   const zScale = dims.female ? 0.72 : 0.78;
   const raycaster = new THREE.Raycaster();
   const far = 3;
-  const heights = regions.map((r) => r.y).filter(Number.isFinite);
-  let minTargetY = Infinity;
-  let maxTargetY = -Infinity;
-  for (const hy of heights) {
-    if (hy < minTargetY) minTargetY = hy;
-    if (hy > maxTargetY) maxTargetY = hy;
-  }
+  const radialHeights = regions.filter((r) => r.axis !== "lateral").map((r) => r.y).filter(Number.isFinite);
+  const lateralHeights = regions.filter((r) => r.axis === "lateral").map((r) => r.y).filter(Number.isFinite);
 
-  let sliceMesh = null;
-  if (Number.isFinite(minTargetY)) {
+  const buildSliceMesh = (heights, excludeArmSkin) => {
+    if (!heights.length) return null;
+    let minTargetY = Infinity;
+    let maxTargetY = -Infinity;
+    for (const hy of heights) {
+      if (hy < minTargetY) minTargetY = hy;
+      if (hy > maxTargetY) maxTargetY = hy;
+    }
+    if (!Number.isFinite(minTargetY)) return null;
     const eps = 1e-4;
     const positions = [];
     const v0 = new THREE.Vector3();
@@ -726,6 +891,7 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
     const v2 = new THREE.Vector3();
     scene.traverse((mesh) => {
       if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+      const armW = excludeArmSkin ? computeSkinnedArmWeights(mesh) : null;
       const pos = mesh.geometry.attributes.position;
       const idx = mesh.geometry.index;
       const mw = mesh.matrixWorld;
@@ -734,6 +900,7 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
         const i0 = idx ? idx.getX(t * 3) : t * 3;
         const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
         const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        if (armW && (armW[i0] > 0.25 || armW[i1] > 0.25 || armW[i2] > 0.25)) continue;
         v0.fromBufferAttribute(pos, i0).applyMatrix4(mw);
         v1.fromBufferAttribute(pos, i1).applyMatrix4(mw);
         v2.fromBufferAttribute(pos, i2).applyMatrix4(mw);
@@ -749,16 +916,19 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
         positions.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
       }
     });
-    if (positions.length > 0) {
-      const sliceGeo = new THREE.BufferGeometry();
-      sliceGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      sliceMesh = new THREE.Mesh(sliceGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-      sliceMesh.updateMatrixWorld(true);
-    }
-  }
+    if (!positions.length) return null;
+    const sliceGeo = new THREE.BufferGeometry();
+    sliceGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    const sliceMesh = new THREE.Mesh(sliceGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    sliceMesh.updateMatrixWorld(true);
+    return sliceMesh;
+  };
+
+  const torsoSliceMesh = buildSliceMesh(radialHeights, true);
+  const shoulderSliceMesh = buildSliceMesh(lateralHeights, false);
 
   const measureRadiusAtY = (y) => {
-    if (!sliceMesh) return null;
+    if (!torsoSliceMesh) return null;
     let maxR = null;
     for (let i = 0; i < 12; i++) {
       const th = (i / 12) * Math.PI * 2;
@@ -770,7 +940,7 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
       const origin = new THREE.Vector3(ox, y, oz);
       const dir = new THREE.Vector3(-ox, 0, -oz).normalize();
       raycaster.set(origin, dir);
-      const hits = raycaster.intersectObject(sliceMesh, false);
+      const hits = raycaster.intersectObject(torsoSliceMesh, false);
       if (!hits.length) continue;
       const r = far - hits[0].distance;
       if (r > 0 && (maxR === null || r > maxR)) maxR = r;
@@ -779,11 +949,11 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
   };
 
   const measureHalfWidthAtY = (y) => {
-    if (!sliceMesh) return null;
+    if (!shoulderSliceMesh) return null;
     let maxR = null;
     for (const sign of [-1, 1]) {
       raycaster.set(new THREE.Vector3(sign * far, y, 0), new THREE.Vector3(-sign, 0, 0));
-      const hits = raycaster.intersectObject(sliceMesh, false);
+      const hits = raycaster.intersectObject(shoulderSliceMesh, false);
       if (!hits.length) continue;
       const r = far - hits[0].distance;
       if (r > 0 && (maxR === null || r > maxR)) maxR = r;
@@ -794,13 +964,18 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
   let scales;
   try {
     scales = regions.map((r) => {
-      const measured = !sliceMesh ? null : (r.axis === "lateral" ? measureHalfWidthAtY(r.y) : measureRadiusAtY(r.y));
+      const slice = r.axis === "lateral" ? shoulderSliceMesh : torsoSliceMesh;
+      const measured = !slice ? null : (r.axis === "lateral" ? measureHalfWidthAtY(r.y) : measureRadiusAtY(r.y));
       return measured && measured > 1e-4 && Number.isFinite(r.target) ? clamp(r.target / measured, 0.65, 1.55) : 1;
     });
   } finally {
-    if (sliceMesh) {
-      sliceMesh.geometry?.dispose();
-      sliceMesh.material?.dispose();
+    if (torsoSliceMesh) {
+      torsoSliceMesh.geometry?.dispose();
+      torsoSliceMesh.material?.dispose();
+    }
+    if (shoulderSliceMesh) {
+      shoulderSliceMesh.geometry?.dispose();
+      shoulderSliceMesh.material?.dispose();
     }
   }
 
@@ -812,13 +987,21 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
 
   const v = new THREE.Vector3();
   const invMat = new THREE.Matrix4();
+  const torsoProf = buildTorsoEnvelopeProfile(dims);
   scene.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry) return;
     const pos = mesh.geometry.attributes?.position;
     if (!pos) return;
+    const armW = computeSkinnedArmWeights(mesh);
+    if (mesh.isSkinnedMesh && armW) {
+      applySkinnedTorsoEnvelope(THREE, mesh, dims, armW, torsoProf);
+      return;
+    }
     invMat.copy(mesh.matrixWorld).invert();
     let touched = false;
     for (let i = 0; i < pos.count; i++) {
+      const torsoFactor = armW ? 1 - armW[i] : 1;
+      if (torsoFactor <= 1e-4) continue;
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
       let rNum = 0, rDen = 0, lNum = 0, lDen = 0;
       for (let r = 0; r < regions.length; r++) {
@@ -830,8 +1013,8 @@ export function applyFFDToGLBScene(THREE, scene, dims) {
       }
       if (rDen === 0 && lDen === 0) continue;
       touched = true;
-      if (rDen > 0) { const s = rNum / rDen; v.x *= s; v.z *= s; }
-      if (lDen > 0) { v.x *= lNum / lDen; }
+      if (rDen > 0) { const s = 1 + (rNum / rDen - 1) * torsoFactor; v.x *= s; v.z *= s; }
+      if (lDen > 0) { const s = 1 + (lNum / lDen - 1) * torsoFactor; v.x *= s; }
       v.applyMatrix4(invMat);
       pos.setXYZ(i, v.x, v.y, v.z);
     }

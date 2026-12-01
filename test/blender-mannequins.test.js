@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../cloth-lab/node_modules/three/build/three.module.js';
+import { GLTFLoader } from '../cloth-lab/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from '../cloth-lab/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { MANNEQUIN_CATEGORIES, BLENDER_STUDIO_AVATARS, getBlenderAvatarsByCategory, findBlenderAvatarByFile, getMannequinFor } from '../js/mannequin-catalog.js';
 import { applyMannequinPose, buildHumanMannequin } from '../js/human-mannequin.js';
 import {
   cloneGLBGeometries,
   reposeGLBArmsStanding,
   applyFFDToGLBScene,
+  applyLimbPoseToGLBScene,
+  groundGLBToFloor,
   snapshotGLBRestState,
   syncGLBSceneToProceduralLimbs,
 } from '../js/mannequin-limb-pose.js';
@@ -238,4 +242,79 @@ test('cloneGLBGeometries, FFD grading, standing repose & syncGLBSceneToProcedura
   cloned.getObjectByName('LeftForeArm').getWorldPosition(leftForeW);
   const idleY = leftForeW.clone().sub(leftArmW).normalize().y;
   assert.ok(idleY < -0.9, `-X GLB arm stays hanging when only armL_lift moves +X (got dir.y=${idleY.toFixed(3)})`);
+});
+
+test('applyFFDToGLBScene preserves woman2.glb forearm/hand vertices and clean armL_lift=85 elevation', async () => {
+  const prevSelf = globalThis.self;
+  const prevCreateBitmap = globalThis.createImageBitmap;
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+  if (typeof globalThis.createImageBitmap === 'undefined') {
+    globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  }
+  try {
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+    const buf = fs.readFileSync(path.join(repoRoot, 'avatars', 'rigged', 'woman2.glb'));
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    const gltf = await new Promise((resolve, reject) => new GLTFLoader().parse(ab, '', resolve, reject));
+
+    const scene = cloneSkeleton(gltf.scene);
+    cloneGLBGeometries(scene);
+    const mqM = getMannequinFor('women', 'M');
+    const box = new THREE.Box3().setFromObject(scene);
+    const sz = new THREE.Vector3();
+    box.getSize(sz);
+    scene.scale.setScalar((mqM.measurements.height / 100) / (sz.y || 1));
+    groundGLBToFloor(THREE, scene, 0);
+
+    const { dims } = buildHumanMannequin(THREE, 'women', mqM.measurements, { mannequin: mqM, pose: 'standing' });
+    let sm = null;
+    scene.traverse((o) => { if (o.isSkinnedMesh) sm = o; });
+    assert.ok(sm, 'woman2.glb must contain a SkinnedMesh');
+
+    const si = sm.geometry.attributes.skinIndex;
+    const sw = sm.geometry.attributes.skinWeight;
+    const foreHandMask = new Uint8Array(sm.geometry.attributes.position.count);
+    for (let i = 0; i < foreHandMask.length; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) {
+        const bn = sm.skeleton.bones[si.getComponent(i, k)]?.name || '';
+        if (/^(LeftForeArm|LeftHand)$/.test(bn)) w += sw.getComponent(i, k);
+      }
+      if (w > 0.8) foreHandMask[i] = 1;
+    }
+
+    const posPre = Float32Array.from(sm.geometry.attributes.position.array);
+    assert.equal(applyFFDToGLBScene(THREE, scene, dims), true);
+
+    const posPost = sm.geometry.attributes.position.array;
+    let maxArmFfdShift = 0;
+    for (let i = 0; i < foreHandMask.length; i++) {
+      if (!foreHandMask[i]) continue;
+      const dx = posPost[i * 3] - posPre[i * 3];
+      const dy = posPost[i * 3 + 1] - posPre[i * 3 + 1];
+      const dz = posPost[i * 3 + 2] - posPre[i * 3 + 2];
+      maxArmFfdShift = Math.max(maxArmFfdShift, Math.hypot(dx, dy, dz));
+    }
+    assert.ok(maxArmFfdShift < 1e-5, `FFD must not shift LeftForeArm/LeftHand bind vertices (got ${maxArmFfdShift})`);
+
+    assert.equal(reposeGLBArmsStanding(THREE, scene), true);
+    groundGLBToFloor(THREE, scene, 0);
+    assert.equal(applyLimbPoseToGLBScene(THREE, scene, { armL_lift: 85 }), true);
+    sm.skeleton.update();
+
+    const v = new THREE.Vector3();
+    let minPosedArmY = Infinity;
+    for (let i = 0; i < foreHandMask.length; i++) {
+      if (!foreHandMask[i]) continue;
+      sm.getVertexPosition(i, v);
+      v.applyMatrix4(sm.matrixWorld);
+      if (v.y < minPosedArmY) minPosedArmY = v.y;
+    }
+    assert.ok(minPosedArmY > 1.20, `Raised LeftForeArm/LeftHand must clear y > 1.20 m (got ${minPosedArmY.toFixed(3)})`);
+  } finally {
+    if (prevSelf === undefined) delete globalThis.self;
+    else globalThis.self = prevSelf;
+    if (prevCreateBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = prevCreateBitmap;
+  }
 });
