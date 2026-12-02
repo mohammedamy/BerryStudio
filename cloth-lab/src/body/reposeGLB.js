@@ -228,7 +228,7 @@ function reposeOneArm(armBone, foreArmBone, handBone, { out, down }, shoulderBon
       // Idempotent scapulo-humeral elevation: rest (~28 deg A-pose) = +0.08, standing = +0.025, T-pose = +0.27
       const desElev = Math.atan2(out, down)
       const elevRatio = Math.max(-0.25, Math.min(1.0, (desElev - 0.49) / 1.15))
-      const clavTiltY = 0.08 + elevRatio * 0.21
+      const clavTiltY = 0.045 + elevRatio * 0.115
       const clavHoriz = Math.sqrt(Math.max(0.01, 1.0 - clavTiltY * clavTiltY))
       const clavDir = new THREE.Vector3(sideSign * clavHoriz, clavTiltY, clavVec.normalize().z * RESIDUAL_LEAN).normalize()
       reposeBoneToDirection(shoulderBone, armBone, clavDir)

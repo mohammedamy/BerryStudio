@@ -589,8 +589,8 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
       rotateBoneAroundWorldAxis(THREE, foreBone, bendAxis, elb * DEG2RAD);
     }
 
-    const clavLiftFrac = shoulderBone ? 0.25 : 0;
-    const clavSwingFrac = shoulderBone ? 0.15 : 0;
+    const clavLiftFrac = shoulderBone ? 0.16 : 0;
+    const clavSwingFrac = shoulderBone ? 0.12 : 0;
     if (shoulderBone) {
       if (lift) rotateBoneAroundWorldAxis(THREE, shoulderBone, forward, sideSign * (lift * clavLiftFrac) * DEG2RAD);
       if (swing) rotateBoneAroundWorldAxis(THREE, shoulderBone, swingAxis, (swing * clavSwingFrac) * DEG2RAD);
@@ -732,7 +732,7 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetL
       if (upperTarget.lengthSq() > 1e-8) {
         if (shoulderBone) {
           const uN = upperTarget.clone().normalize();
-          const cY = clamp(0.05 + Math.max(-0.08, uN.y + 0.55) * 0.22, -0.02, 0.28);
+          const cY = clamp(0.04 + Math.max(-0.08, uN.y + 0.55) * 0.12, -0.02, 0.17);
           const clavDir = new THREE.Vector3(sideSign * Math.sqrt(Math.max(0.01, 1 - cY * cY)), cY, uN.z * 0.12).normalize();
           reposeBoneToWorldDirection(THREE, shoulderBone, armBone, clavDir);
         }
@@ -1454,7 +1454,7 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
       armB.getWorldPosition(wPos);
       const dx = wPos.x - cArmPos.x;
       if (Math.abs(dx) < 0.04) continue;
-      const worldShiftX = dx * (shoulderScale - 1) * 0.72;
+      const worldShiftX = dx * (shoulderScale - 1) * 0.28;
       linInv.setFromMatrix4(armB.parent.matrixWorld).invert();
       const localDelta = new THREE.Vector3(worldShiftX, 0, 0).applyMatrix3(linInv);
       armB.position.add(localDelta);
@@ -1747,7 +1747,7 @@ export function syncGLBSceneToProceduralLimbs(THREE, scene, restState, limbs, di
         const uN = armTarget.clone().normalize();
         const sPos = pBone(glbArm).sub(pBone(glbShoulder));
         const sideSign = sPos.x >= 0 ? 1 : -1;
-        const cY = clamp(0.05 + Math.max(-0.08, uN.y + 0.55) * 0.22, -0.02, 0.28);
+        const cY = clamp(0.04 + Math.max(-0.08, uN.y + 0.55) * 0.12, -0.02, 0.17);
         const clavDir = new THREE.Vector3(sideSign * Math.sqrt(Math.max(0.01, 1 - cY * cY)), cY, uN.z * 0.12).normalize();
         reposeBoneToWorldDirection(THREE, glbShoulder, glbArm, clavDir);
       }

@@ -558,7 +558,7 @@ def straighten_arm_coaxially(mesh_obj, arm_side, side, sh_true, el_raw, wr_raw, 
     mesh_obj.data.update()
     dx_to_sh = max(0.0, (abs(p_prox.x) - abs(sh_true.x)) / max(0.25, abs(u_clean.x)))
     sh_aligned = p_prox - u_clean * dx_to_sh
-    sh_aligned.z = max(0.776 * norm_h, min(0.792 * norm_h, sh_aligned.z))
+    sh_aligned.z = max(0.782 * norm_h, min(0.796 * norm_h, sh_aligned.z))
     el_straight = p_prox + u_clean * (d_el - s_prox)
     wr_straight = p_prox + u_clean * (d_wr - s_prox)
     return sh_aligned, el_straight, wr_straight
@@ -598,12 +598,22 @@ def normalize_apose_and_proportions(mesh_obj, spec):
     sternum_y_64 = min((v.co.y for v in mesh_obj.data.vertices if abs(v.co.z - 0.64 * norm_h) < 0.015 and abs(v.co.x) < 0.025), default=-0.128)
     sternum_y_76 = min((v.co.y for v in mesh_obj.data.vertices if abs(v.co.z - 0.76 * norm_h) < 0.015 and abs(v.co.x) < 0.025), default=-0.138)
 
-    r_neck = 0.047 if is_w2 else (0.065 if is_fatman else 0.055)
+    occiput_pts = []
+    for v in mesh_obj.data.vertices:
+        zf0 = v.co.z / norm_h
+        if 0.915 <= zf0 <= 0.960 and abs(v.co.x) < 0.055:
+            hf0 = smoothstep(0.845, 0.892, zf0)
+            sy0 = 1.0 + (h_d_mult * h_sc - 1.0) * hf0
+            occiput_pts.append(head_cy + (v.co.y - head_cy) * sy0)
+    occiput_y = max(occiput_pts) if occiput_pts else (head_cy + 0.105)
+    nape_hollow_y = occiput_y - (0.044 if is_fatman else 0.036)
+    thoracic_cap_y = occiput_y + (0.034 if is_fatman else 0.020)
+
+    r_neck = 0.046 if is_w2 else (0.057 if is_fatman else 0.053)
     jaw_safe_x = 0.068 if is_w2 else (0.078 if is_fatman else 0.072)
     neck_cy = head_cy + 0.012
-    neck_back_lim = 0.049 if is_w2 else (0.068 if is_fatman else 0.055)
     trap_start_zf = 0.836 if is_fatman else 0.834
-    acrom_x = 0.156 if is_w2 else (0.196 if is_fatman else 0.172)
+    acrom_x = 0.152 if is_w2 else (0.190 if is_fatman else 0.168)
     ax_x_lo = 0.122 if is_w2 else (0.155 if is_fatman else 0.134)
     ax_x_hi = 0.210 if is_w2 else (0.260 if is_fatman else 0.228)
 
@@ -624,31 +634,46 @@ def normalize_apose_and_proportions(mesh_obj, spec):
             zf = z / norm_h
 
         # Sculpt human neck cylinder, de-hunch posterior traps & round outer deltoid continuously
-        if 0.742 < zf < 0.884 and abs(x) < 0.355:
-            # 1) Ease posterior upper-back/neck zombie hump cleanly under occiput
-            if not is_arm and abs(x) < ax_x_hi and 0.805 < zf < 0.875 and y > neck_cy + neck_back_lim:
-                back_w = smoothstep(0.805, 0.830, zf) * (1.0 - smoothstep(0.860, 0.876, zf))
-                y = y - (y - (neck_cy + neck_back_lim)) * 0.72 * back_w
+        if 0.742 < zf < 0.922 and abs(x) < 0.355:
+            # 1) Ease posterior upper-back/neck hump cleanly into anatomical nape hollow under occiput
+            if not is_arm and abs(x) < ax_x_hi and 0.745 < zf < 0.920:
+                t_hollow = 1.0 - smoothstep(0.755, 0.865, zf)
+                skull_release = smoothstep(0.892, 0.918, zf)
+                lat_back = smoothstep(r_neck * 1.45, ax_x_hi * 0.92, abs(x))
+                y_nape_cap = (
+                    nape_hollow_y
+                    + (thoracic_cap_y - nape_hollow_y) * max(t_hollow, 0.55 * lat_back)
+                    + (occiput_y + 0.018 - nape_hollow_y) * skull_release
+                )
+                if y > y_nape_cap:
+                    back_w = smoothstep(0.745, 0.782, zf) * (1.0 - smoothstep(0.894, 0.920, zf))
+                    y = y - (y - y_nape_cap) * 0.96 * back_w
 
-            # 2) Slenderize thick base neck & carve subtle sub-chin throat separation
-            if not is_arm and abs(x) < ax_x_hi and 0.822 < zf < 0.868:
-                nk_w = smoothstep(0.822, 0.836, zf) * (1.0 - smoothstep(0.858, 0.870, zf))
-                if abs(x) > r_neck * 0.86 and abs(x) < r_neck * 1.65 and y > head_cy - 0.025:
-                    x = math.copysign(abs(x) - (abs(x) - r_neck * 0.90) * 0.42 * nk_w, x)
+            # 2) Slenderize thick base/posterior neck & carve subtle sub-chin throat separation
+            if not is_arm and abs(x) < ax_x_hi and 0.818 < zf < 0.900:
+                nape_y_blend = smoothstep(head_cy - 0.010, head_cy + 0.038, y)
+                nk_hi_stop = 0.870 + 0.028 * nape_y_blend
+                nk_w = smoothstep(0.818, 0.834, zf) * (1.0 - smoothstep(nk_hi_stop - 0.016, nk_hi_stop, zf))
+                side_y_gate = smoothstep(head_cy - 0.028, head_cy + 0.022, y)
+                lat_x_gate = 1.0 - smoothstep(r_neck * 1.85, r_neck * 2.40, abs(x))
+                if abs(x) > r_neck * 0.86 and side_y_gate > 1e-4 and lat_x_gate > 1e-4:
+                    nk_pull = (0.72 if is_fatman else 0.50) * side_y_gate * lat_x_gate
+                    x = math.copysign(abs(x) - (abs(x) - r_neck * 0.90) * nk_pull * nk_w, x)
                 if abs(x) < 0.048 and head_cy - 0.055 < y < head_cy - 0.010 and 0.838 < zf < 0.866:
                     sub_chin = smoothstep(0.838, 0.850, zf) * (1.0 - smoothstep(0.858, 0.868, zf)) * (1.0 - abs(x) / 0.048)
                     y += 0.0055 * sub_chin
 
-            # 3) Continuous 20-deg sloped trapezius + rounded lateral deltoid cap (eliminates shoulder horns)
+            # 3) Continuous 20-deg sloped trapezius + rounded lateral deltoid cap (stops before upper arm)
             in_jaw = (zf > 0.864 and abs(x) < jaw_safe_x and y < head_cy + 0.035)
-            if abs(x) > r_neck * 0.94 and not in_jaw:
+            if abs(x) > r_neck * 0.94 and not in_jaw and zf < 0.884:
                 trap_lat = smoothstep(r_neck * 0.94, r_neck * 1.42, abs(x))
                 trap_vert = smoothstep(0.742, 0.778, zf)
+                trap_outer_fade = 1.0 - smoothstep(acrom_x - 0.015, acrom_x + 0.032, abs(x))
                 dx_clav = min(max(0.0, abs(x) - r_neck), acrom_x - r_neck)
                 dx_delt = max(0.0, abs(x) - acrom_x)
                 z_cap = (trap_start_zf * norm_h) - 0.364 * dx_clav - 0.68 * dx_delt - 2.4 * (dx_delt * dx_delt)
                 if z > z_cap:
-                    z = z - (z - z_cap) * 0.92 * trap_lat * trap_vert
+                    z = z - (z - z_cap) * 0.92 * trap_lat * trap_vert * trap_outer_fade
                     zf = z / norm_h
 
         # Lift low sagging underarm/axilla fold (0.722*H -> ~0.752*H) before arm partition/repose
@@ -754,21 +779,25 @@ def normalize_apose_and_proportions(mesh_obj, spec):
 
     mesh_obj.data.update()
 
-    # Fair out sculpted neck-trapezius slope and lifted axilla gently before arm partitioning
+    # Fair out sculpted neck-trapezius slope, full 360-deg nape hollow & lifted axilla gently before arm partitioning
     apply_smooth_region(
         mesh_obj,
         lambda p: max(
-            smoothstep(0.775 * norm_h, 0.805 * norm_h, p.z)
-            * (1.0 - smoothstep(0.855 * norm_h, 0.878 * norm_h, p.z))
-            * smoothstep(r_neck * 0.75, r_neck * 1.15, abs(p.x))
-            * (1.0 - smoothstep(ax_x_hi - 0.03, ax_x_hi + 0.02, abs(p.x))),
+            smoothstep(0.745 * norm_h, 0.775 * norm_h, p.z)
+            * (1.0 - smoothstep(0.888 * norm_h, 0.908 * norm_h, p.z))
+            * (1.0 - smoothstep(ax_x_hi - 0.025, ax_x_hi + 0.015, abs(p.x)))
+            * (
+                1.0
+                - smoothstep(0.858 * norm_h, 0.876 * norm_h, p.z)
+                * (1.0 - smoothstep(head_cy - 0.005, head_cy + 0.020, p.y))
+            ),
             smoothstep(0.715 * norm_h, 0.742 * norm_h, p.z)
             * (1.0 - smoothstep(0.770 * norm_h, 0.792 * norm_h, p.z))
             * smoothstep(ax_x_lo, ax_x_lo + 0.03, abs(p.x))
             * (1.0 - smoothstep(ax_x_hi - 0.02, ax_x_hi + 0.02, abs(p.x))),
         ),
-        iterations=10,
-        factor=0.34,
+        iterations=24,
+        factor=0.46,
     )
 
     if is_w2:
@@ -849,8 +878,8 @@ def normalize_apose_and_proportions(mesh_obj, spec):
 
     sh_true_map = {}
     for side, sign in (("Left", -1.0), ("Right", 1.0)):
-        sh_x_t = 0.156 if is_w2 else (0.196 if is_fatman else 0.172)
-        sh_z_t = (0.784 if is_w2 else (0.782 if is_fatman else 0.785)) * norm_h
+        sh_x_t = 0.152 if is_w2 else (0.190 if is_fatman else 0.168)
+        sh_z_t = (0.790 if is_w2 else (0.788 if is_fatman else 0.790)) * norm_h
         sh_true_map[side] = Vector((sign * sh_x_t, chest_sh_y, sh_z_t))
 
     arm_side = topological_arm_partition(
@@ -964,16 +993,20 @@ def normalize_apose_and_proportions(mesh_obj, spec):
     apply_smooth_region(
         mesh_obj,
         lambda p: max(
-            smoothstep(0.715 * norm_h, 0.755 * norm_h, p.z)
+            smoothstep(0.685 * norm_h, 0.745 * norm_h, p.z)
             * (1.0 - smoothstep(0.810 * norm_h, 0.840 * norm_h, p.z))
             * smoothstep(0.10, 0.15, abs(p.x))
-            * (1.0 - smoothstep(0.21, 0.27, abs(p.x))),
+            * (1.0 - smoothstep(0.28, 0.34, abs(p.x))),
             smoothstep(0.39 * norm_h, 0.44 * norm_h, p.z)
             * (1.0 - smoothstep(0.48 * norm_h, 0.53 * norm_h, p.z))
             * (1.0 - smoothstep(0.09, 0.17, abs(p.x))),
         ),
-        iterations=12,
-        factor=0.38,
+        iterations=16,
+        factor=0.42,
+    )
+
+    arm_side, sh_weights = replace_hands_with_5finger_bmesh(
+        mesh_obj, arm_side, sh_weights, rig_side, norm_h, spec
     )
 
     arm_joints = {}
@@ -989,6 +1022,382 @@ def normalize_apose_and_proportions(mesh_obj, spec):
 
     normalize_mesh_to_height(mesh_obj, spec["height"], extra_points=extra_pts)
     return arm_side, sh_weights, arm_joints
+
+
+def replace_hands_with_5finger_bmesh(mesh_obj, arm_side, sh_weights, rig_side, norm_h, spec):
+    """Bisect raw scan wrists & weld watertight 5-finger human hands onto both forearms."""
+    family = spec["family"]
+    is_w2 = family in ("w2_female", "w2_girl")
+    is_fatman = family == "male_fatman_base"
+    breadth_mult = 1.14 if is_fatman else (0.93 if is_w2 else 1.0)
+    thick_mult = 1.16 if is_fatman else (0.92 if is_w2 else 1.0)
+
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    bm.verts.ensure_lookup_table()
+    bm.edges.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+
+    arm_layer = bm.verts.layers.int.new("hand_arm_tag")
+    sh_layer = bm.verts.layers.float.new("hand_sh_weight")
+    for v in bm.verts:
+        idx = v.index
+        s_val = arm_side[idx] if idx < len(arm_side) else None
+        v[arm_layer] = 1 if s_val == "Left" else (2 if s_val == "Right" else 0)
+        v[sh_layer] = sh_weights[idx] if idx < len(sh_weights) else 0.0
+
+    for side, sign in (("Left", -1.0), ("Right", 1.0)):
+        rs = rig_side[side]
+        el_pos = rs["el_new"]
+        wr_pos = rs["wr_new"]
+        fore_dir = (wr_pos - el_pos).normalized()
+        forearm_len = (wr_pos - el_pos).length
+        tag_val = 1 if side == "Left" else 2
+
+        ref_rad = Vector((0.0, -1.0, 0.0))
+        rad_raw = (ref_rad - fore_dir * ref_rad.dot(fore_dir)).normalized()
+        palm_raw = (fore_dir.cross(rad_raw) * sign).normalized()
+        palm_dir = (palm_raw + rad_raw * 0.14).normalized()
+        rad_dir = (rad_raw - palm_dir * rad_raw.dot(palm_dir)).normalized()
+        dorsal_dir = -palm_dir
+        chirality = 1.0 if rad_dir.cross(dorsal_dir).dot(fore_dir) >= 0.0 else -1.0
+
+        cut_offset = 0.028 * (norm_h / 1.72)
+        wr_cut = wr_pos - fore_dir * cut_offset
+
+        geom_verts = set()
+        geom_faces = []
+        for f in bm.faces:
+            if not f.is_valid:
+                continue
+            if all(v[arm_layer] == tag_val for v in f.verts):
+                for v in f.verts:
+                    rel = v.co - wr_pos
+                    axial = rel.dot(fore_dir)
+                    radial_dist = (rel - fore_dir * axial).length
+                    if axial > -0.065 and radial_dist < 0.24:
+                        geom_faces.append(f)
+                        for fv in f.verts:
+                            geom_verts.add(fv)
+                        break
+        geom_edges = [e for e in bm.edges if e.is_valid and all(v in geom_verts for v in e.verts)]
+        geom_all = list(geom_verts) + geom_edges + geom_faces
+        bis = bmesh.ops.bisect_plane(
+            bm,
+            geom=geom_all,
+            dist=1e-5,
+            plane_co=wr_cut,
+            plane_no=fore_dir,
+            use_snap_center=False,
+            clear_outer=True,
+            clear_inner=False,
+        )
+        for g in bis.get("geom_cut", []):
+            if isinstance(g, bmesh.types.BMVert) and g.is_valid:
+                g[arm_layer] = tag_val
+                g[sh_layer] = 1.0
+
+        bm.verts.ensure_lookup_table()
+        bm.edges.ensure_lookup_table()
+        bm.faces.ensure_lookup_table()
+
+        stray_verts = [
+            v for v in bm.verts
+            if v.is_valid
+            and v[arm_layer] == tag_val
+            and (v.co - wr_cut).dot(fore_dir) > 2.5e-3
+            and (v.co - wr_pos).length < 0.35
+        ]
+        if stray_verts:
+            bmesh.ops.delete(bm, geom=stray_verts, context="VERTS")
+            bm.edges.ensure_lookup_table()
+            bm.verts.ensure_lookup_table()
+
+        cut_edges_all = [
+            e for e in bm.edges
+            if e.is_valid
+            and e.is_boundary
+            and all(v[arm_layer] == tag_val for v in e.verts)
+            and abs((e.verts[0].co - wr_cut).dot(fore_dir)) < 2.5e-3
+            and abs((e.verts[1].co - wr_cut).dot(fore_dir)) < 2.5e-3
+            and (e.verts[0].co - wr_pos).length < 0.12
+        ]
+        vert_to_edges = {}
+        for e in cut_edges_all:
+            for v in e.verts:
+                vert_to_edges.setdefault(v, []).append(e)
+        visited_e = set()
+        wrist_cut_edges = []
+        for e0 in cut_edges_all:
+            if e0 in visited_e:
+                continue
+            comp = []
+            stack = [e0]
+            visited_e.add(e0)
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for v in cur.verts:
+                    for nb in vert_to_edges.get(v, ()):
+                        if nb not in visited_e:
+                            visited_e.add(nb)
+                            stack.append(nb)
+            if len(comp) > len(wrist_cut_edges):
+                wrist_cut_edges = comp
+        if len(wrist_cut_edges) < 8:
+            raise RuntimeError(f"Wrist bisect failed on {spec['id']} {side}: {len(wrist_cut_edges)} cut edges")
+
+        loop_verts = list({v for e in wrist_cut_edges for v in e.verts})
+        wr_loop_cen = sum((v.co for v in loop_verts), Vector((0.0, 0.0, 0.0))) / len(loop_verts)
+        rad_exts = [abs((v.co - wr_loop_cen).dot(rad_dir)) for v in loop_verts]
+        dors_exts = [abs((v.co - wr_loop_cen).dot(dorsal_dir)) for v in loop_verts]
+        r_rad_cut = max(0.020, min(0.044, (sum(rad_exts) / len(rad_exts)) * 1.48))
+        r_dors_cut = max(0.014, min(0.032, (sum(dors_exts) / len(dors_exts)) * 1.48))
+
+        hand_len = max(0.088 * norm_h, min(0.112 * norm_h, forearm_len * 0.72))
+        palm_len = 0.52 * hand_len + 0.013 * (norm_h / 1.72)
+        palm_hw = max(r_rad_cut * 1.18, 0.225 * hand_len * breadth_mult)
+        palm_ht = max(r_dors_cut * 0.85, 0.078 * hand_len * thick_mult)
+
+        hand_faces = []
+        ring01_faces = []
+
+        def make_v(pt):
+            nv = bm.verts.new(pt)
+            nv[arm_layer] = tag_val
+            nv[sh_layer] = 1.0
+            return nv
+
+        def make_quad(v_a0, v_a1, v_b1, v_b0, track_ring01=False):
+            verts = (v_a0, v_a1, v_b1, v_b0) if chirality >= 0.0 else (v_a0, v_b0, v_b1, v_a1)
+            f = bm.faces.new(verts)
+            hand_faces.append(f)
+            if track_ring01:
+                ring01_faces.append(f)
+            return f
+
+        def bridge_ring(r_a, r_b, track_ring01=False):
+            n = len(r_a)
+            for k in range(n):
+                k_next = (k + 1) % n
+                make_quad(r_a[k], r_a[k_next], r_b[k_next], r_b[k], track_ring01=track_ring01)
+
+        def cap_ring_pole(r_last, tip_v):
+            n = len(r_last)
+            for k in range(n):
+                k_next = (k + 1) % n
+                verts = (r_last[k], r_last[k_next], tip_v) if chirality >= 0.0 else (r_last[k], tip_v, r_last[k_next])
+                f = bm.faces.new(verts)
+                hand_faces.append(f)
+
+        def make_digit_ring(cen, axis_x, axis_y, rx, ry, angles):
+            return [make_v(cen + axis_x * (math.cos(a) * rx) + axis_y * (math.sin(a) * ry)) for a in angles]
+
+        u_34 = [i * (2.0 * math.pi / 34.0) for i in range(34)]
+        cen0 = wr_loop_cen + fore_dir * (0.014 * (norm_h / 1.72))
+        rx0 = r_rad_cut * 0.97
+        ry0 = r_dors_cut * 0.97
+        ring0 = []
+        for theta in u_34:
+            c, s = math.cos(theta), math.sin(theta)
+            c_x = math.copysign(abs(c) ** 0.92, c)
+            s_y = math.copysign(abs(s) ** 0.92, s) * (0.90 if s < 0.0 else 1.0)
+            ring0.append(make_v(cen0 + rad_dir * (c_x * rx0) + dorsal_dir * (s_y * ry0)))
+
+        cen1 = cen0 + fore_dir * (0.28 * palm_len) + rad_dir * (0.04 * palm_hw)
+        rx1 = r_rad_cut * 0.30 + palm_hw * 0.72
+        ry1 = palm_ht * 1.18
+        ring1 = []
+        for theta in u_34:
+            c, s = math.cos(theta), math.sin(theta)
+            c_x = math.copysign(abs(c) ** 0.88, c)
+            s_y = math.copysign(abs(s) ** 0.88, s)
+            thenar = 1.0 + (0.26 if (c > 0.15 and s < 0.0) else 0.0) * max(0.0, c) * max(0.0, -s)
+            flat_palm = 0.88 if s < 0.0 else 1.04
+            ring1.append(make_v(cen1 + rad_dir * (c_x * rx1) + dorsal_dir * (s_y * ry1 * flat_palm * thenar)))
+
+        bridge_ring(ring0, ring1, track_ring01=True)
+        wrist_loop_edges = [bm.edges.get((ring0[k], ring0[(k + 1) % 34])) for k in range(34)]
+
+        # Split palm via 1st-web saddle crotch into Thumb (10 verts) + Main Palm (28 verts)
+        v_tw = make_v(
+            (ring1[4].co + ring1[30].co) * 0.5
+            + fore_dir * (0.14 * palm_len)
+            - rad_dir * (0.08 * palm_hw)
+        )
+        t0_ring = [ring1[30], ring1[31], ring1[32], ring1[33], ring1[0], ring1[1], ring1[2], ring1[3], ring1[4], v_tw]
+        p1_ring = [v_tw] + [ring1[i] for i in range(4, 31)]
+
+        # Articulated Thumb (4 phalanx segments + rounded pad/nail cap)
+        th_dir = (0.76 * fore_dir + 0.58 * rad_dir - 0.28 * dorsal_dir).normalized()
+        th_dors = (dorsal_dir - th_dir * dorsal_dir.dot(th_dir)).normalized()
+        th_out = (rad_dir - th_dir * rad_dir.dot(th_dir) - th_dors * rad_dir.dot(th_dors)).normalized()
+        th_u = [math.radians(a) for a in (230.0, 265.0, 300.0, 330.0, 0.0, 30.0, 60.0, 95.0, 130.0, 180.0)]
+        th_len = 0.36 * hand_len
+        th_r = 0.056 * hand_len * thick_mult
+        th_base_cen = (ring1[0].co + v_tw.co) * 0.5 + th_dir * (0.16 * palm_len)
+
+        t1_ring = make_digit_ring(th_base_cen, th_out, th_dors, th_r * 1.16, th_r * 1.06, th_u)
+        bridge_ring(t0_ring, t1_ring)
+
+        th_dir2 = (th_dir - th_out * 0.14 - th_dors * 0.12).normalized()
+        t2_cen = th_base_cen + th_dir * (0.34 * th_len)
+        t2_ring = make_digit_ring(t2_cen, th_out, th_dors, th_r * 0.98, th_r * 0.90, th_u)
+        bridge_ring(t1_ring, t2_ring)
+
+        t3_cen = t2_cen + th_dir2 * (0.34 * th_len)
+        t3_ring = make_digit_ring(t3_cen, th_out, th_dors, th_r * 0.92, th_r * 0.84, th_u)
+        bridge_ring(t2_ring, t3_ring)
+
+        th_dir3 = (th_dir2 - th_out * 0.16 - th_dors * 0.14).normalized()
+        t4_cen = t3_cen + th_dir3 * (0.23 * th_len)
+        t4_ring = make_digit_ring(t4_cen, th_out, th_dors, th_r * 0.72, th_r * 0.62, th_u)
+        bridge_ring(t3_ring, t4_ring)
+
+        t5_cen = t3_cen + th_dir3 * (0.295 * th_len)
+        t5_ring = make_digit_ring(t5_cen, th_out, th_dors, th_r * 0.44, th_r * 0.36, th_u)
+        bridge_ring(t4_ring, t5_ring)
+
+        t_tip = make_v(t3_cen + th_dir3 * (0.325 * th_len))
+        cap_ring_pole(t5_ring, t_tip)
+
+        # Mid-palm and arched MCP knuckle cascade (28 verts each)
+        def build_palm_loop(s_base, half_w, half_t, is_knuckle=False):
+            d_verts = []
+            p_verts = []
+            for k in range(13):
+                u = 1.0 - 2.0 * (k / 12.0)
+                x_off = u * half_w
+                knuckle_adv = (
+                    0.04 * math.exp(-((u - 0.28) / 0.55) ** 2)
+                    - 0.10 * (max(0.0, -u - 0.15) ** 1.4)
+                ) if is_knuckle else 0.0
+                slot_phase = math.sin(math.pi * ((k % 3) / 3.0))
+                scallop = (0.86 + 0.18 * slot_phase) if is_knuckle else 1.0
+                arch_d = (1.0 - 0.18 * (u * u)) * (1.0 - 0.08 * max(0.0, -u))
+                arch_p = (0.84 - 0.08 * (u * u)) * (1.0 - 0.08 * max(0.0, -u))
+                base_c = cen0 + fore_dir * (s_base + knuckle_adv * palm_len) + rad_dir * x_off
+                d_verts.append(make_v(base_c + dorsal_dir * (half_t * arch_d * scallop)))
+                p_verts.append(make_v(base_c - dorsal_dir * (half_t * arch_p * scallop)))
+            c_rad = cen0 + fore_dir * (s_base + (-0.01 if is_knuckle else 0.0) * palm_len) + rad_dir * (half_w * 1.05)
+            c_uln = cen0 + fore_dir * (s_base + (-0.11 if is_knuckle else 0.0) * palm_len) - rad_dir * (half_w * 1.05)
+            r_mid = make_v(c_rad)
+            u_mid = make_v(c_uln)
+            return r_mid, d_verts, u_mid, p_verts, [r_mid] + d_verts + [u_mid] + list(reversed(p_verts))
+
+        _, _, _, _, p2_ring = build_palm_loop(0.68 * palm_len, palm_hw * 0.96, palm_ht * 1.02, is_knuckle=False)
+        bridge_ring(p1_ring, p2_ring)
+
+        r_mid3, d3, u_mid3, p3, p3_ring = build_palm_loop(0.98 * palm_len, palm_hw, palm_ht * 0.92, is_knuckle=True)
+        bridge_ring(p2_ring, p3_ring)
+
+        # Interdigital web septa splitting 28-vert knuckle loop into 4 distinct 10-vert fingers
+        def make_web(k_idx, adv_frac):
+            return make_v(
+                (d3[k_idx].co + p3[k_idx].co) * 0.5
+                + fore_dir * (adv_frac * hand_len)
+                - dorsal_dir * (0.08 * palm_ht)
+            )
+
+        s12 = make_web(3, 0.055)
+        s23 = make_web(6, 0.062)
+        s34 = make_web(9, 0.050)
+
+        finger_specs = [
+            ([r_mid3, d3[0], d3[1], d3[2], d3[3], s12, p3[3], p3[2], p3[1], p3[0]],      +0.75, 0.43, 0.044, +3.5, 11.0),
+            ([s12,    d3[3], d3[4], d3[5], d3[6], s23, p3[6], p3[5], p3[4], p3[3]],      +0.25, 0.48, 0.046, +0.5, 12.0),
+            ([s23,    d3[6], d3[7], d3[8], d3[9], s34, p3[9], p3[8], p3[7], p3[6]],      -0.25, 0.44, 0.043, -2.5, 14.0),
+            ([s34,    d3[9], d3[10], d3[11], d3[12], u_mid3, p3[12], p3[11], p3[10], p3[9]], -0.75, 0.35, 0.037, -5.5, 16.0),
+        ]
+        f_u = [math.radians(a) for a in (0.0, 40.0, 75.0, 108.0, 142.0, 180.0, 218.0, 252.0, 285.0, 320.0)]
+
+        for base_loop, w_cen, f_len_fr, f_rad_fr, splay_deg, curl_deg in finger_specs:
+            f_len = f_len_fr * hand_len
+            f_rad = min(palm_hw * 0.205, f_rad_fr * hand_len * (0.5 + 0.5 * thick_mult))
+            k_cen = int(round((1.0 - w_cen) * 6))
+            mcp_cen = (d3[k_cen].co + p3[k_cen].co) * 0.5 + fore_dir * (0.055 * hand_len)
+            splay_r = math.radians(splay_deg)
+            curl_r = math.radians(curl_deg)
+            f_dir0 = (fore_dir * math.cos(splay_r) + rad_dir * math.sin(splay_r)).normalized()
+            f_dir1 = (f_dir0 - dorsal_dir * math.sin(curl_r * 0.45)).normalized()
+            f_dir2 = (f_dir1 - dorsal_dir * math.sin(curl_r * 0.65)).normalized()
+            f_dir3 = (f_dir2 - dorsal_dir * math.sin(curl_r * 0.50)).normalized()
+
+            f_rad_ax0 = (rad_dir - f_dir0 * rad_dir.dot(f_dir0)).normalized()
+            f_dors_ax0 = (dorsal_dir - f_dir0 * dorsal_dir.dot(f_dir0)).normalized()
+
+            c_r0 = mcp_cen + f_dir0 * (0.10 * f_len)
+            fr0 = make_digit_ring(c_r0, f_rad_ax0, f_dors_ax0, f_rad * 0.96, f_rad * 0.92, f_u)
+            bridge_ring(base_loop, fr0)
+
+            c_r1 = c_r0 + f_dir1 * (0.34 * f_len)
+            fr1 = make_digit_ring(c_r1, f_rad_ax0, f_dors_ax0, f_rad * 0.94, f_rad * 0.89, f_u)
+            bridge_ring(fr0, fr1)
+
+            c_r2 = c_r1 + f_dir2 * (0.28 * f_len)
+            fr2 = make_digit_ring(c_r2, f_rad_ax0, f_dors_ax0, f_rad * 0.86, f_rad * 0.80, f_u)
+            bridge_ring(fr1, fr2)
+
+            c_r3 = c_r2 + f_dir3 * (0.19 * f_len)
+            fr3 = make_digit_ring(c_r3, f_rad_ax0, f_dors_ax0, f_rad * 0.70, f_rad * 0.58, f_u)
+            bridge_ring(fr2, fr3)
+
+            c_r4 = c_r2 + f_dir3 * (0.255 * f_len)
+            fr4 = make_digit_ring(c_r4, f_rad_ax0, f_dors_ax0, f_rad * 0.44, f_rad * 0.35, f_u)
+            bridge_ring(fr3, fr4)
+
+            f_tip = make_v(c_r2 + f_dir3 * (0.285 * f_len))
+            cap_ring_pole(fr4, f_tip)
+
+        # Bridge wrist bisect loop smoothly onto ring0
+        for e in wrist_cut_edges:
+            for v in e.verts:
+                v[arm_layer] = tag_val
+                v[sh_layer] = 1.0
+        bridge_ret = bmesh.ops.bridge_loops(bm, edges=wrist_cut_edges + wrist_loop_edges)
+        for f in bridge_ret.get("faces", []):
+            hand_faces.append(f)
+            for v in f.verts:
+                v[arm_layer] = tag_val
+                v[sh_layer] = 1.0
+
+        bm.verts.ensure_lookup_table()
+        seam_verts = [
+            v for v in bm.verts
+            if v.is_valid
+            and v[arm_layer] == tag_val
+            and -0.026 < (v.co - cen0).dot(fore_dir) < 0.012
+            and (v.co - cen0).length < 0.085
+        ]
+        for _ in range(8):
+            bmesh.ops.smooth_vert(bm, verts=seam_verts, factor=0.42, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+
+        bm.faces.ensure_lookup_table()
+        local_faces = list(set(hand_faces) | {f for v in loop_verts for f in v.link_faces if f.is_valid})
+        bmesh.ops.recalc_face_normals(bm, faces=local_faces)
+        ring_mid = (cen0 + cen1) * 0.5
+        bm.normal_update()
+        outward_score = sum((f.calc_center_median() - ring_mid).dot(f.normal) for f in ring01_faces if f.is_valid)
+        if outward_score < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=local_faces)
+
+        rs["wr_new"] = wr_loop_cen + fore_dir * cut_offset
+        rs["hand_new"] = rs["wr_new"] + fore_dir * (hand_len * 0.62)
+
+    bm.verts.index_update()
+    new_arm_side = [None] * len(bm.verts)
+    new_sh_weights = [0.0] * len(bm.verts)
+    for v in bm.verts:
+        idx = v.index
+        tag = v[arm_layer]
+        new_arm_side[idx] = "Left" if tag == 1 else ("Right" if tag == 2 else None)
+        new_sh_weights[idx] = float(v[sh_layer])
+    bm.verts.layers.int.remove(arm_layer)
+    bm.verts.layers.float.remove(sh_layer)
+    bm.to_mesh(mesh_obj.data)
+    bm.free()
+    mesh_obj.data.update()
+    return new_arm_side, new_sh_weights
 
 
 # ---------------------------------------------------------------------------
@@ -1346,7 +1755,10 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
             lat_arm_gate = smoothstep(abs(sh.x) - 0.012 * s_ref, abs(sh.x) + 0.025 * s_ref, abs(p.x))
             w_arm_raw = w_sh * w_arm
             w_arm_out = w_arm_raw * lat_arm_gate
-            w_deltoid_clav = (w_arm_raw - w_arm_out) + w_arm_out * (1.0 - smoothstep(0.0, 0.042 * h, d_sh)) * 0.22
+            sup_cap = smoothstep(sh.z - 0.014 * h, sh.z + 0.014 * h, p.z) * (1.0 - smoothstep(0.008 * h, 0.068 * h, d_sh))
+            prox_ring = (1.0 - smoothstep(0.0, 0.045 * h, d_sh)) * 0.24
+            clav_cap_frac = max(prox_ring, sup_cap * 0.50)
+            w_deltoid_clav = (w_arm_raw - w_arm_out) + w_arm_out * clav_cap_frac
 
             w_map["Chest"] = w_chest
             w_map[f"{side}Shoulder"] = w_clav_medial + w_deltoid_clav
@@ -1414,14 +1826,14 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
             if val > 1e-4:
                 weights[idx, bone_idx[name]] = val
 
-    # 10 passes of topological weight smoothing across ANY joint transition boundary
+    # 14 passes of topological weight smoothing across ANY joint transition boundary
     bm = bmesh.new()
     bm.from_mesh(mesh_obj.data)
     bm.verts.ensure_lookup_table()
     nbrs = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]
     bm.free()
 
-    for _ in range(10):
+    for _ in range(14):
         next_w = weights.copy()
         for i in range(n_verts):
             nb = nbrs[i]

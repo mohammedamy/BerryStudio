@@ -2828,6 +2828,8 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const effStrandFreq = strandFreq * hairTypeSpec.strandFreqMult;
     const effStrandDepth = strandDepthFrac * hairTypeSpec.strandDepthMult;
     const typeLoftMult = hairTypeSpec.loftMult;
+    const hairlineOffset = Number.isFinite(styleOptions?.hairlineOffsetFrac) ? styleOptions.hairlineOffsetFrac : 0;
+    const skullLoftBoost = Number.isFinite(styleOptions?.skullLoftBoost) ? styleOptions.skullLoftBoost : 0;
 
     for (let iv = 0; iv <= V_SEGS; iv++) {
       const v = iv / V_SEGS; // 0 = continuous hairline edge, 1 = crown apex
@@ -2844,7 +2846,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
         const babyFeather = 0.005 * Math.sin(phi * 26) * faceW;
         const sideburnDip = bumpWindow(phi, 1.35, 0.16) + bumpWindow(phi, -1.35, 0.16);
         const earArch = bumpWindow(phi, 1.66, 0.22) + bumpWindow(phi, -1.66, 0.22);
-        const frontEdgeY = headH * (frontYFrac + partPeak + babyFeather - templeCurve - 0.035 * sideburnDip);
+        const frontEdgeY = headH * (frontYFrac + hairlineOffset + partPeak + babyFeather - templeCurve - 0.035 * sideburnDip);
         const backEdgeY = headH * napeYFrac;
         const yEdge = backEdgeY * (1 - faceW) + frontEdgeY * faceW + earArch * headH * 0.115;
 
@@ -2861,7 +2863,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
 
         const rAnalytic = headH * 0.416 * Math.hypot(cosT * sinP * headWidthScale, sinT * 1.18, cosT * cosP * headDepthScale);
         const rSampled = skullRadiusAlongDir(ux, uy, uz);
-        const rSkull = Math.max(rSampled, rAnalytic);
+        const rSkull = Math.max(rSampled, rAnalytic) + headH * skullLoftBoost * (0.25 + 0.75 * smoothstep(0.05, 0.75, v));
         const edgeFeather = smoothstep(0.0, 0.20, v);
         const partGroove = partDepth > 0 ? partDepth * bumpWindow(phi, partPhi, 0.10) * smoothstep(0.08, 0.72, v) * Math.max(0, cosP + 0.18) : 0;
 
@@ -2961,7 +2963,6 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
 
   const hairGroup = new THREE.Group();
   hairGroup.name = "hairGroup";
-  hairGroup.position.y = Number.isFinite(styleOptions?.hairDropY) ? styleOptions.hairDropY : 0;
   headBone.add(hairGroup);
 
   const addHairMesh = (mesh) => {
@@ -2996,6 +2997,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     return s - Math.floor(s);
   };
 
+  const skullLoftBoost = Number.isFinite(styleOptions?.skullLoftBoost) ? styleOptions.skullLoftBoost : 0;
   const sampleSkullPoint = (phi, theta, loftFrac = 0.025) => {
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
@@ -3007,7 +3009,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const dLen = Math.hypot(dx, dy, dz) || 1;
     const ux = dx / dLen, uy = dy / dLen, uz = dz / dLen;
     const rAnalytic = headH * 0.416 * Math.hypot(cosT * sinP * headWidthScale, sinT * 1.18, cosT * cosP * headDepthScale);
-    const rSkull = Math.max(skullRadiusAlongDir(ux, uy, uz), rAnalytic) + headH * loftFrac;
+    const rSkull = Math.max(skullRadiusAlongDir(ux, uy, uz), rAnalytic) + headH * (loftFrac + skullLoftBoost * Math.max(0, uy));
     return [ux * rSkull, uy * rSkull, uz * rSkull];
   };
 
@@ -7379,7 +7381,7 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
   const glbHeadDepthScale = clamp((mxZ - mnZ) / glbHeadH, 0.78, 1.08);
   const eyeYOverride = hasNose ? ((mxY - dNose * (isMaleGLB ? 0.780 : 0.685)) - glbHeadCenterY) : null;
   const mouthYOverride = hasNose ? ((mxY - dNose * (isMaleGLB ? 1.255 : 1.155)) - glbHeadCenterY) : null;
-  const hairDropY = -glbHeadH * (isMaleGLB ? 0.048 : 0.036);
+  const hairlineOffsetFrac = isMaleGLB ? -0.052 : -0.036;
 
   const posFlat = [];
   const idxFlat = [];
@@ -7452,7 +7454,8 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
       eyeHeightScale: hasNose ? (isMaleGLB ? 0.94 : 1.12) : 1.0,
       browThicknessScale: hasNose ? (isMaleGLB ? 1.22 : 1.18) : 1.0,
       lipDepthScale: isMaleGLB ? 1.06 : 1.18,
-      hairDropY,
+      hairlineOffsetFrac,
+      skullLoftBoost: 0.016,
       lipClearanceFrac: 0.0026,
       lipDomeFrac: 0.0030,
       dims,
