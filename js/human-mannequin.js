@@ -107,9 +107,9 @@ export function torsoZBump(y, phi, d) {
   dz += lumbar.amplitude * bumpWindow(y, lumbar.centerY, lumbar.halfWidth) * backWeight;
 
   // Smooth, rounded gluteus maximus contour (broad vertical envelope -> zero pointy side spike)
-  const gluteCleft = 1 - 0.26 * bumpWindow(phi - Math.PI, 0, 0.19) - 0.26 * bumpWindow(phi + Math.PI, 0, 0.19);
-  const gluteRound = Math.pow(bumpWindow(y, glute.centerY, glute.halfWidth), 0.85);
-  dz -= glute.amplitude * gluteRound * Math.pow(backWeight, 0.9) * gluteCleft;
+  const gluteCleft = 1 - 0.30 * bumpWindow(phi - Math.PI, 0, 0.17) - 0.30 * bumpWindow(phi + Math.PI, 0, 0.17);
+  const gluteRound = Math.pow(bumpWindow(y, glute.centerY - d.span * 0.012, glute.halfWidth * 1.18), 0.78);
+  dz -= glute.amplitude * 1.08 * gluteRound * Math.pow(backWeight, 0.82) * gluteCleft;
   return dz;
 }
 
@@ -150,9 +150,9 @@ export function maleTorsoZBump(y, phi, d) {
   }
   const backWeight = Math.max(0, -Math.cos(phi));
   dz += lumbar.amplitude * bumpWindow(y, lumbar.centerY, lumbar.halfWidth) * backWeight;
-  const gluteCleft = 1 - 0.22 * bumpWindow(phi - Math.PI, 0, 0.17) - 0.22 * bumpWindow(phi + Math.PI, 0, 0.17);
-  const gluteRound = Math.pow(bumpWindow(y, glute.centerY, glute.halfWidth), 0.85);
-  dz -= glute.amplitude * gluteRound * Math.pow(backWeight, 0.9) * gluteCleft;
+  const gluteCleft = 1 - 0.24 * bumpWindow(phi - Math.PI, 0, 0.16) - 0.24 * bumpWindow(phi + Math.PI, 0, 0.16);
+  const gluteRound = Math.pow(bumpWindow(y, glute.centerY - d.span * 0.010, glute.halfWidth * 1.14), 0.78);
+  dz -= glute.amplitude * 1.04 * gluteRound * Math.pow(backWeight, 0.84) * gluteCleft;
   return dz;
 }
 
@@ -268,9 +268,9 @@ export function computeHumanBodyDims(category, measurementsOrDims, landmarks, mo
 
   const span = shoulderY - hipY;
   const armLen = m.sleeve ? cm(m.sleeve) : H * (kid ? 0.40 : 0.44);
-  const upperR = radiusFromCirc(bicepCm) * (female ? 0.92 : 1.0);
+  const upperR = radiusFromCirc(bicepCm) * (female ? 0.94 : 1.0);
   const legLen = hipY;
-  const thighR = radiusFromCirc(thighCm) * (female ? 0.86 : 0.85);
+  const thighR = radiusFromCirc(thighCm) * (female ? 0.96 : 0.95);
 
   return {
     female, kid, H, headH, headWidthScale, headDepthScale, neckTopY, shoulderY, hipY, span,
@@ -389,7 +389,7 @@ function createSkeletonRig(THREE, d) {
   const neckBaseY = shoulderY + span * 0.02;
   const headCenterY = neckTopY + headH * 0.50;
 
-  const shoulderPivotY = shoulderY - span * 0.035;
+  const shoulderPivotY = shoulderY - span * 0.052;
   const shoulderPivotX = shoulderHalf * 0.82;
   const upperArmLen = armLen * 0.48;
   const forearmLen = armLen * 0.46;
@@ -498,6 +498,65 @@ function packWeights(entries) {
   return [idx, w];
 }
 
+function computeAngleWeightedNormals(THREE, geo) {
+  const posAttr = geo.attributes?.position;
+  const idxAttr = geo.getIndex();
+  if (!posAttr || !idxAttr) {
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const vCount = posAttr.count;
+  const pos = posAttr.array;
+  const idx = idxAttr.array;
+  const normals = new Float32Array(vCount * 3);
+
+  for (let t = 0; t < idx.length; t += 3) {
+    const iA = idx[t];
+    const iB = idx[t + 1];
+    const iC = idx[t + 2];
+    const a3 = iA * 3;
+    const b3 = iB * 3;
+    const c3 = iC * 3;
+
+    const abx = pos[b3] - pos[a3], aby = pos[b3 + 1] - pos[a3 + 1], abz = pos[b3 + 2] - pos[a3 + 2];
+    const acx = pos[c3] - pos[a3], acy = pos[c3 + 1] - pos[a3 + 1], acz = pos[c3 + 2] - pos[a3 + 2];
+    const bcx = pos[c3] - pos[b3], bcy = pos[c3 + 1] - pos[b3 + 1], bcz = pos[c3 + 2] - pos[b3 + 2];
+
+    let fnx = aby * acz - abz * acy;
+    let fny = abz * acx - abx * acz;
+    let fnz = abx * acy - aby * acx;
+    const fnLen = Math.hypot(fnx, fny, fnz);
+    if (fnLen < 1e-12) continue;
+    fnx /= fnLen; fny /= fnLen; fnz /= fnLen;
+
+    const lAB = Math.hypot(abx, aby, abz) || 1e-6;
+    const lAC = Math.hypot(acx, acy, acz) || 1e-6;
+    const lBC = Math.hypot(bcx, bcy, bcz) || 1e-6;
+
+    const wA = Math.acos(clamp((abx * acx + aby * acy + abz * acz) / (lAB * lAC), -1, 1));
+    const wB = Math.acos(clamp(((-abx) * bcx + (-aby) * bcy + (-abz) * bcz) / (lAB * lBC), -1, 1));
+    const wC = Math.max(0.01, Math.PI - wA - wB);
+
+    normals[a3] += fnx * wA; normals[a3 + 1] += fny * wA; normals[a3 + 2] += fnz * wA;
+    normals[b3] += fnx * wB; normals[b3 + 1] += fny * wB; normals[b3 + 2] += fnz * wB;
+    normals[c3] += fnx * wC; normals[c3 + 1] += fny * wC; normals[c3 + 2] += fnz * wC;
+  }
+
+  for (let v = 0; v < vCount; v++) {
+    const i3 = v * 3;
+    const len = Math.hypot(normals[i3], normals[i3 + 1], normals[i3 + 2]);
+    if (len > 1e-10) {
+      normals[i3] /= len;
+      normals[i3 + 1] /= len;
+      normals[i3 + 2] /= len;
+    } else {
+      normals[i3 + 1] = 1;
+    }
+  }
+  geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  return geo;
+}
+
 /**
  * Builds the unified, closed, 2-manifold human body BufferGeometry with smooth
  * Taubin relaxation at anatomical saddle transitions and 4-bone skin weights.
@@ -575,8 +634,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   const footW = footLen * (female ? 0.37 : 0.39);
   const ankleY = lm.ankleY;
   const kneeY = lm.kneeY;
-  const crotchMergeY = hipY - span * 0.106;
-  const legTopY = hipY - span * 0.088;
+  const crotchMergeY = hipY - span * 0.108;
+  const legTopY = hipY - span * 0.118;
 
   function legWeightsAtY(y, side) {
     const bHip = side > 0 ? BONE_IDX.legL : BONE_IDX.legR;
@@ -662,27 +721,40 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       prevRing = ring;
     }
 
-    // Vertical anatomical leg sections with 3 knee loops and diagonal inguinal hip blend
-    const legSpan = legTopY - ankleY;
-    const kneeFrac = clamp((kneeY - ankleY) / legSpan, 0.44, 0.56);
+    // Oblique C1 thigh-top rim sitting cleanly 2–4.5 cm below pelvisRing/groinMid so connecting quads always rise in +Y
+    function topLegYOffset(phi, isMedial) {
+      const sinP = Math.sin(phi);
+      const cosP = Math.cos(phi);
+      const absSin = Math.abs(sinP);
+      const lateralLift = isMedial
+        ? (span * 0.018 * smoothstep(-0.15, 0.85, cosP) + span * 0.006 * (1 - absSin))
+        : (span * 0.042 * Math.pow(absSin, 1.25));
+      const frontBase = span * 0.024 * Math.max(0, cosP) * Math.pow(1 - absSin, 1.10);
+      const backBase = span * 0.018 * Math.max(0, -cosP) * Math.pow(1 - absSin, 1.15);
+      return lateralLift + frontBase + backBase;
+    }
 
-    const pelvicOuterAtMerge = hipR * (female ? 0.99 : 0.96);
+    // Vertical anatomical leg sections with 3 knee loops and smooth oblique upper-thigh D-contour
+    const legSpan = legTopY - ankleY;
+    const kneeFrac = clamp((kneeY - ankleY) / legSpan, 0.44, 0.58);
+
+    const pelvicOuterAtMerge = hipR * (female ? 0.968 : 0.950);
 
     const legFracs = [
       0.00,             // malleoli ankle
       0.08,             // Achilles tendon narrowest waist
       0.20,             // soleus lower calf transition
-      0.33,             // gastrocnemius calf belly peak
-      0.43,             // upper calf taper
+      0.34,             // gastrocnemius calf belly peak
+      0.45,             // upper calf taper
       kneeFrac - 0.04,  // infrapatellar knee loop
       kneeFrac,         // patella / popliteal knee center
       kneeFrac + 0.04,  // suprapatellar knee loop
       kneeFrac + 0.13,  // vastus medialis teardrop
-      kneeFrac + 0.26,  // mid quadriceps
-      0.80,             // upper quadriceps / hamstrings
-      0.88,             // sub-gluteal / upper adductor transition
-      0.945,            // inguinal ramp blend
-      1.00,             // groin cobordism merge ring
+      kneeFrac + 0.27,  // mid quadriceps
+      0.81,             // upper quadriceps / hamstrings
+      0.89,             // sub-gluteal / upper adductor transition
+      0.955,            // proximal thigh transition
+      1.00,             // upper-thigh oblique ring connecting up to pelvisRing + groinMid
     ];
 
     for (let i = 0; i < legFracs.length; i++) {
@@ -693,34 +765,35 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       let baseR;
       if (f <= 0.08) {
         const u = f / 0.08;
-        baseR = thighR * (0.455 * (1 - u) + 0.430 * u);
-      } else if (f <= 0.33) {
-        const u = smoothstep(0.08, 0.33, f);
-        const calfPeak = female ? 0.77 : (kid ? 0.73 : 0.80);
-        baseR = thighR * (0.430 * (1 - u) + calfPeak * u);
+        baseR = thighR * (0.415 * (1 - u) + 0.395 * u);
+      } else if (f <= 0.34) {
+        const u = smoothstep(0.08, 0.34, f);
+        const calfPeak = female ? 0.72 : (kid ? 0.69 : 0.75);
+        baseR = thighR * (0.395 * (1 - u) + calfPeak * u);
       } else if (f <= kneeFrac) {
-        const u = smoothstep(0.33, kneeFrac, f);
-        const calfPeak = female ? 0.77 : (kid ? 0.73 : 0.80);
-        baseR = thighR * (calfPeak * (1 - u) + 0.66 * u);
+        const u = smoothstep(0.34, kneeFrac, f);
+        const calfPeak = female ? 0.72 : (kid ? 0.69 : 0.75);
+        baseR = thighR * (calfPeak * (1 - u) + 0.63 * u);
       } else {
         const u = smoothstep(kneeFrac, 1.0, f);
-        baseR = thighR * (0.66 * (1 - u) + 0.92 * u);
+        baseR = thighR * (0.63 * (1 - u) + 0.95 * u);
       }
 
-      const topInward = smoothstep(0.68, 1.0, f);
-      const stanceOffset = side * smoothstep(0.0, 0.26, f) * (1 - f) * (-hipR * 0.018);
-      const cx = legX * (1 - 0.08 * topInward) + stanceOffset;
-      const cz = -thighR * 0.024 * (1 - smoothstep(0.0, 0.14, f)) - 0.005 * Math.sin(Math.PI * clamp(f / kneeFrac, 0, 1));
+      const stanceOffset = side * smoothstep(0.0, 0.26, f) * (1 - f) * (-hipR * 0.014);
+      const cx = legX + stanceOffset;
+      const cz = -thighR * 0.018 * (1 - smoothstep(0.0, 0.14, f)) - 0.004 * Math.sin(Math.PI * clamp(f / kneeFrac, 0, 1));
 
-      const outerReachAtTop = Math.max(thighR * 0.94, pelvicOuterAtMerge - Math.abs(cx));
-      const innerReachAtTop = Math.max(thighR * 0.56, Math.abs(cx) - 0.0038);
+      const outerReachAtTop = Math.max(thighR * 0.96, pelvicOuterAtMerge - Math.abs(cx));
+      const innerReachAtTop = Math.max(thighR * 0.56, Math.abs(cx) - 0.0025);
 
-      const topBlend = smoothstep(0.68, 1.0, f);
+      const topBlend = smoothstep(0.56, 1.0, f);
+      const depthBlend = smoothstep(kneeFrac + 0.08, 1.0, f);
       const upperThighBlend = smoothstep(kneeFrac, 1.0, f);
-      const calfWindow = bumpWindow(f, 0.33, 0.16);
+      const calfWindow = bumpWindow(f, 0.34, 0.16);
       const ankleWindow = bumpWindow(f, 0.01, 0.045);
       const kneeWindow = bumpWindow(f, kneeFrac, 0.065);
-      const quadWindow = bumpWindow(f, kneeFrac + 0.24, 0.22);
+      const quadWindow = bumpWindow(f, kneeFrac + 0.22, 0.24);
+      const vmoWindow = bumpWindow(f, kneeFrac + 0.11, 0.085);
 
       for (let k = 0; k < N_LEG; k++) {
         const phi = (2 * Math.PI * k) / N_LEG;
@@ -728,57 +801,63 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
         const cosP = Math.cos(phi);
         const isMedial = sinP * side < 0;
 
-        let rx = baseR * (0.94 - 0.055 * upperThighBlend);
-        let rz = baseR * (1.01 + 0.02 * upperThighBlend);
+        let rx = baseR * (0.95 - 0.02 * upperThighBlend);
+        let rz = baseR * (1.02 + 0.03 * upperThighBlend);
 
-        // Sleek upper inner-thigh taper for clean bikini & trouser clearance
-        if (isMedial && f >= 0.68 && f <= 0.95) {
-          const medSlim = Math.sin(Math.PI * clamp((f - 0.68) / 0.27, 0, 1)) * Math.abs(sinP);
-          rx *= 1 - 0.038 * medSlim;
+        if (!isMedial && f >= 0.64) {
+          const latEase = smoothstep(0.64, 1.0, f);
+          const latGoal = outerReachAtTop * (0.90 + 0.10 * latEase);
+          rx = Math.max(rx, lerp(rx, latGoal, latEase * 0.72));
+        }
+
+        if (isMedial && f >= 0.68 && f <= 0.96) {
+          const medSlim = Math.sin(Math.PI * clamp((f - 0.68) / 0.28, 0, 1)) * Math.abs(sinP);
+          rx *= 1 - 0.028 * medSlim;
+        }
+        if (isMedial) {
+          rx += thighR * 0.028 * vmoWindow * Math.abs(sinP);
         }
 
         const malYShift = ankleWindow * (isMedial ? 0.004 : -0.003) * Math.abs(sinP);
         rx += thighR * 0.036 * ankleWindow * Math.abs(sinP);
 
         if (cosP < 0) {
-          rz += thighR * 0.105 * calfWindow * (-cosP) * (isMedial ? 1.08 : 0.96);
+          rz += thighR * 0.112 * calfWindow * (-cosP) * (isMedial ? 1.10 : 0.94);
         } else {
-          rz -= thighR * 0.030 * calfWindow * cosP;
+          rz -= thighR * 0.032 * calfWindow * cosP;
         }
 
         if (cosP > 0.25) {
-          rz += thighR * 0.034 * kneeWindow * bumpWindow(phi, 0, 0.58);
+          rz += thighR * 0.038 * kneeWindow * bumpWindow(phi, 0, 0.56);
         } else if (cosP < -0.25) {
-          rz -= thighR * 0.020 * kneeWindow * (-cosP);
+          rz -= thighR * 0.026 * kneeWindow * (-cosP);
         }
 
         if (cosP > 0) {
-          rz += thighR * 0.038 * quadWindow * cosP;
+          rz += thighR * 0.048 * quadWindow * cosP;
         } else {
-          rz += thighR * 0.030 * smoothstep(0.62, 1.0, f) * (-cosP);
-          // Smooth sub-gluteal transition
-          if (f >= 0.86 && f <= 0.96) {
-            const subGlute = bumpWindow(f, 0.91, 0.05) * smoothstep(-0.30, -0.85, cosP);
-            rz -= thighR * 0.014 * subGlute;
-          }
+          rz += thighR * 0.042 * smoothstep(0.60, 1.0, f) * (-cosP);
         }
 
         const targetRx = isMedial ? innerReachAtTop : outerReachAtTop;
-        const targetRz = hipR * zScale * (cosP >= 0 ? 0.91 : 1.00);
+        const targetRz = hipR * zScale * (cosP >= 0 ? 0.93 : 0.98);
         rx = rx * (1 - topBlend) + targetRx * topBlend;
-        rz = rz * (1 - topBlend) + targetRz * topBlend;
+        rz = rz * (1 - depthBlend) + targetRz * depthBlend;
 
-        const x = cx + rx * sinP;
-        const topArchBlend = smoothstep(0.76, 1.0, f);
-        const inguinalSlopeY = isMedial
-          ? (-span * 0.013 * (1 - 0.45 * Math.max(0, cosP))) * Math.pow(Math.abs(sinP), 1.2) * topArchBlend
-          : (span * 0.014 * Math.pow(Math.abs(sinP), 1.15)) * topArchBlend;
-        const yVert = y + inguinalSlopeY + malYShift;
-        const z = cz + rz * cosP + (i >= legFracs.length - 3
-          ? (female ? torsoZBump(yVert, phi, d) : maleTorsoZBump(yVert, phi, d)) * smoothstep(0.78, 1.0, f) * 0.58 * bumpScale
+        // Symmetric C2 phase-alignment + flush anterior mons-pubis closure so the leg split tucks cleanly under the perineum
+        const alignD = Math.pow(Math.max(0, 1 - Math.abs(sinP)), 2.2) * Math.pow(topBlend, 1.4);
+        const pubisClose = isMedial ? (smoothstep(0.82, 1.0, f) * smoothstep(-0.10, 0.55, cosP)) : 0;
+        const xThigh = cx + rx * sinP;
+        const xAligned = lerp(xThigh, side * hipR * 0.036, alignD * 0.55);
+        const x = pubisClose > 0 ? lerp(xAligned, side * 0.0035, pubisClose * 0.78) : xAligned;
+        const topArchBlend = smoothstep(0.68, 1.0, f);
+        const yVert = y + topLegYOffset(phi, isMedial) * topArchBlend + malYShift;
+        const pubisZPad = pubisClose * 0.008 * cosP;
+        const z = cz + rz * cosP + pubisZPad + (i >= legFracs.length - 4
+          ? (female ? torsoZBump(yVert, phi, d) : maleTorsoZBump(yVert, phi, d)) * smoothstep(0.68, 1.0, f) * 0.72 * bumpScale
           : 0);
 
-        const sw = i <= 1 ? 0.60 : (i >= legFracs.length - 4 ? 0.94 : 0.24);
+        const sw = i <= 1 ? 0.60 : (i >= legFracs.length - 4 ? 0.86 : 0.24);
         ring.push(addVertex(x, yVert, z, sw, legWeightsAtY(yVert, side), false));
       }
 
@@ -824,35 +903,36 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   }
 
   // Coaxial axillary fossa & V-tapered pectoral/latissimus upper torso eliminate T-bar shelves and armpit caves
-  const axillaRibRx = Math.max(chestR * (female ? 0.94 : 0.99), lm.shoulderPivotX - upperR * 0.80);
-  const upperRibRx = Math.max(chestR * (female ? 0.96 : 1.02), lm.shoulderPivotX - upperR * 0.66);
+  const axillaMedialX = Math.max(chestR * (female ? 0.84 : 0.89), lm.shoulderPivotX - upperR * 0.80);
+  const axillaRibRx = axillaMedialX;
+  const upperRibRx = Math.max(chestR * (female ? 0.93 : 0.98), lm.shoulderPivotX - upperR * 0.70);
 
-  // Denser pelvic & thoracic slices eliminate gluteal side-profile spikes and origami shoulder steps
+  // Denser pelvic & thoracic slices eliminate gluteal side-profile spikes, horizontal hip shelves, and origami shoulder steps
   const torsoSlices = [
-    // [y, rx, rzBase, sw]
-    [hipY - span * 0.068, hipR * 0.975, hipR * 0.93, 0.96],  // T0: pelvic base (diagonal inguinal merge)
-    [hipY - span * 0.042, hipR * 0.998, hipR * 0.97, 0.78],  // lower gluteal round
-    [hipY - span * 0.014, hipR * 1.012, hipR * 0.99, 0.56],  // trochanter / gluteal fullness
-    [hipY + span * 0.030, hipR * 1.005, hipR * 0.98, 0.38],  // upper glute / sacrum
-    [hipY + span * 0.085, hipR * 0.980, hipR * 0.955, 0.28], // iliac crest
-    [hipY + span * 0.19, hipR * 0.89 + waistR * 0.11, hipR * 0.88 + waistR * 0.12, 0.24],
-    [hipY + span * 0.32, hipR * 0.38 + waistR * 0.62, hipR * 0.40 + waistR * 0.60, 0.22],
-    [hipY + span * 0.44, waistR * 1.00, waistR * 0.98, 0.20], // natural waist anchor
-    [hipY + span * 0.55, waistR * 0.60 + chestR * 0.42, waistR * 0.63 + chestR * 0.39, 0.22], // lower ribcage
-    [hipY + span * 0.65, chestR * (female ? 0.97 : 1.01), chestR * 0.96, 0.24], // underbust / lower pecs
-    [hipY + span * 0.73, chestR * (female ? 1.01 : 1.06), chestR * (female ? 1.00 : 1.02), 0.28], // bust / chest apex
-    [hipY + span * 0.81, chestR * (female ? 1.00 : 1.07), chestR * 0.95, 0.44], // upper chest / lat V-taper
-    [hipY + span * 0.88, upperRibRx, chestR * 0.90, 0.68], // deltopectoral & teres flare
-    [shoulderY - span * 0.046, axillaRibRx, chestR * 0.84, 0.88], // smooth axillary & deltopectoral dome
+    // [y, rx, rzBase, sw, rimMix]
+    [hipY - span * 0.068, hipR * 0.992, hipR * 0.955, 0.84, 1.00], // T0: oblique inguinal / subgluteal rim strictly above topLeg
+    [hipY - span * 0.034, hipR * 1.006, hipR * 0.980, 0.66, 0.52], // T1: lower gluteal / trochanter blend
+    [hipY - span * 0.004, hipR * 1.014, hipR * 0.994, 0.48, 0.18], // T2: greater trochanter / gluteal fullness
+    [hipY + span * 0.036, hipR * 1.005, hipR * 0.98, 0.36, 0.0],   // upper glute / sacrum
+    [hipY + span * 0.085, hipR * 0.980, hipR * 0.955, 0.28, 0.0],  // iliac crest
+    [hipY + span * 0.19, hipR * 0.89 + waistR * 0.11, hipR * 0.88 + waistR * 0.12, 0.24, 0.0],
+    [hipY + span * 0.32, hipR * 0.38 + waistR * 0.62, hipR * 0.40 + waistR * 0.60, 0.22, 0.0],
+    [hipY + span * 0.44, waistR * 1.00, waistR * 0.98, 0.20, 0.0],  // natural waist anchor
+    [hipY + span * 0.55, waistR * 0.60 + chestR * 0.42, waistR * 0.63 + chestR * 0.39, 0.22, 0.0], // lower ribcage
+    [hipY + span * 0.65, chestR * (female ? 0.97 : 1.01), chestR * 0.96, 0.24, 0.0], // underbust / lower pecs
+    [hipY + span * 0.73, chestR * (female ? 1.01 : 1.06), chestR * (female ? 1.00 : 1.02), 0.28, 0.0], // bust / chest apex
+    [hipY + span * 0.79, chestR * (female ? 0.99 : 1.04), chestR * 0.96, 0.42, 0.0], // upper chest / lat V-taper
+    [hipY + span * 0.845, upperRibRx, chestR * 0.93, 0.64, 0.0],   // deltopectoral & teres transition
+    [shoulderY - span * 0.105, axillaRibRx, chestR * 0.90, 0.88, 0.0], // coaxial axillary fold
   ];
 
   const medAxillaIndent = Math.min(
-    upperR * 0.60,
-    Math.max(upperR * 0.26, lm.shoulderPivotX - chestR * (female ? 0.90 : 0.94))
+    upperR * 0.54,
+    Math.max(upperR * 0.24, lm.shoulderPivotX - axillaMedialX)
   ) * radCap;
-  const shoulderSeamRx = lm.shoulderPivotX * radCap - medAxillaIndent * 0.36;
+  const shoulderSeamRx = axillaMedialX * radCap;
 
-  function buildTorsoRing(y, rx, rzBase, sw, isTopAxilla = false, isPelvisBase = false) {
+  function buildTorsoRing(y, rx, rzBase, sw, isTopAxilla = false, rimMix = 0) {
     const ring = [];
     const upperVBlend = smoothstep(hipY + span * 0.76, hipY + span * 0.90, y) * (isTopAxilla ? 0 : 1);
     for (let k = 0; k < N_TORSO; k++) {
@@ -877,53 +957,62 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       }
 
       if (upperVBlend > 0.001) {
-        const pecLatTargetX = shoulderSeamRx;
-        const foldBell = 1 - Math.pow(absSin, 3.0);
-        const vRx = rx * radCap + (pecLatTargetX - rx * radCap) * 0.52 * upperVBlend * foldBell;
+        const vRx = lerp(rx * radCap, shoulderSeamRx, 0.35 * upperVBlend * Math.pow(absSin, 1.4));
         x = vRx * sinP;
       }
 
       let yLocal = y;
-      const axillaBlend = isTopAxilla ? 1.0 : smoothstep(hipY + span * 0.84, hipY + span * 0.92, y) * 0.42;
+      const axillaBlend = isTopAxilla ? 1.0 : smoothstep(hipY + span * 0.81, hipY + span * 0.89, y) * 0.32;
       if (axillaBlend > 0.001) {
-        // Monotonic, pinch-free deltopectoral & axillary contour:
-        // kSym=0..5 sweeps sternum -> deltopectoral seamRx without lateral overshoot;
-        // kSym=5..19 forms a gentle axillary hollow; kSym=19..24 sweeps teres -> spine.
         const kSym = k <= 24 ? k : 48 - k;
         const sideSign = (k === 0 || k === 24) ? 0 : (k < 24 ? 1 : -1);
-        const zArm = upperR * 0.98 * radCap;
+        const zArm = Math.max(upperR * 1.04 * radCap, rzBase * radCap * zScale * 0.62);
         let xAx, zAx, yAx;
         if (kSym <= 5) {
           const uChest = kSym / 5;
-          xAx = sideSign * shoulderSeamRx * Math.sin((Math.PI * 0.5) * uChest);
-          const blendZ = smoothstep(0.0, 1.0, uChest);
-          zAx = z * (1 - blendZ) + zArm * blendZ;
-          yAx = y + span * 0.020 * (1 - 0.65 * uChest);
+          const xTarget = sideSign * shoulderSeamRx * Math.sin((Math.PI * 0.5) * uChest);
+          xAx = lerp(x, xTarget, uChest * 0.80);
+          const blendZ = smoothstep(0.20, 1.0, uChest) * 0.55;
+          zAx = lerp(z, Math.max(z * 0.90, zArm), blendZ);
+          yAx = y + span * (0.046 * (1 - uChest) + 0.012 * uChest);
         } else if (kSym >= 19) {
           const uBack = (24 - kSym) / 5;
-          xAx = sideSign * shoulderSeamRx * Math.sin((Math.PI * 0.5) * uBack);
-          const blendZ = smoothstep(0.0, 1.0, uBack);
-          zAx = z * (1 - blendZ) - zArm * blendZ;
-          yAx = y + span * 0.020 * (1 - 0.65 * uBack);
+          const xTarget = sideSign * shoulderSeamRx * Math.sin((Math.PI * 0.5) * uBack);
+          xAx = lerp(x, xTarget, uBack * 0.80);
+          const blendZ = smoothstep(0.20, 1.0, uBack) * 0.55;
+          zAx = lerp(z, Math.min(z * 0.90, -zArm), blendZ);
+          yAx = y + span * (0.046 * (1 - uBack) + 0.012 * uBack);
         } else {
           const thetaArm = (Math.PI * (kSym - 5)) / 14;
           const sinArm = Math.sin(thetaArm);
           const cosArm = Math.cos(thetaArm);
-          xAx = sideSign * (shoulderSeamRx - medAxillaIndent * 0.54 * sinArm);
+          xAx = sideSign * (shoulderSeamRx - upperR * 0.04 * radCap * sinArm);
           zAx = zArm * cosArm;
-          yAx = y + span * 0.007 * (1 - sinArm) - span * 0.006 * sinArm;
+          yAx = y + span * (0.012 * (1 - sinArm) + 0.006 * sinArm);
         }
         x = x * (1 - axillaBlend) + xAx * axillaBlend;
         z = z * (1 - axillaBlend) + zAx * axillaBlend;
         yLocal = y * (1 - axillaBlend) + yAx * axillaBlend;
-      } else if (isPelvisBase) {
-        // Diagonal human inguinal ramp: smooth pubic taper and gentle lateral iliac rise
-        const frontCenter = Math.max(0, cosP) * Math.pow(1 - absSin, 1.35);
-        z *= 1 - 0.13 * frontCenter;
-        yLocal = y - span * 0.013 * Math.pow(1 - absSin, 1.3) + span * 0.012 * Math.pow(absSin, 1.2);
+      } else if (rimMix > 0.001) {
+        // C1 oblique pelvic/inguinal/subgluteal contour sitting cleanly above topLeg (+2..4.5 cm in Y) with smooth belly Z
+        const latR = span * 0.030 * Math.pow(absSin, 1.35);
+        const frDip = -span * 0.022 * Math.max(0, cosP) * Math.pow(1 - absSin, 1.25);
+        const bkCurve = -span * 0.015 * Math.max(0, -cosP) * (0.55 + 0.45 * (1 - absSin));
+        const frontCenter = Math.max(0, cosP) * Math.pow(1 - absSin, 1.6);
+        z *= 1 - 0.02 * frontCenter * rimMix;
+        yLocal = y + (latR + frDip + bkCurve) * rimMix;
       }
 
-      ring.push(addVertex(x, yLocal, z, sw, torsoWeightsAtY(yLocal, x), false));
+      let vWeights = torsoWeightsAtY(yLocal, x);
+      if (isTopAxilla) {
+        const kSymW = k <= 24 ? k : 48 - k;
+        if (kSymW >= 4 && kSymW <= 20) {
+          const bArm = k < 24 ? BONE_IDX.armL : BONE_IDX.armR;
+          const rimArmW = (kSymW >= 5 && kSymW <= 19) ? 0.16 : 0.06;
+          vWeights = [[BONE_IDX.chest, 0.80 - rimArmW], [bArm, rimArmW], [BONE_IDX.neck, 0.20]];
+        }
+      }
+      ring.push(addVertex(x, yLocal, z, sw, vWeights, false));
     }
     return ring;
   }
@@ -934,7 +1023,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     torsoSlices[0][2],
     torsoSlices[0][3],
     false,
-    true
+    torsoSlices[0][4]
   );
 
   // Build 23-vertex Sagittal Groin / Perineal / Intergluteal Saddle Chain M_1..M_23
@@ -944,16 +1033,19 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   const p0Y = positions[p0Idx * 3 + 1];
   const pBackZ = positions[pBackIdx * 3 + 2];
   const pBackY = positions[pBackIdx * 3 + 1];
-  const crotchArchY = legTopY - span * 0.016;
+  const crotchArchY = legTopY + span * 0.004;
 
   const groinMid = [];
   for (let j = 1; j <= 23; j++) {
     const u = j / 24;
-    const z = p0Z * (1 - u) + pBackZ * u;
+    const zLinear = p0Z * (1 - u) + pBackZ * u;
+    const pubisOut = 0.009 * Math.sin(Math.PI * Math.min(1, u * 1.6)) * (1 - u);
+    const z = zLinear + pubisOut;
     const endY = p0Y * (1 - u) + pBackY * u;
-    const archDip = Math.pow(Math.sin(Math.PI * u), 0.85);
+    const uTuck = clamp((u - 0.14) / 0.78, 0, 1);
+    const archDip = Math.pow(Math.sin(Math.PI * uTuck), 1.55);
     const y = endY * (1 - archDip) + crotchArchY * archDip;
-    groinMid.push(addVertex(0, y, z, 0.96, [[BONE_IDX.pelvis, 1]], false));
+    groinMid.push(addVertex(0, y, z, 0.92, [[BONE_IDX.pelvis, 1]], false));
   }
 
   const upperLegL = [
@@ -974,8 +1066,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
   let prevTorsoRing = pelvisRing;
   for (let i = 1; i < torsoSlices.length; i++) {
-    const [y, rx, rzBase, sw] = torsoSlices[i];
-    const nextRing = buildTorsoRing(y, rx, rzBase, sw, i === torsoSlices.length - 1, false);
+    const [y, rx, rzBase, sw, rimMix] = torsoSlices[i];
+    const nextRing = buildTorsoRing(y, rx, rzBase, sw, i === torsoSlices.length - 1, rimMix || 0);
     connectRings(prevTorsoRing, nextRing);
     prevTorsoRing = nextRing;
   }
@@ -985,27 +1077,30 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   // 3. SHOULDER TRIFURCATION COBORDISM -> NECK (48) + LEFT ARM (28) + RIGHT ARM (28)
   // =========================================================================
   function buildShoulderSaddle(frontIdx, backIdx, side) {
+    const fx = positions[frontIdx * 3];
     const fy = positions[frontIdx * 3 + 1];
+    const fz = positions[frontIdx * 3 + 2];
+    const bx = positions[backIdx * 3];
     const by = positions[backIdx * 3 + 1];
+    const bz = positions[backIdx * 3 + 2];
     const bArm = side > 0 ? BONE_IDX.armL : BONE_IDX.armR;
-    // Rounded human acromion-to-deltoid cap curving seamlessly from shoulderSeamRx into lateral deltoid
-    const outerAcromionX = (lm.shoulderPivotX + upperR * 0.80) * radCap;
-    const zArm = upperR * 0.99 * radCap;
-    const acromionTargetY = shoulderY - span * 0.020;
+    // Rounded human acromion-to-deltoid cap curving smoothly without hard corner pinch at front/back seams
+    const outerAcromionX = (lm.shoulderPivotX + upperR * 0.50) * radCap;
+    const acromionTargetY = shoulderY - span * 0.016;
     const saddle = [];
     for (let j = 1; j <= 13; j++) {
-      const u = j / 14; // 0 = front seam, 0.5 = lateral acromion dome, 1 = back seam
+      const u = j / 14;
       const sinU = Math.sin(Math.PI * u);
-      const cosU = Math.cos(Math.PI * u);
-      const x = side * (shoulderSeamRx + (outerAcromionX - shoulderSeamRx) * Math.pow(sinU, 0.78));
+      const arch = Math.pow(sinU, 0.82);
+      const baseLineX = Math.abs(fx) * (1 - u) + Math.abs(bx) * u;
+      const x = side * (baseLineX + (outerAcromionX - baseLineX) * arch);
       const baseLineY = fy * (1 - u) + by * u;
-      const acromionCrown = upperR * 0.058 * Math.pow(sinU, 1.30);
-      const y = baseLineY * (1 - sinU) + (acromionTargetY + acromionCrown) * sinU;
-      const z = zArm * cosU;
-      const wArm = 0.34 + 0.14 * sinU;
-      const wNeck = 0.06 * (1 - 0.5 * sinU);
+      const y = baseLineY * (1 - arch) + acromionTargetY * arch;
+      const z = (fz * (1 - u) + bz * u) * (1 - 0.12 * sinU);
+      const wArm = 0.24 + 0.34 * sinU;
+      const wNeck = 0.08 * (1 - 0.6 * sinU);
       const wChest = 1 - wArm - wNeck;
-      saddle.push(addVertex(x, y, z, 0.85, [[BONE_IDX.chest, wChest], [bArm, wArm], [BONE_IDX.neck, wNeck]], false));
+      saddle.push(addVertex(x, y, z, 0.88, [[BONE_IDX.chest, wChest], [bArm, wArm], [BONE_IDX.neck, wNeck]], false));
     }
     return saddle;
   }
@@ -1042,8 +1137,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     const upperLen = lm.upperArmLen;
     const foreLen = lm.forearmLen;
 
-    if (dyDown < 0.056) {
-      const f = smoothstep(-0.040, 0.056, dyDown);
+    if (dyDown < 0.088) {
+      const f = smoothstep(-0.022, 0.088, dyDown);
       return [[BONE_IDX.chest, 1 - f], [bArm, f]];
     }
     if (dyDown < upperLen + 0.042) {
@@ -1072,10 +1167,10 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
     // Strictly convex lateral deltoid contour expanding smoothly from sloped acromion -> deltoid belly -> 3 elbow loops -> anatomical wrist & metacarpal palm
     const armStops = [
-      // [dyDown, rMedLat, rAntPost, xShiftOut, zShift, sw, tiltScale]
-      [0.015, upperR * 0.92, upperR * 1.01, side * upperR * 0.030, 0.001, 0.84, 0.34],         // proximal deltoid cap blend
-      [upperLen * 0.13, upperR * 0.98, upperR * 1.02, side * upperR * 0.034, 0.001, 0.58, 0.16], // lateral deltoid roundness
-      [upperLen * 0.26, upperR * 0.95, upperR * 0.99, side * upperR * 0.02, 0.001, 0.40, 0.07], // deltoid tuberosity
+      // [dyDown, rMedLat, rAntPost, xShiftOut, zShift, sw, baseMix]
+      [Math.max(0.030, upperLen * 0.115), upperR * 0.88, upperR * 0.94, side * upperR * 0.03, 0.001, 0.80, 0.32], // proximal deltoid / axillary transition
+      [upperLen * 0.22, upperR * 0.94, upperR * 0.99, side * upperR * 0.035, 0.001, 0.56, 0.12], // lateral deltoid belly
+      [upperLen * 0.33, upperR * 0.95, upperR * 0.98, side * upperR * 0.02, 0.001, 0.36, 0.04], // deltoid tuberosity
       [upperLen * 0.50, upperR * 0.90, upperR * 0.96, side * upperR * 0.015, 0.002, 0.24, 0.0], // bicep / tricep belly
       [upperLen * 0.78, upperR * 0.80, upperR * 0.82, side * upperR * 0.01, 0.001, 0.22, 0.0], // distal brachium
       [upperLen * 0.93, upperR * 0.74, upperR * 0.73, 0.0, -0.001, 0.25, 0.0],             // supracondylar elbow loop
@@ -1091,7 +1186,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
     let prev = baseRing;
     for (let sIdx = 0; sIdx < armStops.length; sIdx++) {
-      const [dy, rML, rAP, xOff, zOff, sw, tiltScale] = armStops[sIdx];
+      const [dy, rML, rAP, xOff, zOff, sw, baseMix] = armStops[sIdx];
       const ring = [];
       for (let k = 0; k < N_ARM; k++) {
         const theta = (2 * Math.PI * k) / N_ARM;
@@ -1102,7 +1197,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
         let rz = rAP;
         // Proximal pectoral-deltoid anterior/posterior bridge eliminates under-shoulder Z step
         if (sIdx <= 1 && Math.abs(xDir) < 0.65) {
-          rz *= 1 + (sIdx === 0 ? 0.14 : 0.06) * (1 - Math.abs(xDir) / 0.65);
+          rz *= 1 + (sIdx === 0 ? 0.12 : 0.05) * (1 - Math.abs(xDir) / 0.65);
         }
         // Olecranon bony contour at back of elbow
         if (sIdx === 6 && zDir < -0.5) rz *= 1.07;
@@ -1114,14 +1209,21 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
           rz *= 1.07;
         }
 
-        const latSign = xDir * side; // +1 at lateral deltoid, -1 at medial axilla
-        const capTiltY = tiltScale > 0
-          ? tiltScale * (latSign >= 0 ? upperR * 0.26 * latSign : upperR * 0.04 * latSign)
-          : 0;
+        const bxBase = positions[baseRing[k] * 3];
+        const byBase = positions[baseRing[k] * 3 + 1];
+        const bzBase = positions[baseRing[k] * 3 + 2];
 
-        const x = sx + xOff + rx * xDir;
-        const y = sy - dy + capTiltY;
-        const z = zOff + rz * zDir;
+        const xLevel = sx + xOff + rx * xDir;
+        const yLevel = sy - dy;
+        const zLevel = zOff + rz * zDir;
+
+        const latFactor = smoothstep(-0.25, 0.45, xDir * side);
+        const effBaseMix = baseMix * latFactor;
+        const x = effBaseMix > 0 ? lerp(xLevel, bxBase + side * upperR * 0.03, effBaseMix * 0.40) : lerp(xLevel, bxBase, baseMix * 0.28);
+        const rawY = effBaseMix > 0 ? lerp(yLevel, byBase - dy * 0.55, effBaseMix * 0.45) : yLevel - 0.008 * (1 - latFactor);
+        const prevY = positions[prev[k] * 3 + 1];
+        const y = sIdx <= 1 ? Math.min(rawY, prevY - 0.010) : rawY;
+        const z = baseMix > 0 ? lerp(zLevel, bzBase, baseMix * 0.35) : zLevel;
         ring.push(addVertex(x, y, z, sw, armWeightsAtOffset(dy, side), false));
       }
       connectRings(prev, ring);
@@ -1192,9 +1294,10 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     const thumbLen = handLen * 0.32;
     const baseAngs = thumbBase.map((vid) => Math.atan2(positions[vid * 3 + 2] - tcz, (positions[vid * 3] - tcx) * side));
     const thumbStops = [
-      [0.34, 0.90, 0.45],
-      [0.68, 0.78, 0.75],
-      [0.92, 0.50, 0.92],
+      [0.32, 0.91, 0.45],
+      [0.64, 0.80, 0.75],
+      [0.88, 0.62, 0.92],
+      [0.97, 0.36, 0.96],
     ];
     for (const [f, radScale, ovalMix] of thumbStops) {
       const tRing = [];
@@ -1213,7 +1316,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
           cx + vx * radScale * (1 - ovalMix) + ox * ovalMix,
           cy,
           cz + vz * radScale * (1 - ovalMix) + oz * ovalMix,
-          0.32,
+          0.34,
           handWeights,
           false
         ));
@@ -1222,10 +1325,10 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       tPrev = tRing;
     }
     const thumbTip = addVertex(
-      tcx - side * palmHalfThick * 0.36,
-      tcy - thumbLen * 1.00,
+      tcx - side * palmHalfThick * 0.35,
+      tcy - thumbLen * 0.99,
       tcz + palmHalfW * 0.25,
-      0.28,
+      0.34,
       handWeights,
       false
     );
@@ -1239,52 +1342,152 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     }
     fcx /= 28; fcy /= 28; fcz /= 28;
 
+    const pronAng = -0.26 * side; // natural relaxed inward palm angle (~15 deg around Y)
+    const cosPron = Math.cos(pronAng);
+    const sinPron = Math.sin(pronAng);
+    const mcpStops = [[0.14, 1.00]];
     let fPrev = fingersBase;
-    const fingerStops = [
-      [0.24, 0.96, 0.90, -side * palmHalfThick * 0.22],
-      [0.52, 0.91, 0.76, -side * palmHalfThick * 0.56],
-      [0.78, 0.82, 0.58, -side * palmHalfThick * 0.94],
-      [0.95, 0.62, 0.40, -side * palmHalfThick * 1.22],
-    ];
-    for (const [f, zScaleF, xScaleF, curlX] of fingerStops) {
-      const fRing = [];
-      const cx = fcx + curlX;
-      const cz = fcz - palmHalfW * 0.05 * f;
+    for (const [f, zScaleF] of mcpStops) {
+      const mRing = [];
       for (let k = 0; k < 28; k++) {
-        const dx0 = positions[fingersBase[k] * 3] - fcx;
-        const dz0 = positions[fingersBase[k] * 3 + 2] - fcz;
-        const uZ = clamp(dz0 / (palmHalfW * 0.92 || 0.02), -1, 1); // -1 = pinky edge, +1 = index edge
-        // 4 distinct anatomical finger ridges (pinky, ring, middle, index) with deep dorsal/palmar interdigital grooves
-        const digitWave = Math.abs(Math.sin((uZ + 1.0) * Math.PI * 2.0));
-        const interdigitalPinch = Math.pow(digitWave, 0.65);
-        const flute = f < 0.26
-          ? (1 - 0.10 * (1 - interdigitalPinch))
-          : (0.28 + 0.72 * interdigitalPinch);
-        // Anatomical finger length stagger: middle (+0.08) longest, index (+0.02), ring (-0.01), pinky (-0.22)
-        const digitLenCurve = (0.96 - 0.22 * smoothstep(-0.35, -0.96, uZ) + 0.10 * Math.exp(-Math.pow((uZ - 0.06) / 0.34, 2)));
-        const tipFade = 1 - 0.25 * smoothstep(0.65, 1.0, f);
-        const dropY = fingerLen * f * (1 - 0.28 * f + 0.28 * f * digitLenCurve) * tipFade + fingerLen * f * 0.25;
-        fRing.push(addVertex(
-          cx + dx0 * xScaleF * flute,
-          fcy - Math.min(fingerLen * 1.02, dropY),
-          cz + dz0 * zScaleF,
-          f < 0.28 ? 0.32 : 0.16,
+        const bx = positions[fingersBase[k] * 3];
+        const by = positions[fingersBase[k] * 3 + 1];
+        const bz = positions[fingersBase[k] * 3 + 2];
+        const dx = (bx - fcx) * 0.96;
+        const dz = (bz - fcz) * zScaleF;
+        mRing.push(addVertex(
+          fcx + dx * cosPron - dz * sinPron,
+          by - fingerLen * f,
+          fcz + dx * sinPron + dz * cosPron,
+          0.36,
           handWeights,
           false
         ));
       }
-      connectRings(fPrev, fRing);
-      fPrev = fRing;
+      connectRings(fPrev, mRing);
+      fPrev = mRing;
     }
-    const fingerTip = addVertex(
-      fcx - side * palmHalfThick * 1.34,
-      fcy - fingerLen * 1.06,
-      fcz - palmHalfW * 0.04,
-      0.16,
-      handWeights,
-      false
-    );
-    capTop(fPrev, fingerTip);
+
+    const splitLoopPair = (ring, idxA, idxB, webVertsArr) => ({
+      high: [...ring.slice(idxA, idxB + 1), ...[...webVertsArr].reverse()],
+      low: [...ring.slice(idxB), ...ring.slice(0, idxA + 1), ...webVertsArr],
+    });
+    const makeWebBetween = (vidA, vidB, count, dropY, shiftX) => {
+      const ax = positions[vidA * 3], ay = positions[vidA * 3 + 1], az = positions[vidA * 3 + 2];
+      const bx = positions[vidB * 3], by = positions[vidB * 3 + 1], bz = positions[vidB * 3 + 2];
+      const out = [];
+      for (let j = 1; j <= count; j++) {
+        const u = j / (count + 1);
+        const arch = Math.sin(Math.PI * u);
+        out.push(addVertex(
+          ax * (1 - u) + bx * u + shiftX * arch,
+          ay * (1 - u) + by * u - dropY * arch,
+          az * (1 - u) + bz * u,
+          0.42,
+          handWeights,
+          false
+        ));
+      }
+      return out;
+    };
+
+    // Split MCP ring cleanly at Middle-Ring interdigital saddle into 2 paired branches (Ring+Pinky, Index+Middle)
+    const webMR = makeWebBetween(fPrev[5], fPrev[19], 3, fingerLen * 0.035, -side * palmHalfThick * 0.08);
+    const splitMR = splitLoopPair(fPrev, 5, 19, webMR); // high: Ring+Pinky (18 verts), low: Index+Middle (18 verts)
+
+    const extrudeSubPalm = (baseSubRing, dropF, zSpread) => {
+      let sxC = 0, syC = 0, szC = 0;
+      for (const vid of baseSubRing) { sxC += positions[vid * 3]; syC += positions[vid * 3 + 1]; szC += positions[vid * 3 + 2]; }
+      sxC /= baseSubRing.length; syC /= baseSubRing.length; szC /= baseSubRing.length;
+      const out = [];
+      for (const vid of baseSubRing) {
+        const dx = positions[vid * 3] - sxC;
+        const dy = positions[vid * 3 + 1] - syC;
+        const dz = positions[vid * 3 + 2] - szC;
+        out.push(addVertex(
+          sxC + dx * 0.94 - side * palmHalfThick * 0.10,
+          positions[vid * 3 + 1] - fingerLen * dropF,
+          szC + dz * zSpread + 0.0005 * Math.sign(szC - fcz),
+          0.32,
+          handWeights,
+          false
+        ));
+      }
+      connectRings(baseSubRing, out);
+      return out;
+    };
+
+    const rpRing = extrudeSubPalm(splitMR.high, 0.09, 1.02);
+    const imRing = extrudeSubPalm(splitMR.low, 0.09, 1.02);
+
+    // Split Ring+Pinky (18 verts -> Pinky 11 verts, Ring 13 verts) & Index+Middle (18 verts -> Index 10 verts, Middle 14 verts)
+    const webRP = makeWebBetween(rpRing[3], rpRing[11], 2, fingerLen * 0.025, -side * palmHalfThick * 0.06);
+    const splitRP = splitLoopPair(rpRing, 3, 11, webRP);
+
+    const webIM = makeWebBetween(imRing[3], imRing[11], 2, fingerLen * 0.025, -side * palmHalfThick * 0.06);
+    const splitIM = splitLoopPair(imRing, 3, 11, webIM);
+
+    const extrudeDigit = (dRing, lenScale, splayZ, curlScale, tipOffsetRatio = 0) => {
+      let cx0 = 0, cy0 = 0, cz0 = 0;
+      const n = dRing.length;
+      for (const vid of dRing) { cx0 += positions[vid * 3]; cy0 += positions[vid * 3 + 1]; cz0 += positions[vid * 3 + 2]; }
+      cx0 /= n; cy0 /= n; cz0 /= n;
+      const dLen = fingerLen * lenScale;
+      const dAngs = dRing.map((vid) => Math.atan2(positions[vid * 3 + 2] - cz0, (positions[vid * 3] - cx0) * side));
+      let dRx = 0, dRz = 0;
+      for (const vid of dRing) {
+        dRx = Math.max(dRx, Math.abs(positions[vid * 3] - cx0));
+        dRz = Math.max(dRz, Math.abs(positions[vid * 3 + 2] - cz0));
+      }
+      const baseFingerR = clamp(0.52 * (dRx + dRz), palmHalfThick * 0.40, palmHalfThick * 0.64);
+      const stops = [
+        [0.32, 0.91, 0.22],
+        [0.64, 0.80, 0.58],
+        [0.88, 0.64, 0.92],
+        [0.97, 0.38, 1.08],
+      ];
+      let dPrev = dRing;
+      for (const [df, rMul, curlMul] of stops) {
+        const ring = [];
+        const cx = cx0 - side * palmHalfThick * curlScale * curlMul;
+        const cy = cy0 - dLen * df;
+        const cz = cz0 + palmHalfW * splayZ * df;
+        const ovalRx = baseFingerR * rMul;
+        const ovalRz = baseFingerR * rMul * 1.05;
+        for (let k = 0; k < n; k++) {
+          const vx = positions[dRing[k] * 3] - cx0;
+          const vz = positions[dRing[k] * 3 + 2] - cz0;
+          const ang = dAngs[k];
+          const ox = side * ovalRx * Math.cos(ang);
+          const oz = ovalRz * Math.sin(ang);
+          const oMix = 0.45 + 0.52 * df;
+          ring.push(addVertex(
+            cx + vx * rMul * (1 - oMix) + ox * oMix,
+            cy,
+            cz + vz * rMul * (1 - oMix) + oz * oMix,
+            df > 0.85 ? 0.36 : 0.22,
+            handWeights,
+            false
+          ));
+        }
+        connectRings(dPrev, ring);
+        dPrev = ring;
+      }
+      const tipApex = addVertex(
+        cx0 - side * palmHalfThick * curlScale * 1.11,
+        cy0 - dLen * (1.00 + tipOffsetRatio),
+        cz0 + palmHalfW * splayZ,
+        0.38,
+        handWeights,
+        false
+      );
+      capTop(dPrev, tipApex);
+    };
+
+    extrudeDigit(splitIM.high, 0.90, 0.14, 0.54);  // Index finger
+    extrudeDigit(splitIM.low,  1.00, 0.03, 0.60);  // Middle finger
+    extrudeDigit(splitRP.low,  0.93, -0.05, 0.65); // Ring finger
+    extrudeDigit(splitRP.high, 0.72, -0.14, 0.72); // Pinky finger
   }
 
   buildArmAndHandBranch(armBaseL, 1);
@@ -1296,11 +1499,11 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   const neckSpan = Math.max(H * 0.025, neckTopY - shoulderY);
   const headCenterY = neckTopY + headH * 0.50;
 
-  // Smooth equilateral anterior azimuth concentrating ~1.7x facial resolution without x=0 crease
+  // Smooth equilateral anterior azimuth concentrating ~1.4x facial resolution cleanly without x=0 bunching
   function headAzimuth(k, frontFocus) {
     const wrapped = k <= 24 ? k : k - 48; // (-24 .. +24]
     const theta = (2 * Math.PI * wrapped) / 48;
-    return theta - frontFocus * (0.42 * Math.sin(theta) + 0.07 * Math.sin(2 * theta));
+    return theta - frontFocus * (0.28 * Math.sin(theta) + 0.04 * Math.sin(2 * theta));
   }
 
   function superGauss(x, center, halfW, power = 2.4) {
@@ -1325,8 +1528,12 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       const bx0 = positions[baseVid], by0 = positions[baseVid + 1], bz0 = positions[baseVid + 2];
       const phi = headAzimuth(k, 0.14 * trapFrac);
       const cosP = Math.cos(phi);
+      const absPhi = Math.abs(phi);
       const tx = neckR * (trapFrac < 0.5 ? 1.10 : 1.02) * Math.sin(phi);
-      const tz = 0.002 + neckR * 0.98 * cosP - 0.0018 * Math.max(0, cosP) * Math.sin(Math.abs(phi) * 1.6) * (1 - trapFrac);
+      // Suprasternal jugular hollow between sternocleidomastoid heads at base of throat
+      const jugularNotch = 0.0038 * bumpWindow(phi, 0, 0.36) * (1 - trapFrac * 0.55);
+      const clavBridge = 0.0030 * (bumpWindow(absPhi, 0.52, 0.30)) * (1 - trapFrac * 0.35);
+      const tz = 0.002 + neckR * 0.98 * cosP - jugularNotch + clavBridge;
       const x = bx0 * (1 - trapFrac) + tx * trapFrac;
       // Natural slightly concave human trapezius slope from acromion up to side of neck
       const trapArch = Math.pow(trapFrac, 0.92);
@@ -1359,11 +1566,15 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       const phi = headAzimuth(k, focus);
       const sinP = Math.sin(phi);
       const cosP = Math.cos(phi);
-      const scm = 1 + 0.020 * (bumpWindow(phi, 0.65, 0.35) + bumpWindow(phi, -0.65, 0.35));
+      // Sternocleidomastoid V-tendon convergence from mastoid toward sternal notch + gentle cervical concavity
+      const nyFrac = clamp((ny - shoulderY) / (neckSpan || 0.05), 0, 1);
+      const scmPhi = lerp(0.40, 1.05, nyFrac);
+      const scm = 1 + 0.026 * (bumpWindow(phi, scmPhi, 0.32) + bumpWindow(phi, -scmPhi, 0.32));
+      const postConcave = -0.0028 * Math.sin(Math.PI * nyFrac) * Math.max(0, -cosP);
       ring.push(addVertex(
         nrx * sinP * scm,
         ny,
-        zShift + nrz * cosP,
+        zShift + nrz * cosP + postConcave,
         sw,
         weights,
         false
@@ -1403,8 +1614,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     [0.460, 0.212, 0.12], // crown arch
   ];
 
-  const jawSlopeRise = category === "men" ? 0.138 : (kid ? 0.170 : 0.158);
-  const ovalChinNarrow = category === "men" ? 0.18 : (kid ? 0.22 : 0.23);
+  const jawSlopeRise = category === "men" ? 0.136 : (kid ? 0.132 : 0.148);
+  const ovalChinNarrow = category === "men" ? 0.16 : (kid ? 0.11 : 0.17);
 
   for (const [yf, crFrac, sw] of headSlices) {
     const yLocal = yf * headH;
@@ -1488,10 +1699,13 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       const jawLobe = superGauss(phi, 1.15, 0.28, 2.0) + superGauss(phi, -1.15, 0.28, 2.0);
       dx += Math.sign(sinP) * gonialAmp * bumpWindow(yLocal, -headH * 0.265, headH * 0.075) * jawLobe;
 
-      // 6. Healthy anterior midface & malar cheek fullness (lifted for warm smile)
-      const cheekAmp = headH * (female ? 0.023 : (kid ? 0.025 : 0.018));
+      // 6. Healthy anterior midface & malar cheek fullness (lifted for warm smile + soft youth buccal pad)
+      const cheekAmp = headH * (female ? 0.020 : (kid ? 0.021 : 0.016));
       const cheekLobe = superGauss(phi, 0.50, 0.35, 2.2) + superGauss(phi, -0.50, 0.35, 2.2);
-      dz += cheekAmp * bumpWindow(yLocal, -headH * 0.058, headH * 0.138) * cheekLobe;
+      dz += cheekAmp * bumpWindow(yLocal, -headH * 0.105, headH * 0.185) * cheekLobe;
+      if (kid) {
+        dz += headH * 0.007 * bumpWindow(yLocal, -headH * 0.165, headH * 0.095) * cheekLobe;
+      }
 
       const cheekMorph = clamp(d.morph?.cheekFullness ?? 0, -0.15, 0.25);
       if (Math.abs(cheekMorph) > 1e-4) {
@@ -1567,7 +1781,9 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   }
 
   // Apply Blender-authored anatomical sculpt & LENGTH_WEIGHTED corrective-smooth deltas
-  applyBlenderSculptDeltas(positions, floorLock, category, d, collisionSafe ? 0.65 : 1.0);
+  if (!opts.skipSculpt) {
+    applyBlenderSculptDeltas(positions, floorLock, category, d, collisionSafe ? 0.65 : 1.0);
+  }
 
   // Grounding pass: shift entire mesh vertically by millimeter residual if needed so plantar soles touch y = 0.000
   let minY = Infinity;
@@ -1681,7 +1897,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
 
   const IndexArray = vCount > 65535 ? Uint32Array : Uint16Array;
   geo.setIndex(new THREE.BufferAttribute(new IndexArray(indices), 1));
-  geo.computeVertexNormals();
+  computeAngleWeightedNormals(THREE, geo);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
 
@@ -2163,12 +2379,14 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     return rGeo;
   }
 
-  // Classical human mid-head eye placement (5-eye facial width proportion & layered cornea/iris realism)
+  // Classical human mid-head eye placement (5-eye facial width proportion & lifelike relaxed gaze)
   const skipFacialFeatures = Boolean(styleOptions?.skipFacialFeatures);
-  const ey = headH * (kid ? 0.014 : 0.036);
-  const ex = headH * (kid ? 0.130 : 0.134);
-  const eyeHalfW = headH * (kid ? 0.064 : 0.060);
-  const eyeHalfH = headH * (kid ? 0.028 : 0.0255);
+  const ey = Number.isFinite(styleOptions?.eyeYOverride) ? styleOptions.eyeYOverride : headH * (kid ? 0.014 : 0.036);
+  const eyeXMult = Number.isFinite(styleOptions?.eyeXScale) ? styleOptions.eyeXScale : 1.0;
+  const eyeWMult = Number.isFinite(styleOptions?.eyeWidthScale) ? styleOptions.eyeWidthScale : 1.0;
+  const ex = headH * (kid ? 0.136 : 0.140) * eyeXMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.90, 1.12);
+  const eyeHalfW = headH * (kid ? 0.071 : 0.068) * eyeWMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.92, 1.10);
+  const eyeHalfH = headH * (kid ? 0.0285 : 0.0265);
 
   const scleraVertMat = lowPower
     ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 48, specular: 0x3a3a3a })
@@ -2196,43 +2414,45 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   if (!skipFacialFeatures) {
     [-1, 1].forEach((s) => {
     const eyeCenterX = s * ex;
-    // 1. Softly shaded sclera (warm eyelid rim blend + corner shadow so sclera never reads as flat white sticker ovals)
+    // 1. Lifelike warm-ivory sclera (crisp medial/lateral corners with only subtle upper-lid shadow, never muddy brown circles)
     const scleraGeo = new THREE.SphereGeometry(eyeHalfW, 24, 16);
     scleraGeo.scale(1.0, eyeHalfH / eyeHalfW, 0.12);
     scleraGeo.translate(eyeCenterX, ey, 0);
-    projectGeoOntoFace(scleraGeo, headH * 0.0010, 0.18, -headH * 0.002);
+    projectGeoOntoFace(scleraGeo, headH * 0.0012, 0.18, -headH * 0.002);
     const sp = scleraGeo.attributes.position;
     const sCols = new Float32Array(sp.count * 3);
     for (let i = 0; i < sp.count; i++) {
       const dxN = clamp((sp.getX(i) - eyeCenterX) / eyeHalfW, -1, 1);
       const dyN = clamp((sp.getY(i) - ey) / eyeHalfH, -1, 1);
-      const cornerAO = 1 - 0.16 * (dxN * dxN) - 0.22 * smoothstep(0.15, 0.95, dyN);
-      const rimBlend = smoothstep(0.72, 1.0, Math.hypot(dxN, dyN));
-      sCols[i * 3] = lerp(scleraTint.r * cornerAO, lidColor.r, rimBlend * 0.65);
-      sCols[i * 3 + 1] = lerp(scleraTint.g * (cornerAO * 0.985), lidColor.g, rimBlend * 0.65);
-      sCols[i * 3 + 2] = lerp(scleraTint.b * (cornerAO * 0.97), lidColor.b, rimBlend * 0.65);
+      const upperShadow = 1 - 0.14 * smoothstep(0.20, 0.95, dyN);
+      const cornerShade = 1 - 0.08 * (dxN * dxN);
+      const rimBlend = smoothstep(0.84, 1.0, Math.hypot(dxN, dyN));
+      sCols[i * 3] = lerp(scleraTint.r * upperShadow * cornerShade, lidColor.r, rimBlend * 0.35);
+      sCols[i * 3 + 1] = lerp(scleraTint.g * upperShadow * cornerShade * 0.99, lidColor.g, rimBlend * 0.35);
+      sCols[i * 3 + 2] = lerp(scleraTint.b * upperShadow * cornerShade * 0.98, lidColor.b, rimBlend * 0.35);
     }
     scleraGeo.setAttribute("color", new THREE.Float32BufferAttribute(sCols, 3));
     const sclera = new THREE.Mesh(scleraGeo, scleraVertMat);
+    sclera.name = `eyeSclera_${s > 0 ? "L" : "R"}`;
     sclera.castShadow = false;
     headBone.add(sclera);
 
     // Subtle pink medial tear-duct caruncle
     const cxCar = eyeCenterX - s * eyeHalfW * 0.86;
     const cyCar = ey - eyeHalfH * 0.08;
-    const caruncle = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0052, 8, 8), caruncleMat);
-    caruncle.scale.set(1.2, 0.85, 0.45);
-    caruncle.position.set(cxCar, cyCar, sampleHeadFrontZ(cxCar, cyCar) + headH * 0.0030);
+    const caruncle = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0046, 8, 8), caruncleMat);
+    caruncle.scale.set(1.15, 0.82, 0.45);
+    caruncle.position.set(cxCar, cyCar, sampleHeadFrontZ(cxCar, cyCar) + headH * 0.0024);
     headBone.add(caruncle);
 
-    // 2. High-detail radially shaded Iris strictly in front of sclera peak Z (zero sclera occlusion!)
-    const irisR = headH * (kid ? 0.033 : 0.0315);
-    const irisCx = eyeCenterX * 0.98;
-    const irisCy = ey + headH * 0.0015;
+    // 2. Lifelike radially shaded Iris tucked slightly under upper lid (calm, warm gaze — zero wide-eyed stare!)
+    const irisR = headH * (kid ? 0.0295 : 0.0280);
+    const irisCx = eyeCenterX * 0.985;
+    const irisCy = ey + headH * 0.0022;
     const irisGeo = new THREE.SphereGeometry(irisR, 24, 16);
-    irisGeo.scale(0.96, 0.96, 0.15);
+    irisGeo.scale(0.97, 0.94, 0.14);
     irisGeo.translate(irisCx, irisCy, 0);
-    projectGeoOntoFace(irisGeo, headH * 0.0046, 0.25, -headH * 0.002);
+    projectGeoOntoFace(irisGeo, headH * 0.0030, 0.22, -headH * 0.002);
     const ip = irisGeo.attributes.position;
     const iCols = new Float32Array(ip.count * 3);
     for (let i = 0; i < ip.count; i++) {
@@ -2241,19 +2461,16 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       const rad = clamp(Math.hypot(dx, dy) / irisR, 0, 1);
       const ang = Math.atan2(dy, dx);
       if (rad < 0.38) {
-        // Deep pupil backing
-        iCols[i * 3] = 0.035; iCols[i * 3 + 1] = 0.032; iCols[i * 3 + 2] = 0.04;
+        iCols[i * 3] = 0.032; iCols[i * 3 + 1] = 0.030; iCols[i * 3 + 2] = 0.036;
       } else if (rad > 0.78) {
-        // Dark limbal ring framing the iris
         const fLimb = smoothstep(0.78, 1.0, rad);
-        const m = 1 - 0.65 * fLimb;
+        const m = 1 - 0.60 * fLimb;
         iCols[i * 3] = irisColor.r * m;
         iCols[i * 3 + 1] = irisColor.g * m;
         iCols[i * 3 + 2] = irisColor.b * m;
       } else {
-        // Radial iris fibers + warm amber-hazel collarette around pupil
-        const radialStriation = 0.90 + 0.16 * Math.sin(ang * 14 + rad * 5);
-        const warmInner = 1 + 0.24 * (1 - smoothstep(0.38, 0.62, rad));
+        const radialStriation = 0.92 + 0.15 * Math.sin(ang * 14 + rad * 5);
+        const warmInner = 1 + 0.26 * (1 - smoothstep(0.38, 0.64, rad));
         iCols[i * 3] = clamp(irisColor.r * radialStriation * warmInner, 0, 1);
         iCols[i * 3 + 1] = clamp(irisColor.g * radialStriation * warmInner, 0, 1);
         iCols[i * 3 + 2] = clamp(irisColor.b * radialStriation, 0, 1);
@@ -2261,6 +2478,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     }
     irisGeo.setAttribute("color", new THREE.Float32BufferAttribute(iCols, 3));
     const iris = new THREE.Mesh(irisGeo, irisVertMat);
+    iris.name = `eyeIris_${s > 0 ? "L" : "R"}`;
     iris.castShadow = false;
     headBone.add(iris);
 
@@ -2268,38 +2486,39 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const pupilR = irisR * 0.40;
     const pupilGeo = new THREE.CircleGeometry(pupilR, 20);
     pupilGeo.translate(irisCx, irisCy, 0);
-    projectGeoOntoFace(pupilGeo, headH * 0.0068, 0.0, 0);
+    projectGeoOntoFace(pupilGeo, headH * 0.0046, 0.0, 0);
     const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+    pupil.name = `eyePupil_${s > 0 ? "L" : "R"}`;
     pupil.castShadow = false;
     headBone.add(pupil);
 
-    // 3. Glossy specular cornea catchlights strictly in front of pupil & iris
-    const gx = irisCx + headH * 0.0068;
-    const gy = irisCy + headH * 0.0068;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0028, 8, 8), glintMat);
-    glint.position.set(gx, gy, sampleHeadFrontZ(gx, gy) + headH * 0.0086);
+    // 3. Crisp cornea catchlights flush with anterior eye dome
+    const gx = irisCx + headH * 0.0056;
+    const gy = irisCy + headH * 0.0056;
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0023, 8, 8), glintMat);
+    glint.position.set(gx, gy, sampleHeadFrontZ(gx, gy) + headH * 0.0058);
     headBone.add(glint);
-    const gx2 = irisCx - headH * 0.0052;
-    const gy2 = irisCy - headH * 0.0042;
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0014, 6, 6), glintMat);
-    glint2.position.set(gx2, gy2, sampleHeadFrontZ(gx2, gy2) + headH * 0.0084);
+    const gx2 = irisCx - headH * 0.0042;
+    const gy2 = irisCy - headH * 0.0036;
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0012, 6, 6), glintMat);
+    glint2.position.set(gx2, gy2, sampleHeadFrontZ(gx2, gy2) + headH * 0.0056);
     headBone.add(glint2);
 
-    // 4. Surface-conformed upper lash line, softened smiling lower eyelid, and upper crease ribbon
-    const lid0x = s * (ex - eyeHalfW * 1.00), lid0y = ey - eyeHalfH * 0.04;
-    const lid1x = s * (ex + eyeHalfW * 0.02), lid1y = ey + eyeHalfH * 0.86;
-    const lid2x = s * (ex + eyeHalfW * 1.04), lid2y = ey + (female ? eyeHalfH * 0.14 : eyeHalfH * 0.05);
+    // 4. Delicate flush upper lash line (no heavy floating caterpillar), soft lower lid, and upper lid fold
+    const lid0x = s * (ex - eyeHalfW * 1.00), lid0y = ey - eyeHalfH * 0.06;
+    const lid1x = s * (ex + eyeHalfW * 0.02), lid1y = ey + eyeHalfH * 0.82;
+    const lid2x = s * (ex + eyeHalfW * 1.04), lid2y = ey + (female ? eyeHalfH * 0.12 : eyeHalfH * 0.04);
     const lashRibbonGeo = createConformedRibbonGeo(
       [[lid0x, lid0y, 0], [lid1x, lid1y, 0], [lid2x, lid2y, 0]],
-      (u) => headH * (female ? 0.0054 : 0.0038) * Math.pow(Math.sin(Math.PI * u), 0.7),
+      (u) => headH * (female ? 0.0036 : 0.0026) * Math.pow(Math.sin(Math.PI * u), 0.72),
       (_u, v) => {
-        const edgeFade = 1 - 0.15 * v;
-        return [0.09 * edgeFade, 0.06 * edgeFade, 0.05 * edgeFade];
+        const edgeFade = 1 - 0.18 * v;
+        return [0.10 * edgeFade, 0.07 * edgeFade, 0.06 * edgeFade];
       },
-      18,
+      20,
       3,
-      headH * 0.0048,
-      headH * 0.0035
+      headH * 0.0022,
+      headH * 0.0020
     );
     const lash = new THREE.Mesh(lashRibbonGeo, lashRibbonMat);
     lash.castShadow = false;
@@ -2307,25 +2526,25 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
 
     const lowerLidGeo = createConformedRibbonGeo(
       [[lid0x, lid0y, 0], [s * ex, ey - eyeHalfH * 0.84, 0], [lid2x, lid2y, 0]],
-      (u) => headH * 0.0022 * Math.sin(Math.PI * u),
-      () => [lidColor.r * 0.88, lidColor.g * 0.88, lidColor.b * 0.88],
+      (u) => headH * 0.0018 * Math.sin(Math.PI * u),
+      () => [lidColor.r * 0.90, lidColor.g * 0.89, lidColor.b * 0.88],
       16,
       2,
-      headH * 0.0026,
-      headH * 0.0014
+      headH * 0.0016,
+      headH * 0.0010
     );
     const lowerLid = new THREE.Mesh(lowerLidGeo, lashRibbonMat);
     lowerLid.castShadow = false;
     headBone.add(lowerLid);
 
     const creaseRibbonGeo = createConformedRibbonGeo(
-      [[lid0x * 0.99, lid0y + eyeHalfH * 0.34, 0], [lid1x, lid1y + eyeHalfH * 0.34, 0], [lid2x * 0.99, lid2y + eyeHalfH * 0.28, 0]],
-      (u) => headH * 0.0022 * Math.sin(Math.PI * u),
-      () => [lidColor.r * 0.92, lidColor.g * 0.90, lidColor.b * 0.89],
+      [[lid0x * 0.99, lid0y + eyeHalfH * 0.36, 0], [lid1x, lid1y + eyeHalfH * 0.36, 0], [lid2x * 0.99, lid2y + eyeHalfH * 0.28, 0]],
+      (u) => headH * 0.0018 * Math.sin(Math.PI * u),
+      () => [lidColor.r * 0.93, lidColor.g * 0.91, lidColor.b * 0.90],
       16,
       2,
       headH * 0.0005,
-      headH * 0.0012
+      headH * 0.0010
     );
     const crease = new THREE.Mesh(creaseRibbonGeo, lashRibbonMat);
     crease.castShadow = false;
@@ -2363,7 +2582,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   });
 
   // 6. Sculpted surface-conformed smiling Cupid's-bow lips + warm upturned corner accents
-  const mouthY = -headH * 0.238;
+  const mouthY = Number.isFinite(styleOptions?.mouthYOverride) ? styleOptions.mouthYOverride : -headH * 0.238;
   const mouthHalfW = headH * (kid ? 0.108 : (category === "men" ? 0.116 : 0.114));
   const lipHalfH = headH * (female ? 0.0235 : 0.0205);
   const cornerLift = headH * (category === "men" ? 0.015 : 0.0195);
@@ -2398,8 +2617,8 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     },
     32,
     6,
-    headH * 0.0005,
-    headH * 0.0018
+    headH * (styleOptions?.lipClearanceFrac ?? 0.0005),
+    headH * (styleOptions?.lipDomeFrac ?? 0.0018)
   );
     const lipMesh = new THREE.Mesh(lipGeo, lipRibbonMat);
     lipMesh.name = "lipMesh";
@@ -6839,7 +7058,7 @@ export function bakeSkinnedMeshGeometry(THREE, skinnedMesh, rootGroup) {
   if (srcGeo.index) {
     bakedGeo.setIndex(srcGeo.index.clone());
   }
-  bakedGeo.computeVertexNormals();
+  computeAngleWeightedNormals(THREE, bakedGeo);
   bakedGeo.computeBoundingBox();
   bakedGeo.computeBoundingSphere();
   return bakedGeo;
@@ -6881,6 +7100,7 @@ export function buildHumanMannequin(THREE, category = "women", measurementsOrDim
   const rig = createSkeletonRig(THREE, dims);
   const bodyGeo = buildWatertightBodyGeometry(THREE, category, dims, rig.landmarks, {
     collisionSafe: options.collisionSafe ?? Boolean(options.bakeStatic),
+    skipSculpt: Boolean(options.skipSculpt),
   });
   if (bodyGeo.attributes.color && skinMat && !skinMat.vertexColors) {
     skinMat.vertexColors = true;
@@ -7086,7 +7306,7 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
   if (!srcMeshes.length) return null;
 
   const v = new THREE.Vector3();
-  const minHeadYThreshold = dims.H * 0.865;
+  const minHeadYThreshold = dims.H * 0.84;
   let mnX = Infinity, mxX = -Infinity, mxY = -Infinity, mnZ = Infinity, mxZ = -Infinity;
   let headPts = 0;
 
@@ -7096,7 +7316,11 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
     const mw = mesh.matrixWorld;
     for (let i = 0; i < pos.count; i++) {
       if (armW && armW[i] > 0.35) continue;
-      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      if (mesh.isSkinnedMesh && typeof mesh.getVertexPosition === "function") {
+        mesh.getVertexPosition(i, v).applyMatrix4(mw);
+      } else {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      }
       const vx = v.x - scene.position.x;
       const vy = v.y - scene.position.y;
       const vz = v.z - scene.position.z;
@@ -7113,12 +7337,43 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
   if (!headPts) return null;
 
   const fallbackHeadH = dims.headH || dims.H * 0.132;
-  const glbHeadH = clamp(mxY - minHeadYThreshold, fallbackHeadH * 0.90, fallbackHeadH * 1.08);
   const glbHeadCenterX = 0.5 * (mnX + mxX);
+  let noseTipZ = -Infinity;
+  let noseTipY = NaN;
+  const noseHalfX = Math.max(0.018, fallbackHeadH * 0.16);
+  const noseMinY = mxY - fallbackHeadH * 1.15;
+  const noseMaxY = mxY - fallbackHeadH * 0.38;
+  for (const { mesh } of srcMeshes) {
+    const pos = mesh.geometry.attributes.position;
+    const armW = computeSkinnedArmWeights(mesh);
+    const mw = mesh.matrixWorld;
+    for (let i = 0; i < pos.count; i++) {
+      if (armW && armW[i] > 0.35) continue;
+      if (mesh.isSkinnedMesh && typeof mesh.getVertexPosition === "function") {
+        mesh.getVertexPosition(i, v).applyMatrix4(mw);
+      } else {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      }
+      const vx = v.x - scene.position.x;
+      const vy = v.y - scene.position.y;
+      const vz = v.z - scene.position.z;
+      if (vy >= noseMinY && vy <= noseMaxY && Math.abs(vx - glbHeadCenterX) < noseHalfX && vz > noseTipZ) {
+        noseTipZ = vz;
+        noseTipY = vy;
+      }
+    }
+  }
+  const hasNose = Number.isFinite(noseTipY);
+  const dNose = hasNose ? Math.max(0.06, mxY - noseTipY) : null;
+  const glbHeadH = hasNose
+    ? clamp(dNose * 1.44, fallbackHeadH * 0.86, fallbackHeadH * 1.16)
+    : clamp(mxY - minHeadYThreshold, fallbackHeadH * 0.90, fallbackHeadH * 1.08);
   const glbHeadCenterY = mxY - glbHeadH * 0.50;
   const glbHeadCenterZ = 0.5 * (mnZ + mxZ);
-  const glbHeadWidthScale = clamp((mxX - mnX) / glbHeadH, 0.68, 0.94);
-  const glbHeadDepthScale = clamp((mxZ - mnZ) / glbHeadH, 0.78, 1.06);
+  const glbHeadWidthScale = clamp((mxX - mnX) / glbHeadH, 0.68, 0.96);
+  const glbHeadDepthScale = clamp((mxZ - mnZ) / glbHeadH, 0.78, 1.08);
+  const eyeYOverride = hasNose ? ((mxY - dNose * 0.74) - glbHeadCenterY) : null;
+  const mouthYOverride = hasNose ? ((mxY - dNose * 1.18) - glbHeadCenterY) : null;
 
   const posFlat = [];
   const idxFlat = [];
@@ -7132,7 +7387,11 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
     for (let i = 0; i < pos.count; i++) {
       const excluded = armW && armW[i] > 0.35;
       keep[i] = excluded ? 0 : 1;
-      v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      if (mesh.isSkinnedMesh && typeof mesh.getVertexPosition === "function") {
+        mesh.getVertexPosition(i, v).applyMatrix4(mw);
+      } else {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      }
       posFlat.push(
         v.x - scene.position.x - glbHeadCenterX,
         v.y - scene.position.y,
@@ -7180,8 +7439,14 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
       niqabEyeScreen: options.niqabEyeScreen ?? null,
       headWidthScale: glbHeadWidthScale,
       headDepthScale: glbHeadDepthScale,
+      eyeYOverride,
+      mouthYOverride,
+      eyeXScale: hasNose ? 1.04 : 1.0,
+      eyeWidthScale: hasNose ? 1.02 : 1.0,
+      lipClearanceFrac: 0.0026,
+      lipDomeFrac: 0.0030,
       dims,
-      skipFacialFeatures: true,
+      skipFacialFeatures: options.skipFacialFeatures !== undefined ? Boolean(options.skipFacialFeatures) : !hasStudioSkin,
     }
   );
   tempBodyGeo.dispose();

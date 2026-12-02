@@ -8173,6 +8173,11 @@ import {
           state.avatarSize = isActiveMannequinSize(hSize) ? normalizeMannequinSize(hSize) : "M";
           state.avatarSizeExplicit = isActiveMannequinSize(hSize);
         }
+        if ("avatarUrl" in handoff) {
+          state.avatarGLB = state.avatarGLB || {};
+          state.avatarGLB[handoff.category] = handoff.avatarUrl || null;
+          View3D.setAvatarURL(handoff.category, state.avatarGLB[handoff.category]);
+        }
         state.custom = { ...handoff.measurements };
         loadPattern(DEFAULT_PATTERN_BY_CATEGORY[handoff.category] || "womens_dress");
         grade(); renderSizePane(); renderMeasurePane();

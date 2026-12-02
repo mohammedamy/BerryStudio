@@ -13,8 +13,10 @@ export const HANDOFF_URL_FLAG = "fromBodyForm";
 
 // Called by body.html's "Open in Fit Studio" button just before
 // navigating to `index.html?fromBodyForm=1`.
-export function saveBodyFormHandoff({ category, measurements, size = null, mannequinSize = null }) {
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ category, measurements, size, mannequinSize }));
+export function saveBodyFormHandoff({ category, measurements, size = null, mannequinSize = null, avatarUrl = undefined }) {
+  const payload = { category, measurements, size, mannequinSize };
+  if (avatarUrl !== undefined) payload.avatarUrl = avatarUrl;
+  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 }
 
 // Called once by js/app.js's init() on boot. Reads-and-clears — a handoff

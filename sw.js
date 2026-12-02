@@ -1,5 +1,5 @@
 /* BerryStudio — service worker (offline-capable, update-friendly) */
-const CACHE = "berrystudio-v128";
+const CACHE = "berrystudio-v129";
 const ASSETS = [
   "./", "./index.html",
   "./css/styles.css",

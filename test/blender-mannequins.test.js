@@ -71,13 +71,13 @@ function parseGlbJson(filePath) {
   return { sizeBytes: buf.length, json: JSON.parse(jsonText) };
 }
 
-test('Blender sculpt table exports 4,718 finite non-zero deltas per category and preserves watertightness', () => {
+test('Blender sculpt table exports 5,042 finite non-zero deltas per category and preserves watertightness', () => {
   assert.equal(BLENDER_MANNEQUIN_SCULPT_VERSION, 1);
-  assert.equal(BLENDER_SCULPT_VERTEX_COUNT, 4718);
+  assert.equal(BLENDER_SCULPT_VERTEX_COUNT, 5042);
 
   for (const cat of MANNEQUIN_CATEGORIES) {
     const deltas = getBlenderSculptDeltas(cat);
-    assert.equal(deltas.length, 4718 * 3);
+    assert.equal(deltas.length, 5042 * 3);
     let maxMag = 0;
     for (let i = 0; i < deltas.length; i++) {
       assert.ok(Number.isFinite(deltas[i]), `${cat}: delta[${i}] finite`);
@@ -89,7 +89,7 @@ test('Blender sculpt table exports 4,718 finite non-zero deltas per category and
       const mq = getMannequinFor(cat, sz);
       const bind = buildHumanMannequin(THREE, cat, mq.measurements, { mannequin: mq, bakeStatic: false });
       const pos = bind.bodyMesh.geometry.attributes.position;
-      assert.equal(pos.count, 4718, `${cat}/${sz}: vertex count invariant`);
+      assert.equal(pos.count, 5042, `${cat}/${sz}: vertex count invariant`);
       assert.ok(Math.abs(bind.bodyMesh.geometry.boundingBox.min.y) < 0.002, `${cat}/${sz}: bind plantar grounding`);
       const baked = buildHumanMannequin(THREE, cat, mq.measurements, { mannequin: mq, bakeStatic: true });
       const bakedMinY = baked.bodyMesh.geometry.boundingBox.min.y;
@@ -260,7 +260,7 @@ test('applyFFDToGLBScene preserves woman2.glb forearm/hand vertices and clean ar
   const prevCreateBitmap = globalThis.createImageBitmap;
   if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
   if (typeof globalThis.createImageBitmap === 'undefined') {
-    globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+    globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() { } });
   }
   try {
     const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -335,7 +335,7 @@ test('XL & 6XL FFD grading keeps smooth hip-to-thigh widths and live GLB skin-to
   const prevCreateBitmap = globalThis.createImageBitmap;
   if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
   if (typeof globalThis.createImageBitmap === 'undefined') {
-    globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+    globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() { } });
   }
   try {
     const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -431,6 +431,8 @@ test('XL & 6XL FFD grading keeps smooth hip-to-thigh widths and live GLB skin-to
         assert.ok(anchor, 'attachGLBHeadStyling must mount anchor onto Head bone');
         assert.ok(anchor.getObjectByName('hairGroup'), 'hairGroup must be attached');
         assert.ok(anchor.getObjectByName('headwearGroup'), 'headwearGroup must be attached');
+        assert.ok(anchor.getObjectByName('eyeSclera_L'), 'eyeSclera_L must be attached on StudioSkin GLB');
+        assert.ok(anchor.getObjectByName('lipMesh'), 'lipMesh must be attached on StudioSkin GLB');
       }
     }
   } finally {

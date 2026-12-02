@@ -9,7 +9,16 @@
    ============================================================ */
 import { I18N } from './i18n.js';
 import { SIZES, KIDS_AGES, computeMeasurements } from './data.js';
-import { getMannequinsByCategory, getMannequinFor, isActiveMannequinSize, normalizeMannequinSize, resolveMannequinMeasurements, toPatternSize } from './mannequin-catalog.js';
+import {
+  findBlenderAvatarByFile,
+  getBlenderAvatarsByCategory,
+  getMannequinsByCategory,
+  getMannequinFor,
+  isActiveMannequinSize,
+  normalizeMannequinSize,
+  resolveMannequinMeasurements,
+  toPatternSize,
+} from './mannequin-catalog.js';
 import { resolveMannequinStyling } from './mannequin-styling.js';
 import { renderMeasureFields } from './measure-form.js';
 import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
@@ -44,6 +53,15 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
   // ---- form state ----
   let category = "women", standard = "intl", size = "M", kids = null, custom = {};
   let showDiagram = false;
+  const avatarGLB = Object.fromEntries(
+    Object.entries((saved.avatarGLB && typeof saved.avatarGLB === "object" && !Array.isArray(saved.avatarGLB)) ? saved.avatarGLB : {})
+      .map(([cat, url]) => [
+        cat,
+        typeof url === "string" && url.startsWith("avatars/") && !url.startsWith("avatars/rigged/")
+          ? url.replace(/^avatars\//, "avatars/rigged/")
+          : (url || null),
+      ])
+  );
 
   function currentMeas() {
     if (!kids && isActiveMannequinSize(size)) {
@@ -60,6 +78,25 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
     sel.innerHTML = "";
     [["intl", T("std_intl")], ["egypt", T("std_egypt")], ["saudi", T("std_saudi")]].forEach(([v, n]) => {
       const o = el("option", null, n); o.value = v; if (standard === v) o.selected = true; sel.appendChild(o);
+    });
+  }
+  function renderVersionGrid() {
+    const g = $("#versionGrid");
+    if (!g) return;
+    g.innerHTML = "";
+    const activeGlb = avatarGLB[category] || "";
+    const activeMatch = findBlenderAvatarByFile(activeGlb);
+    const classicBtn = el("button", "size-btn" + (!activeMatch ? " active" : ""), T("mannequinGroupProcedural"));
+    classicBtn.style.gridColumn = "1 / -1";
+    classicBtn.onclick = () => { avatarGLB[category] = null; refreshAll(); };
+    g.appendChild(classicBtn);
+    getBlenderAvatarsByCategory(category).forEach((item) => {
+      const isAct = activeMatch?.id === item.id;
+      const b = el("button", "size-btn" + (isAct ? " active" : ""), L(item.name));
+      b.title = `${L(item.name)} (${L(item.buildLabel)})`;
+      b.style.gridColumn = "span 2";
+      b.onclick = () => { avatarGLB[category] = item.file; refreshAll(); };
+      g.appendChild(b);
     });
   }
   function renderMannequinGrid() {
@@ -104,7 +141,7 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
     });
   }
   function refreshAll() {
-    renderCatSeg(); renderStandardSel(); renderMannequinGrid(); renderSizeGrid(); renderKidsGrid(); renderMeasure();
+    renderCatSeg(); renderStandardSel(); renderVersionGrid(); renderMannequinGrid(); renderSizeGrid(); renderKidsGrid(); renderMeasure();
     mountOrUpdateAvatar();
   }
 
@@ -117,9 +154,16 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
       size,
       mannequinSize: isActiveMannequinSize(size) ? normalizeMannequinSize(size) : null,
       measurements: currentMeas(),
+      avatarUrl: avatarGLB[category] || null,
     });
     location.href = `index.html?${HANDOFF_URL_FLAG}=1`;
   };
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.data?.type !== "clothlab:avatarGLB") return;
+    const msgCat = e.data.category || category;
+    avatarGLB[msgCat] = e.data.url || null;
+    if (msgCat === category) renderVersionGrid();
+  });
 
   // ---- cloth-lab embedded avatar preview (bodyOnly) ----
   // Same dynamic-import + assetBase pattern as js/app.js's own
@@ -157,6 +201,7 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
         morph: mq.morph,
       },
       measurements: currentMeas(),
+      avatarGLB: { ...avatarGLB },
       pieces: [],
     };
   }

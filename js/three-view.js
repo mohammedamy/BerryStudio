@@ -8624,14 +8624,15 @@ export const View3D = (() => {
           }
         }
 
-        if (wy >= d.hipY - d.span * 0.09 && wy <= d.shoulderY + d.span * 0.055 && aw < 0.72) {
+        const hipDropLimit = d.hipY - (d.legLen || 0.75) * 0.26;
+        if (wy >= hipDropLimit && wy <= d.shoulderY + d.span * 0.055 && aw < 0.72) {
           const czP = 0.5 * (getBodySurfacePoint(wy, 0, d, 0)[1] + getBodySurfacePoint(wy, Math.PI, d, 0)[1]);
           const dzRel = wz - czP;
           const phi = Math.atan2(wx, dzRel);
-          const [sx, sz] = getBodySurfacePoint(wy, phi, d, -0.0045, 0, true);
+          const [sx, sz] = getBodySurfacePoint(wy, phi, d, -0.007, 0, true);
           const rAllow = Math.hypot(sx, sz - czP);
           const rCur = Math.hypot(wx, dzRel);
-          const wEnv = smoothstep(d.hipY - d.span * 0.09, d.hipY - d.span * 0.02, wy)
+          const wEnv = smoothstep(hipDropLimit, d.hipY - d.span * 0.02, wy)
             * (1 - smoothstep(d.shoulderY + d.span * 0.025, d.neckTopY, wy))
             * smoothstep(0.72, 0.10, aw);
           if (rCur > rAllow && rCur > 1e-5 && wEnv > 0) {

@@ -226,7 +226,7 @@ function buildSkeletonWorldMatrices(dims, tg) {
   const neckBaseY = shoulderY + span * 0.02
   const headCenterY = neckTopY + headH * 0.50
 
-  const shoulderPivotY = shoulderY - span * 0.035
+  const shoulderPivotY = shoulderY - span * 0.052
   const shoulderPivotX = shoulderHalf * 0.82
   const upperArmLen = armLen * 0.48
   const forearmLen = armLen * 0.46
@@ -301,7 +301,7 @@ export function computeMannequinPoseJoints(dims, pose = 'standing', limbPose = n
     const wristR = Math.max(upperR * (female ? 0.50 : 0.53), handLen * 0.145)
     const hipPivotY = hipY - span * 0.04
     const hipPivotX = hipR * (female ? 0.45 : 0.47)
-    const shoulderPivotY = shoulderY - span * 0.035
+    const shoulderPivotY = shoulderY - span * 0.052
     const shoulderPivotX = shoulderHalf * 0.82
     const ankleY = Math.max(0.054, H * 0.047)
     const totalLegSpan = Math.max(0.25, hipPivotY - ankleY)
@@ -409,7 +409,7 @@ export function computeMannequinPoseJoints(dims, pose = 'standing', limbPose = n
   const neckBaseY = shoulderY + span * 0.02
   const headCenterY = neckTopY + headH * 0.50
 
-  const shoulderPivotY = shoulderY - span * 0.035
+  const shoulderPivotY = shoulderY - span * 0.052
   const shoulderPivotX = shoulderHalf * 0.82
   const upperArmLen = armLen * 0.48
   const forearmLen = armLen * 0.46
@@ -612,7 +612,7 @@ export function extractPoseJointsFromLimbs(dims, limbs) {
     footW,
     hipPivotX: hipR * (female ? 0.45 : 0.47),
     shoulderPivotX: shoulderHalf * 0.82,
-    shoulderPivotY: shoulderY - span * 0.035,
+    shoulderPivotY: shoulderY - span * 0.052,
   }
 }
 

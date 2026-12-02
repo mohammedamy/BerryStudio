@@ -1006,10 +1006,12 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
   const thighBand = {
     name: "thigh",
     y: dims.hipY - legLen * 0.24,
-    target: dims.thighR ? (dims.thighR / (dims.female ? 0.86 : 0.85)) : null,
+    target: dims.thighR ? (dims.thighR / (dims.female ? 0.96 : 0.95)) : null,
     morphNames: ["thigh", "thighs"],
     minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0,
   };
+  const kneeSlice = { y: dims.hipY - legLen * 0.52, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 };
+  const calfSlice = { y: dims.hipY - legLen * 0.74, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 };
 
   const meshList = [];
   const v = new THREE.Vector3();
@@ -1026,6 +1028,8 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
     }
     shoulderBand.minX = Infinity; shoulderBand.maxX = -Infinity; shoulderBand.count = 0;
     thighBand.minX = Infinity; thighBand.maxX = -Infinity; thighBand.minZ = Infinity; thighBand.maxZ = -Infinity; thighBand.count = 0;
+    kneeSlice.minX = Infinity; kneeSlice.maxX = -Infinity; kneeSlice.minZ = Infinity; kneeSlice.maxZ = -Infinity; kneeSlice.count = 0;
+    calfSlice.minX = Infinity; calfSlice.maxX = -Infinity; calfSlice.minZ = Infinity; calfSlice.maxZ = -Infinity; calfSlice.count = 0;
     for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
       const { mesh, armW } = meshList[mIdx];
       const pos = mesh.geometry.attributes.position;
@@ -1044,12 +1048,28 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
               tb.count++;
             }
           }
-          if (v.x > 0.008 && Math.abs(v.y - thighBand.y) <= tol) {
-            if (v.x < thighBand.minX) thighBand.minX = v.x;
-            if (v.x > thighBand.maxX) thighBand.maxX = v.x;
-            if (v.z < thighBand.minZ) thighBand.minZ = v.z;
-            if (v.z > thighBand.maxZ) thighBand.maxZ = v.z;
-            thighBand.count++;
+          if (v.x > 0.008) {
+            if (Math.abs(v.y - thighBand.y) <= tol) {
+              if (v.x < thighBand.minX) thighBand.minX = v.x;
+              if (v.x > thighBand.maxX) thighBand.maxX = v.x;
+              if (v.z < thighBand.minZ) thighBand.minZ = v.z;
+              if (v.z > thighBand.maxZ) thighBand.maxZ = v.z;
+              thighBand.count++;
+            }
+            if (Math.abs(v.y - kneeSlice.y) <= tol) {
+              if (v.x < kneeSlice.minX) kneeSlice.minX = v.x;
+              if (v.x > kneeSlice.maxX) kneeSlice.maxX = v.x;
+              if (v.z < kneeSlice.minZ) kneeSlice.minZ = v.z;
+              if (v.z > kneeSlice.maxZ) kneeSlice.maxZ = v.z;
+              kneeSlice.count++;
+            }
+            if (Math.abs(v.y - calfSlice.y) <= tol) {
+              if (v.x < calfSlice.minX) calfSlice.minX = v.x;
+              if (v.x > calfSlice.maxX) calfSlice.maxX = v.x;
+              if (v.z < calfSlice.minZ) calfSlice.minZ = v.z;
+              if (v.z > calfSlice.maxZ) calfSlice.maxZ = v.z;
+              calfSlice.count++;
+            }
           }
         }
         if (aw <= 0.55 && Math.abs(v.y - shoulderBand.y) <= tol) {
@@ -1221,15 +1241,47 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
     const a = 0.5 * (thighBand.maxX - thighBand.minX);
     const bz = 0.5 * (thighBand.maxZ - thighBand.minZ);
     const eqR = Math.sqrt(0.5 * (a * a + bz * bz));
-    if (eqR > 1e-4) thighScale = clamp(thighBand.target / eqR, 0.82, 1.32);
+    if (eqR > 1e-4) thighScale = clamp(thighBand.target / eqR, 0.82, 1.36);
   }
+  const kneeCx = kneeSlice.count > 0 ? 0.5 * (kneeSlice.minX + kneeSlice.maxX) : legCx;
+  const kneeCz = kneeSlice.count > 0 ? 0.5 * (kneeSlice.minZ + kneeSlice.maxZ) : legCz;
+  const calfCx = calfSlice.count > 0 ? 0.5 * (calfSlice.minX + calfSlice.maxX) : kneeCx;
+  const calfCz = calfSlice.count > 0 ? 0.5 * (calfSlice.minZ + calfSlice.maxZ) : kneeCz;
 
   const TORSO_HALF = 0.145;
-  const THIGH_HALF = 0.16;
+  const ankleCutY = (dims.H || 1.67) * 0.075;
+  const smoothstep01 = (u) => {
+    const t = clamp(u, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
   const falloff = (dy, hw) => {
     const t = Math.min(1, Math.abs(dy) / hw);
     return t >= 1 ? 0 : 0.5 * (1 + Math.cos(t * Math.PI));
   };
+  const legRadialWeight = (y) => {
+    if (y >= thighBand.y) return 1.0;
+    if (y >= kneeSlice.y) {
+      return 1.0 - 0.52 * smoothstep01((thighBand.y - y) / Math.max(1e-4, thighBand.y - kneeSlice.y));
+    }
+    if (y >= calfSlice.y) {
+      return 0.48 - 0.12 * smoothstep01((kneeSlice.y - y) / Math.max(1e-4, kneeSlice.y - calfSlice.y));
+    }
+    if (y > ankleCutY) {
+      return 0.36 * (1 - smoothstep01((calfSlice.y - y) / Math.max(1e-4, calfSlice.y - ankleCutY)));
+    }
+    return 0;
+  };
+  const legCenterAtY = (y) => {
+    if (y >= thighBand.y) return [legCx, legCz];
+    if (y >= kneeSlice.y) {
+      const u = smoothstep01((thighBand.y - y) / Math.max(1e-4, thighBand.y - kneeSlice.y));
+      return [legCx + (kneeCx - legCx) * u, legCz + (kneeCz - legCz) * u];
+    }
+    const u = smoothstep01((kneeSlice.y - y) / Math.max(1e-4, kneeSlice.y - calfSlice.y));
+    return [kneeCx + (calfCx - kneeCx) * u, kneeCz + (calfCz - kneeCz) * u];
+  };
+  const neckGateY0 = dims.shoulderY + dims.span * 0.02;
+  const neckGateY1 = dims.shoulderY + dims.span * 0.11;
   const invMat = new THREE.Matrix4();
   const seenPos = new Set();
 
@@ -1259,7 +1311,7 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
         const yBot = denseData.yBot;
         const yTop = denseData.yTop;
         let fade = 1;
-        if (v.y < yBot) fade = falloff(yBot - v.y, 0.12);
+        if (v.y < yBot) fade = falloff(yBot - v.y, 0.085);
         else if (v.y > yTop) fade = falloff(v.y - yTop, 0.08);
         if (fade > 0) {
           const nSeg = denseProfile.length - 1;
@@ -1288,17 +1340,18 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
         }
       }
 
-      const wSh = activeShoulder ? falloff(v.y - shoulderBand.y, TORSO_HALF) : 0;
+      const neckGate = v.y <= neckGateY0 ? 1 : (v.y >= neckGateY1 ? 0 : 1 - smoothstep01((v.y - neckGateY0) / Math.max(1e-4, neckGateY1 - neckGateY0)));
+      const wSh = activeShoulder ? falloff(v.y - shoulderBand.y, TORSO_HALF) * neckGate : 0;
 
       let wThigh = 0;
-      if (activeThigh && Math.abs(thighScale - 1) > 1e-4 && v.y < dims.hipY + 0.02) {
-        const fTh = falloff(v.y - thighBand.y, THIGH_HALF);
+      if (activeThigh && Math.abs(thighScale - 1) > 1e-4 && v.y < dims.hipY + 0.015 && v.y > ankleCutY) {
+        const fTh = legRadialWeight(v.y);
         if (fTh > 0) {
-          const pelvDropU = clamp((dims.hipY + 0.02 - v.y) / 0.08, 0, 1);
-          const pelvDrop = pelvDropU * pelvDropU * (3 - 2 * pelvDropU);
-          const medU = clamp(Math.abs(v.x) / 0.025, 0, 1);
-          const med = medU * medU * (3 - 2 * medU);
-          wThigh = fTh * pelvDrop * med;
+          const pelvDrop = smoothstep01((dims.hipY + 0.015 - v.y) / 0.085);
+          const med = 0.35 + 0.65 * smoothstep01((Math.abs(v.x) - 0.018) / 0.045);
+          // Prevent upper-thigh double scaling while torso FFD is still active
+          const torsoSuppress = useDenseTorso ? (1 - tDen * 0.85) : 1;
+          wThigh = fTh * pelvDrop * med * torsoSuppress;
         }
       }
 
@@ -1318,9 +1371,10 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
       }
       if (wThigh > 0) {
         const sTh = 1 + (thighScale - 1) * wThigh * torsoFactor;
-        const anchorX = (v.x >= 0 ? 1 : -1) * legCx;
+        const [cxAtY, czAtY] = legCenterAtY(v.y);
+        const anchorX = (v.x >= 0 ? 1 : -1) * cxAtY;
         v.x = anchorX + (v.x - anchorX) * sTh;
-        v.z = legCz + (v.z - legCz) * sTh;
+        v.z = czAtY + (v.z - czAtY) * sTh;
       }
 
       v.applyMatrix4(invMat);
