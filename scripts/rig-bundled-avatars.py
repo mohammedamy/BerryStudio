@@ -59,7 +59,7 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.67,
         "family": "w2_female",
-        "skin_hex": "#dca98e",
+        "skin_hex": "#e2af92",
         "basewear_rgb": (0.042, 0.048, 0.066),
         "modest_youth": False,
         "curvy": False,
@@ -82,7 +82,7 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.70,
         "family": "w2_female",
-        "skin_hex": "#c88f70",
+        "skin_hex": "#cf9574",
         "basewear_rgb": (0.042, 0.048, 0.066),
         "modest_youth": False,
         "curvy": True,
@@ -105,7 +105,7 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.34,
         "family": "w2_girl",
-        "skin_hex": "#e3b59b",
+        "skin_hex": "#e8baa0",
         "basewear_rgb": (0.038, 0.052, 0.088),
         "modest_youth": True,
         "curvy": False,
@@ -128,7 +128,7 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.18,
         "family": "w2_girl",
-        "skin_hex": "#d7a287",
+        "skin_hex": "#dda88b",
         "basewear_rgb": (0.044, 0.058, 0.096),
         "modest_youth": True,
         "curvy": False,
@@ -151,7 +151,7 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.52,
         "family": "w2_girl",
-        "skin_hex": "#c98f72",
+        "skin_hex": "#cf9477",
         "basewear_rgb": (0.036, 0.048, 0.080),
         "modest_youth": True,
         "curvy": False,
@@ -175,7 +175,7 @@ PRESET_SPECS = {
         "height": 1.78,
         "family": "male_boy_base",
         "adult_male": True,
-        "skin_hex": "#cb9578",
+        "skin_hex": "#d19a7c",
         "basewear_rgb": (0.038, 0.044, 0.062),
         "modest_youth": False,
         "head_scale": 0.97,
@@ -191,12 +191,12 @@ PRESET_SPECS = {
         "rot_deg": 0.0,
         "height": 1.78,
         "family": "male_fatman_base",
-        "skin_hex": "#ba8366",
+        "skin_hex": "#c28a6c",
         "basewear_rgb": (0.038, 0.044, 0.062),
         "modest_youth": False,
-        "head_scale": 1.18,
-        "head_width_mult": 0.87,
-        "head_depth_mult": 0.96,
+        "head_scale": 1.02,
+        "head_width_mult": 0.93,
+        "head_depth_mult": 0.98,
         "quad_flare_scale": 0.80,
         "chest_flare": 1.0,
         "ankle_x_frac": 0.062,
@@ -208,7 +208,7 @@ PRESET_SPECS = {
         "rot_deg": 180.0,
         "height": 1.36,
         "family": "male_boy_base",
-        "skin_hex": "#d5a286",
+        "skin_hex": "#dba78a",
         "basewear_rgb": (0.044, 0.052, 0.076),
         "modest_youth": False,
         "head_scale": 1.10,
@@ -222,7 +222,7 @@ PRESET_SPECS = {
         "rot_deg": 180.0,
         "height": 1.54,
         "family": "male_boy_base",
-        "skin_hex": "#c38d70",
+        "skin_hex": "#ca9374",
         "basewear_rgb": (0.040, 0.048, 0.070),
         "modest_youth": False,
         "head_scale": 1.04,
@@ -388,9 +388,9 @@ def topological_arm_partition(mesh_obj, shoulders, norm_h, is_w2=False, is_fatma
 
     for side, sign in (("Left", -1.0), ("Right", 1.0)):
         sh = shoulders[side]
-        # True anatomical glenoid/axilla plane anchored closely around sh.x so pectorals/lats stay torso
-        p_collar = Vector((sign * max(0.142, abs(sh.x) * 0.88), sh.y, 0.812 * norm_h))
-        p_axilla = Vector((sign * max(0.152, abs(sh.x) * 0.94), sh.y, 0.722 * norm_h))
+        # True anatomical glenoid/axilla plane strictly lateral to medial trapezius so scapula/traps stay torso
+        p_collar = Vector((sign * (abs(sh.x) + 0.004), sh.y, 0.812 * norm_h))
+        p_axilla = Vector((sign * (abs(sh.x) + 0.010), sh.y, 0.748 * norm_h))
         p_mid = (p_collar + p_axilla) * 0.5
         edge = p_collar - p_axilla
         n_plane = Vector((sign * edge.z, 0.0, -edge.x * sign)).normalized()
@@ -412,9 +412,9 @@ def topological_arm_partition(mesh_obj, shoulders, norm_h, is_w2=False, is_fatma
                 zf = pn.z / norm_h
                 if zf < 0.43:
                     continue
-                if zf < 0.715 and sign * pn.x < wall_x_lo:
+                if zf < 0.740 and sign * pn.x < wall_x_lo:
                     continue
-                if zf >= 0.710 and (pn - p_mid).dot(n_plane) < cut_limit:
+                if zf >= 0.732 and (pn - p_mid).dot(n_plane) < cut_limit:
                     continue
                 visited.add(nb)
                 q.append(nb)
@@ -462,10 +462,10 @@ def measure_stance_points(mesh_obj, height, is_w2=False, is_fatman=False):
         )
         sh_band = mean_band(
             lambda p, s=sign, sx=sh_x, lo=sh_z_lo, hi=sh_z_hi: lo <= p.z <= hi and abs(s * p.x - sx) < 0.028,
-            (sign * sh_x, 0.02, 0.778 * height),
+            (sign * sh_x, 0.01, 0.800 * height),
         )
         sh_band.x = sign * min(abs(sh_band.x), sh_x)
-        sh_band.z = 0.774 * height
+        sh_band.z = (0.802 if is_w2 else (0.798 if is_fatman else 0.800)) * height
         el_band = mean_band(
             lambda p, s=sign, ex=el_x, ez=el_z_min: p.z >= ez and abs(s * p.x - ex) < 0.032,
             (sign * el_x, 0.05, 0.685 * height),
@@ -485,8 +485,87 @@ def measure_stance_points(mesh_obj, height, is_w2=False, is_fatman=False):
     return res
 
 
+def straighten_arm_coaxially(mesh_obj, arm_side, side, sh_true, el_raw, wr_raw, norm_h):
+    """Straighten bowed upper-arm/forearm cross-sections coaxially from actual proximal arm centroid."""
+    pts = [v.co.copy() for v in mesh_obj.data.vertices]
+    arm_idxs = [i for i, s in enumerate(arm_side) if s == side]
+    if len(arm_idxs) < 20:
+        return sh_true, el_raw, wr_raw
+
+    sign = -1.0 if side == "Left" else 1.0
+    u_raw = wr_raw - sh_true
+    if u_raw.length < 1e-4:
+        return sh_true, el_raw, wr_raw
+    u_raw.normalize()
+
+    u_clean = Vector((sign * max(0.25, abs(u_raw.x)), 0.0, u_raw.z)).normalized()
+
+    s_vals = [(pts[i] - sh_true).dot(u_raw) for i in arm_idxs]
+    d_el = max(0.10, (el_raw - sh_true).dot(u_raw))
+    d_wr = max(d_el + 0.10, (wr_raw - sh_true).dot(u_raw))
+    s_max = min(d_wr + 0.04, max(s_vals))
+
+    n_bins = 22
+    bin_sums = [Vector((0.0, 0.0, 0.0)) for _ in range(n_bins)]
+    bin_cnts = [0] * n_bins
+    for i, s in zip(arm_idxs, s_vals):
+        if s < 0.015 or s > s_max:
+            continue
+        k = min(n_bins - 1, max(0, int((s / max(1e-4, s_max)) * n_bins)))
+        bin_sums[k] += pts[i]
+        bin_cnts[k] += 1
+
+    bins = [None] * n_bins
+    for k in range(n_bins):
+        if bin_cnts[k] >= 2:
+            bins[k] = bin_sums[k] / bin_cnts[k]
+    bins[0] = sh_true.copy()
+
+    last_k = 0
+    for k in range(1, n_bins):
+        if bins[k] is not None:
+            for j in range(last_k + 1, k):
+                t = (j - last_k) / (k - last_k)
+                bins[j] = bins[last_k].lerp(bins[k], t)
+            last_k = k
+    for j in range(last_k + 1, n_bins):
+        bins[j] = bins[last_k] + u_raw * ((j - last_k) * (s_max / n_bins))
+
+    def sample_raw_cen(s):
+        u_pos = max(0.0, min(n_bins - 1.001, (s / max(1e-4, s_max)) * (n_bins - 1)))
+        k0 = int(u_pos)
+        f = u_pos - k0
+        return bins[k0].lerp(bins[k0 + 1], f)
+
+    s_prox = 0.042 * norm_h
+    p_prox = sample_raw_cen(s_prox)
+    delta_wr = (p_prox + u_clean * (d_wr - s_prox)) - sample_raw_cen(d_wr)
+    for i, s in zip(arm_idxs, s_vals):
+        if s <= s_prox:
+            continue
+        w_str = smoothstep(s_prox, s_prox + 0.055 * norm_h, s)
+        if s <= d_wr:
+            raw_c = sample_raw_cen(s)
+            tgt_c = p_prox + u_clean * (s - s_prox)
+            shift = tgt_c - raw_c
+        else:
+            ext = s - d_wr
+            shift = delta_wr + (u_clean - u_raw) * (ext * 0.85)
+        mesh_obj.data.vertices[i].co.y += shift.y * w_str
+        mesh_obj.data.vertices[i].co.z += shift.z * w_str
+        mesh_obj.data.vertices[i].co.x += shift.x * w_str
+
+    mesh_obj.data.update()
+    dx_to_sh = max(0.0, (abs(p_prox.x) - abs(sh_true.x)) / max(0.25, abs(u_clean.x)))
+    sh_aligned = p_prox - u_clean * dx_to_sh
+    sh_aligned.z = max(0.776 * norm_h, min(0.792 * norm_h, sh_aligned.z))
+    el_straight = p_prox + u_clean * (d_el - s_prox)
+    wr_straight = p_prox + u_clean * (d_wr - s_prox)
+    return sh_aligned, el_straight, wr_straight
+
+
 def normalize_apose_and_proportions(mesh_obj, spec):
-    """Sculpt preset proportions and pose arms/legs cleanly into ~20-deg studio A-pose."""
+    """Sculpt human neck/shoulders/proportions, coaxially straighten arms & rig in canonical 28-deg A-pose."""
     family = spec["family"]
     is_w2 = family in ("w2_female", "w2_girl")
     is_girl = family == "w2_girl"
@@ -511,15 +590,22 @@ def normalize_apose_and_proportions(mesh_obj, spec):
     h_w_mult = spec.get("head_width_mult", 1.0)
     h_d_mult = spec.get("head_depth_mult", 1.0)
 
-    # Measure torso Y center per band so Y scaling preserves upright alignment
     torso_mid_pts = [v.co for v in mesh_obj.data.vertices if 0.55 * norm_h <= v.co.z <= 0.72 * norm_h and abs(v.co.x) < 0.10]
     torso_cy = sum(p.y for p in torso_mid_pts) / max(1, len(torso_mid_pts))
     hip_mid_pts = [v.co for v in mesh_obj.data.vertices if 0.44 * norm_h <= v.co.z <= 0.54 * norm_h and abs(v.co.x) < 0.14]
     hip_cy = sum(p.y for p in hip_mid_pts) / max(1, len(hip_mid_pts))
 
-    # Measure actual W2 front sternum plane (`|x| < 0.025`) so youth bust flattening never hollows chest
     sternum_y_64 = min((v.co.y for v in mesh_obj.data.vertices if abs(v.co.z - 0.64 * norm_h) < 0.015 and abs(v.co.x) < 0.025), default=-0.128)
     sternum_y_76 = min((v.co.y for v in mesh_obj.data.vertices if abs(v.co.z - 0.76 * norm_h) < 0.015 and abs(v.co.x) < 0.025), default=-0.138)
+
+    r_neck = 0.047 if is_w2 else (0.065 if is_fatman else 0.055)
+    jaw_safe_x = 0.068 if is_w2 else (0.078 if is_fatman else 0.072)
+    neck_cy = head_cy + 0.012
+    neck_back_lim = 0.049 if is_w2 else (0.068 if is_fatman else 0.055)
+    trap_start_zf = 0.836 if is_fatman else 0.834
+    acrom_x = 0.156 if is_w2 else (0.196 if is_fatman else 0.172)
+    ax_x_lo = 0.122 if is_w2 else (0.155 if is_fatman else 0.134)
+    ax_x_hi = 0.210 if is_w2 else (0.260 if is_fatman else 0.228)
 
     for v in mesh_obj.data.vertices:
         idx = v.index
@@ -535,8 +621,49 @@ def normalize_apose_and_proportions(mesh_obj, spec):
             x *= sx
             y = head_cy + (y - head_cy) * sy
             z = head_z + (z - head_z) * sz
+            zf = z / norm_h
 
-        # Adult male craniofacial distinction for `man` derived from boy.glb (stronger jaw, chin & sternocleidomastoid neck)
+        # Sculpt human neck cylinder, de-hunch posterior traps & round outer deltoid continuously
+        if 0.742 < zf < 0.884 and abs(x) < 0.355:
+            # 1) Ease posterior upper-back/neck zombie hump cleanly under occiput
+            if not is_arm and abs(x) < ax_x_hi and 0.805 < zf < 0.875 and y > neck_cy + neck_back_lim:
+                back_w = smoothstep(0.805, 0.830, zf) * (1.0 - smoothstep(0.860, 0.876, zf))
+                y = y - (y - (neck_cy + neck_back_lim)) * 0.72 * back_w
+
+            # 2) Slenderize thick base neck & carve subtle sub-chin throat separation
+            if not is_arm and abs(x) < ax_x_hi and 0.822 < zf < 0.868:
+                nk_w = smoothstep(0.822, 0.836, zf) * (1.0 - smoothstep(0.858, 0.870, zf))
+                if abs(x) > r_neck * 0.86 and abs(x) < r_neck * 1.65 and y > head_cy - 0.025:
+                    x = math.copysign(abs(x) - (abs(x) - r_neck * 0.90) * 0.42 * nk_w, x)
+                if abs(x) < 0.048 and head_cy - 0.055 < y < head_cy - 0.010 and 0.838 < zf < 0.866:
+                    sub_chin = smoothstep(0.838, 0.850, zf) * (1.0 - smoothstep(0.858, 0.868, zf)) * (1.0 - abs(x) / 0.048)
+                    y += 0.0055 * sub_chin
+
+            # 3) Continuous 20-deg sloped trapezius + rounded lateral deltoid cap (eliminates shoulder horns)
+            in_jaw = (zf > 0.864 and abs(x) < jaw_safe_x and y < head_cy + 0.035)
+            if abs(x) > r_neck * 0.94 and not in_jaw:
+                trap_lat = smoothstep(r_neck * 0.94, r_neck * 1.42, abs(x))
+                trap_vert = smoothstep(0.742, 0.778, zf)
+                dx_clav = min(max(0.0, abs(x) - r_neck), acrom_x - r_neck)
+                dx_delt = max(0.0, abs(x) - acrom_x)
+                z_cap = (trap_start_zf * norm_h) - 0.364 * dx_clav - 0.68 * dx_delt - 2.4 * (dx_delt * dx_delt)
+                if z > z_cap:
+                    z = z - (z - z_cap) * 0.92 * trap_lat * trap_vert
+                    zf = z / norm_h
+
+        # Lift low sagging underarm/axilla fold (0.722*H -> ~0.752*H) before arm partition/repose
+        if not is_arm and 0.706 < zf < 0.772 and ax_x_lo < abs(x) < ax_x_hi:
+            ax_w = (
+                smoothstep(ax_x_lo, ax_x_lo + 0.028, abs(x))
+                * (1.0 - smoothstep(ax_x_hi - 0.028, ax_x_hi, abs(x)))
+                * smoothstep(0.706, 0.728, zf)
+                * (1.0 - smoothstep(0.752, 0.772, zf))
+            )
+            if ax_w > 1e-4:
+                z += 0.024 * norm_h * ax_w
+                zf = z / norm_h
+
+        # Adult male craniofacial distinction for `man` derived from boy.glb
         if spec.get("adult_male") and not is_arm:
             jaw_w = smoothstep(0.865, 0.885, zf) * (1.0 - smoothstep(0.900, 0.922, zf))
             if jaw_w > 1e-4:
@@ -545,18 +672,16 @@ def normalize_apose_and_proportions(mesh_obj, spec):
                     y -= 0.0032 * jaw_w * max(0.0, 1.0 - abs(x) / 0.045)
             neck_w = smoothstep(0.808, 0.828, zf) * (1.0 - smoothstep(0.855, 0.880, zf))
             if neck_w > 1e-4:
-                x *= 1.0 + 0.075 * neck_w
-                y = head_cy + (y - head_cy) * (1.0 + 0.055 * neck_w)
+                x *= 1.0 + 0.065 * neck_w
+                y = head_cy + (y - head_cy) * (1.0 + 0.045 * neck_w)
 
         if is_w2 and not is_arm:
-            # Humanize W2.glb pinched V-chin, hollow lower cheeks & needle-point nose tip into soft natural anatomy
             if 0.865 < zf < 0.945 and y < head_cy:
                 jaw_fill = smoothstep(0.868, 0.888, zf) * (1.0 - smoothstep(0.920, 0.945, zf))
                 if jaw_fill > 1e-4:
                     x *= 1.0 + 0.085 * jaw_fill * (0.45 + 0.55 * min(1.0, abs(x) / 0.042))
                     cheek_fill = smoothstep(0.014, 0.038, abs(x)) * (1.0 - smoothstep(0.052, 0.072, abs(x)))
                     y -= 0.0052 * jaw_fill * cheek_fill
-                    # Mildly soften pointed menton & elongated nose tip toward balanced human projection
                     if abs(x) < 0.022 and 0.870 < zf < 0.916:
                         tip_soft = math.exp(-(((zf - 0.892) / 0.016) ** 2))
                         y += 0.0028 * tip_soft * (1.0 - abs(x) / 0.022)
@@ -587,10 +712,9 @@ def normalize_apose_and_proportions(mesh_obj, spec):
             x *= 1.0 + (hx_sc - 1.0) * hip_w
             y = hip_cy + (y - hip_cy) * (1.0 + (hy_sc - 1.0) * hip_w)
 
-            # Tame W2.glb superhero lateral thigh / vastus-lateralis bulges & fill pinched comic knees
             q_sc = spec.get("quad_flare_scale", 1.0)
-            if q_sc < 0.999 and 0.245 < zf < 0.475 and abs(x) > 0.025:
-                quad_w = smoothstep(0.245, 0.335, zf) * (1.0 - smoothstep(0.415, 0.475, zf))
+            if q_sc < 0.999 and 0.245 < zf < 0.565 and abs(x) > 0.025:
+                quad_w = smoothstep(0.245, 0.335, zf) * (1.0 - smoothstep(0.485, 0.565, zf))
                 leg_cx = 0.095 if x >= 0 else -0.095
                 if abs(x) > abs(leg_cx):
                     out_dx = abs(x) - abs(leg_cx)
@@ -609,7 +733,6 @@ def normalize_apose_and_proportions(mesh_obj, spec):
                 x = leg_cx + (x - leg_cx) * (1.0 + (c_sc - 1.0) * calf_w)
                 y = hip_cy + (y - hip_cy) * (1.0 + (c_sc - 1.0) * calf_w * 0.75)
 
-            # Relax W2 hyperextended superhero knee sway into natural balanced standing human leg alignment
             if 0.10 < zf < 0.35 and abs(x) > 0.022:
                 knee_sway = math.exp(-(((zf - 0.255) / 0.075) ** 2))
                 y -= 0.010 * knee_sway
@@ -631,11 +754,27 @@ def normalize_apose_and_proportions(mesh_obj, spec):
 
     mesh_obj.data.update()
 
+    # Fair out sculpted neck-trapezius slope and lifted axilla gently before arm partitioning
+    apply_smooth_region(
+        mesh_obj,
+        lambda p: max(
+            smoothstep(0.775 * norm_h, 0.805 * norm_h, p.z)
+            * (1.0 - smoothstep(0.855 * norm_h, 0.878 * norm_h, p.z))
+            * smoothstep(r_neck * 0.75, r_neck * 1.15, abs(p.x))
+            * (1.0 - smoothstep(ax_x_hi - 0.03, ax_x_hi + 0.02, abs(p.x))),
+            smoothstep(0.715 * norm_h, 0.742 * norm_h, p.z)
+            * (1.0 - smoothstep(0.770 * norm_h, 0.792 * norm_h, p.z))
+            * smoothstep(ax_x_lo, ax_x_lo + 0.03, abs(p.x))
+            * (1.0 - smoothstep(ax_x_hi - 0.02, ax_x_hi + 0.02, abs(p.x))),
+        ),
+        iterations=10,
+        factor=0.34,
+    )
+
     if is_w2:
         apply_smooth_region(
             mesh_obj,
             lambda p: max(
-                # Smooth W2's empty comic orbital sockets & pinched cheeks/jaw while preserving crisp nose bridge
                 0.88 * smoothstep(0.908 * norm_h, 0.922 * norm_h, p.z)
                 * (1.0 - smoothstep(0.942 * norm_h, 0.956 * norm_h, p.z))
                 * smoothstep(0.010, 0.018, abs(p.x))
@@ -651,11 +790,9 @@ def normalize_apose_and_proportions(mesh_obj, spec):
                 * (1.0 - smoothstep(0.115, 0.155, abs(p.x)))
                 * (1.0 if p.y < torso_cy else 0.0)
                 * (0.85 if is_girl else 0.38),
-                # Fair out exaggerated outer quad, knee pinch & calf transitions into smooth human legs
                 0.86 * smoothstep(0.090 * norm_h, 0.155 * norm_h, p.z)
-                * (1.0 - smoothstep(0.435 * norm_h, 0.490 * norm_h, p.z))
+                * (1.0 - smoothstep(0.510 * norm_h, 0.570 * norm_h, p.z))
                 * (1.0 if abs(p.x) > 0.020 else 0.0),
-                # Gentle deltoid-to-bicep transition smoothing on W2 comic arms
                 0.68 * smoothstep(0.625 * norm_h, 0.665 * norm_h, p.z)
                 * (1.0 - smoothstep(0.755 * norm_h, 0.790 * norm_h, p.z))
                 * smoothstep(0.16, 0.21, abs(p.x))
@@ -676,6 +813,10 @@ def normalize_apose_and_proportions(mesh_obj, spec):
                 0.84 * smoothstep(0.085 * norm_h, 0.150 * norm_h, p.z)
                 * (1.0 - smoothstep(0.405 * norm_h, 0.455 * norm_h, p.z))
                 * (1.0 if abs(p.x) > 0.025 else 0.0),
+                0.76 * smoothstep(0.640 * norm_h, 0.685 * norm_h, p.z)
+                * (1.0 - smoothstep(0.785 * norm_h, 0.820 * norm_h, p.z))
+                * smoothstep(0.18, 0.23, abs(p.x))
+                * (1.0 - smoothstep(0.33, 0.39, abs(p.x))),
             ),
             iterations=16,
             factor=0.40,
@@ -683,28 +824,62 @@ def normalize_apose_and_proportions(mesh_obj, spec):
     else:
         apply_smooth_region(
             mesh_obj,
-            lambda p: 0.72 * smoothstep(0.912 * norm_h, 0.924 * norm_h, p.z)
-            * (1.0 - smoothstep(0.944 * norm_h, 0.956 * norm_h, p.z))
-            * smoothstep(0.010, 0.018, abs(p.x))
-            * (1.0 - smoothstep(0.046, 0.058, abs(p.x)))
-            * (1.0 if p.y < head_cy - 0.020 else 0.0),
-            iterations=6,
-            factor=0.32,
+            lambda p: max(
+                0.72 * smoothstep(0.912 * norm_h, 0.924 * norm_h, p.z)
+                * (1.0 - smoothstep(0.944 * norm_h, 0.956 * norm_h, p.z))
+                * smoothstep(0.010, 0.018, abs(p.x))
+                * (1.0 - smoothstep(0.046, 0.058, abs(p.x)))
+                * (1.0 if p.y < head_cy - 0.020 else 0.0),
+                0.72 * smoothstep(0.640 * norm_h, 0.685 * norm_h, p.z)
+                * (1.0 - smoothstep(0.785 * norm_h, 0.820 * norm_h, p.z))
+                * smoothstep(0.18, 0.23, abs(p.x))
+                * (1.0 - smoothstep(0.33, 0.39, abs(p.x))),
+            ),
+            iterations=14,
+            factor=0.38,
         )
 
-    # Rotate topological arm vertices cleanly into relaxed ~12-deg studio stance & align ankles
+    # Measure lateral upper-chest coronal center & partition arms cleanly at raised glenoid
     st = measure_stance_points(mesh_obj, norm_h, is_w2=is_w2, is_fatman=is_fatman)
+    lat_chest_pts = [
+        v.co for v in mesh_obj.data.vertices
+        if abs(v.co.z - 0.790 * norm_h) < 0.025 * norm_h and 0.09 < abs(v.co.x) < 0.155
+    ]
+    chest_sh_y = (sum(p.y for p in lat_chest_pts) / max(1, len(lat_chest_pts))) + 0.005
+
+    sh_true_map = {}
+    for side, sign in (("Left", -1.0), ("Right", 1.0)):
+        sh_x_t = 0.156 if is_w2 else (0.196 if is_fatman else 0.172)
+        sh_z_t = (0.784 if is_w2 else (0.782 if is_fatman else 0.785)) * norm_h
+        sh_true_map[side] = Vector((sign * sh_x_t, chest_sh_y, sh_z_t))
+
     arm_side = topological_arm_partition(
         mesh_obj,
-        {"Left": st["Left"]["shoulder"], "Right": st["Right"]["shoulder"]},
+        sh_true_map,
         norm_h,
         is_w2=is_w2,
         is_fatman=is_fatman,
     )
 
+    # Straighten raw elbow bows / forearm S-waves coaxially from proximal cross-section
+    for side in ("Left", "Right"):
+        sh_s, el_s, wr_s = straighten_arm_coaxially(
+            mesh_obj,
+            arm_side,
+            side,
+            sh_true_map[side],
+            st[side]["elbow"],
+            st[side]["wrist"],
+            norm_h,
+        )
+        st[side]["shoulder"] = sh_s
+        st[side]["elbow"] = el_s
+        st[side]["wrist"] = wr_s
+
     target_ankle_x = spec.get("ankle_x_frac", 0.054) * norm_h
-    arm_out = spec.get("arm_out", 0.21)
-    fore_out = max(0.16, arm_out - 0.03)
+    # Canonical 28-deg Studio A-Pose bind pose (30-deg on fatman) for clean LBS T-pose & Standing deformation
+    arm_out = 0.50 if is_fatman else 0.47
+    fore_out = max(0.45, arm_out - 0.02)
     q_id = Quaternion((1.0, 0.0, 0.0, 0.0))
 
     rig_side = {}
@@ -712,22 +887,22 @@ def normalize_apose_and_proportions(mesh_obj, spec):
         s = st[side]
         sh, el, wr = s["shoulder"], s["elbow"], s["wrist"]
         cur_arm = (el - sh).normalized()
-        des_arm = Vector((sign * arm_out, -0.01, -math.sqrt(max(0.01, 1.0 - arm_out * arm_out)))).normalized()
+        des_arm = Vector((sign * arm_out, -0.015, -math.sqrt(max(0.01, 1.0 - arm_out * arm_out)))).normalized()
         q_arm = cur_arm.rotation_difference(des_arm)
         el_new = sh + q_arm @ (el - sh)
         cur_fore_rot = (q_arm @ (wr - el)).normalized()
-        des_fore = Vector((sign * fore_out, -0.045, -math.sqrt(max(0.01, 1.0 - fore_out * fore_out)))).normalized()
+        des_fore = Vector((sign * fore_out, -0.025, -math.sqrt(max(0.01, 1.0 - fore_out * fore_out)))).normalized()
         q_fore = cur_fore_rot.rotation_difference(des_fore)
         wr_new = el_new + q_fore @ (q_arm @ (wr - el))
-        hand_new = wr_new + (wr_new - el_new) * 0.42
+        hand_new = wr_new + (wr_new - el_new).normalized() * max(0.08, (wr_new - el_new).length * 0.44)
 
         hp, ak = s["hip"], s["ankle"]
         des_ak = Vector((sign * target_ankle_x, ak.y, ak.z))
         q_leg = (ak - hp).normalized().rotation_difference((des_ak - hp).normalized())
         ak_new = hp + q_leg @ (ak - hp)
 
-        p_collar = Vector((sign * max(0.142, abs(sh.x) * 0.88), sh.y, 0.812 * norm_h))
-        p_axilla = Vector((sign * max(0.152, abs(sh.x) * 0.94), sh.y, 0.722 * norm_h))
+        p_collar = Vector((sign * (abs(sh.x) + 0.004), sh.y, 0.812 * norm_h))
+        p_axilla = Vector((sign * (abs(sh.x) + 0.010), sh.y, 0.748 * norm_h))
         p_mid = (p_collar + p_axilla) * 0.5
         edge = p_collar - p_axilla
         n_plane = Vector((sign * edge.z, 0.0, -edge.x * sign)).normalized()
@@ -758,9 +933,9 @@ def normalize_apose_and_proportions(mesh_obj, spec):
         if a_side is not None:
             rs = rig_side[a_side]
             sd = (p - rs["p_mid"]).dot(rs["n_plane"])
-            w_arm = smoothstep(-0.018 * norm_h, 0.058 * norm_h, sd)
-            if p.z < 0.722 * norm_h:
-                w_arm = max(w_arm, smoothstep(0.722 * norm_h, 0.698 * norm_h, p.z))
+            w_arm = smoothstep(-0.014 * norm_h, 0.035 * norm_h, sd)
+            if p.z < 0.748 * norm_h:
+                w_arm = max(w_arm, smoothstep(0.748 * norm_h, 0.722 * norm_h, p.z))
             sh_weights[idx] = w_arm
             if w_arm > 1e-4:
                 proj = (p - rs["sh"]).dot(rs["cur_arm"])
@@ -789,16 +964,16 @@ def normalize_apose_and_proportions(mesh_obj, spec):
     apply_smooth_region(
         mesh_obj,
         lambda p: max(
-            smoothstep(0.68 * norm_h, 0.74 * norm_h, p.z)
-            * (1.0 - smoothstep(0.79 * norm_h, 0.84 * norm_h, p.z))
+            smoothstep(0.715 * norm_h, 0.755 * norm_h, p.z)
+            * (1.0 - smoothstep(0.810 * norm_h, 0.840 * norm_h, p.z))
             * smoothstep(0.10, 0.15, abs(p.x))
-            * (1.0 - smoothstep(0.20, 0.27, abs(p.x))),
+            * (1.0 - smoothstep(0.21, 0.27, abs(p.x))),
             smoothstep(0.39 * norm_h, 0.44 * norm_h, p.z)
             * (1.0 - smoothstep(0.48 * norm_h, 0.53 * norm_h, p.z))
             * (1.0 - smoothstep(0.09, 0.17, abs(p.x))),
         ),
-        iterations=5,
-        factor=0.24,
+        iterations=12,
+        factor=0.38,
     )
 
     arm_joints = {}
@@ -914,18 +1089,17 @@ def cut_basewear_and_assign_materials(mesh_obj, spec, arm_side, arm_joints):
     def s_bra_top(p):
         front_w = smoothstep(0.035 * s_ref, -0.035 * s_ref, p.y)
         sweetheart = 0.015 * h * front_w * math.exp(-((p.x / (0.052 * s_ref)) ** 2))
-        lat_drop = smoothstep(0.065 * s_ref, 0.145 * s_ref, abs(p.x))
+        lat_drop = smoothstep(0.068 * s_ref, 0.148 * s_ref, abs(p.x))
         front_top = 0.764 * h - sweetheart - 0.048 * h * lat_drop
         back_top = 0.738 * h - 0.024 * h * lat_drop
         curve_top = back_top * (1.0 - front_w) + front_top * front_w
         return curve_top - p.z
 
     def s_girl_top(p):
-        # Smooth C-infinity elliptic scoop neckline & curved athletic armholes (zero block stair-steps!)
+        # Smooth C-infinity Gaussian scoop neckline & curved athletic armholes (zero cusp/stair-steps!)
         front_w = smoothstep(0.035 * s_ref, -0.035 * s_ref, p.y)
-        u_neck = min(1.0, abs(p.x) / (0.062 * s_ref))
-        neck_scoop = (0.030 * h + 0.026 * h * front_w) * math.pow(max(0.0, 1.0 - u_neck * u_neck), 0.75)
-        armhole = 0.106 * h * smoothstep(0.082 * s_ref, 0.142 * s_ref, abs(p.x))
+        neck_scoop = (0.032 * h + 0.026 * h * front_w) * math.exp(-((p.x / (0.058 * s_ref)) ** 2))
+        armhole = 0.098 * h * smoothstep(0.088 * s_ref, 0.148 * s_ref, abs(p.x))
         return (0.812 * h - neck_scoop - armhole) - p.z
 
     split_along_level_set(s_leg_bot)
@@ -980,10 +1154,10 @@ def cut_basewear_and_assign_materials(mesh_obj, spec, arm_side, arm_joints):
     out_s = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf_s = nt.nodes.new("ShaderNodeBsdfPrincipled")
     bsdf_s.inputs["Base Color"].default_value = (skin_lin[0], skin_lin[1], skin_lin[2], 1.0)
-    bsdf_s.inputs["Roughness"].default_value = 0.60
+    bsdf_s.inputs["Roughness"].default_value = 0.50
     bsdf_s.inputs["Metallic"].default_value = 0.0
     if "Specular IOR Level" in bsdf_s.inputs:
-        bsdf_s.inputs["Specular IOR Level"].default_value = 0.28
+        bsdf_s.inputs["Specular IOR Level"].default_value = 0.34
     nt.links.new(bsdf_s.outputs["BSDF"], out_s.inputs["Surface"])
 
     mat_wear = bpy.data.materials.new("StudioBasewear")
@@ -1106,7 +1280,8 @@ def make_armature_from_landmarks(joints):
 
     for side in ("Left", "Right"):
         j = joints[side]
-        arm = add_b(f"{side}Arm", j["shoulder"], j["elbow"], chest)
+        clav = add_b(f"{side}Shoulder", j["clavicle"], j["shoulder"], chest)
+        arm = add_b(f"{side}Arm", j["shoulder"], j["elbow"], clav)
         fore = add_b(f"{side}ForeArm", j["elbow"], j["wrist"], arm)
         add_b(f"{side}Hand", j["wrist"], j["hand_tip"], fore)
 
@@ -1151,20 +1326,31 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
     n_verts = len(pts)
     weights = np.zeros((n_verts, len(bone_names)), dtype=np.float32)
 
+    s_ref = h / 1.67
     for idx, p in enumerate(pts):
         w_map = {}
         side = arm_side[idx]
         if side is not None:
             sh, el, wr, u_arm, u_fore, b_el, b_wr = arm_axes[side]
             w_sh = sh_weights[idx]
+            d_sh = (p - sh).dot(u_arm)
             d_elbow = (p - el).dot(u_arm)
             d_wrist = (p - wr).dot(u_fore)
             w_hand = smoothstep(-b_wr, b_wr, d_wrist)
             w_fore = smoothstep(-b_el, b_el, d_elbow) * (1.0 - w_hand)
             w_arm = max(0.0, 1.0 - w_fore - w_hand)
 
-            w_map["Chest"] = 1.0 - w_sh
-            w_map[f"{side}Arm"] = w_sh * w_arm
+            # 3-zone smooth shoulder girdle transition: Chest -> Clavicle ({side}Shoulder) -> Humeral ({side}Arm)
+            w_clav_medial = (1.0 - w_sh) * smoothstep(0.052 * s_ref, 0.145 * s_ref, abs(p.x)) * smoothstep(0.735 * h, 0.778 * h, p.z)
+            w_chest = max(0.0, (1.0 - w_sh) - w_clav_medial)
+            lat_arm_gate = smoothstep(abs(sh.x) - 0.012 * s_ref, abs(sh.x) + 0.025 * s_ref, abs(p.x))
+            w_arm_raw = w_sh * w_arm
+            w_arm_out = w_arm_raw * lat_arm_gate
+            w_deltoid_clav = (w_arm_raw - w_arm_out) + w_arm_out * (1.0 - smoothstep(0.0, 0.042 * h, d_sh)) * 0.22
+
+            w_map["Chest"] = w_chest
+            w_map[f"{side}Shoulder"] = w_clav_medial + w_deltoid_clav
+            w_map[f"{side}Arm"] = max(0.0, w_arm_raw - w_deltoid_clav)
             w_map[f"{side}ForeArm"] = w_sh * w_fore
             w_map[f"{side}Hand"] = w_sh * w_hand
         elif p.z < z_hips + 0.03 * h:
@@ -1190,6 +1376,7 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
             w_map[f"{l_side}Foot"] = w_leg_total * w_foot
             w_map[f"{l_side}ToeBase"] = w_leg_total * w_toe
         else:
+            neck_col = 1.0 - smoothstep(0.058 * s_ref, 0.098 * s_ref, abs(p.x))
             if p.z < z_spine:
                 f = smoothstep(z_hips, z_spine, p.z)
                 w_map["Hips"] = 1.0 - f
@@ -1199,28 +1386,42 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
                 w_map["Spine"] = 1.0 - f
                 w_map["Chest"] = f
             elif p.z < z_neck:
-                f = smoothstep(z_chest, z_neck, p.z)
+                f = smoothstep(z_chest, z_neck, p.z) * neck_col
                 w_map["Chest"] = 1.0 - f
                 w_map["Neck"] = f
             elif p.z < z_head:
                 f = smoothstep(z_neck, z_head, p.z)
-                w_map["Neck"] = 1.0 - f
-                w_map["Head"] = f
+                w_map["Chest"] = 1.0 - neck_col
+                w_map["Neck"] = neck_col * (1.0 - f)
+                w_map["Head"] = neck_col * f
             else:
                 w_map["Head"] = 1.0
+
+            # Lateral trapezius / clavicle skin follows {side}Shoulder gently for natural scapulo-humeral rhythm
+            if p.z > 0.742 * h and abs(p.x) > 0.052 * s_ref and "Chest" in w_map:
+                t_side = "Left" if p.x < 0.0 else "Right"
+                clav_t = (
+                    smoothstep(0.055 * s_ref, 0.150 * s_ref, abs(p.x))
+                    * smoothstep(0.742 * h, 0.785 * h, p.z)
+                    * (1.0 - smoothstep(0.835 * h, 0.855 * h, p.z))
+                )
+                w_take = w_map["Chest"] * 0.72 * clav_t
+                if w_take > 1e-4:
+                    w_map["Chest"] -= w_take
+                    w_map[f"{t_side}Shoulder"] = w_map.get(f"{t_side}Shoulder", 0.0) + w_take
 
         for name, val in w_map.items():
             if val > 1e-4:
                 weights[idx, bone_idx[name]] = val
 
-    # 6 passes of topological weight smoothing across ANY joint transition boundary
+    # 10 passes of topological weight smoothing across ANY joint transition boundary
     bm = bmesh.new()
     bm.from_mesh(mesh_obj.data)
     bm.verts.ensure_lookup_table()
     nbrs = [[e.other_vert(v).index for e in v.link_edges] for v in bm.verts]
     bm.free()
 
-    for _ in range(8):
+    for _ in range(10):
         next_w = weights.copy()
         for i in range(n_verts):
             nb = nbrs[i]
@@ -1228,7 +1429,7 @@ def bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_we
                 continue
             avg = np.mean(weights[nb], axis=0)
             diff = float(np.max(np.abs(avg - weights[i])))
-            if diff > 0.006:
+            if diff > 0.004:
                 next_w[i] = weights[i] * 0.50 + avg * 0.50
         weights = next_w
 
@@ -1433,9 +1634,11 @@ def prepare_asset(root, asset_id, clean_source_path=None):
 
     pts = [v.co.copy() for v in mesh_obj.data.vertices]
     joints = measure_posed_landmarks(mesh_obj, pts, spec)
-    for side in ("Left", "Right"):
+    s_ref = spec["height"] / 1.67
+    for side, sign in (("Left", -1.0), ("Right", 1.0)):
         for k, pt in arm_joints[side].items():
             joints[side][k] = pt
+        joints[side]["clavicle"] = Vector((sign * 0.025 * s_ref, joints[side]["shoulder"].y - 0.014 * s_ref, 0.790 * spec["height"]))
 
     for poly in mesh_obj.data.polygons:
         poly.use_smooth = True
@@ -1443,7 +1646,7 @@ def prepare_asset(root, asset_id, clean_source_path=None):
     return mesh_obj, spec, pts, arm_side, joints, sh_weights
 
 
-def export_glb(filepath, with_animations=False):
+def export_glb(filepath, with_animations=False, selected_only=False):
     filepath.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(filepath),
@@ -1455,19 +1658,61 @@ def export_glb(filepath, with_animations=False):
         export_all_influences=True,
         export_shared_accessors=True,
         export_yup=True,
+        use_selection=selected_only,
     )
+
+
+def pose_armature_standing_for_static(armature, spec):
+    """Temporarily lower arms from 28-deg rigged A-pose to natural ~10-deg static standing stance."""
+    is_fatman = spec["family"] == "male_fatman_base"
+    bind_out = 0.50 if is_fatman else 0.47
+    stand_out = spec.get("arm_out", 0.16)
+    delta_rad = max(0.0, math.asin(min(0.99, bind_out)) - math.asin(min(0.99, stand_out)))
+    clav_rad = delta_rad * 0.14
+    arm_rad = delta_rad - clav_rad
+    world_y = Vector((0.0, 1.0, 0.0))
+    for side, sign in (("Left", -1.0), ("Right", 1.0)):
+        clav = armature.pose.bones.get(f"{side}Shoulder")
+        if clav is not None:
+            local_ax = (clav.bone.matrix_local.to_3x3().inverted() @ world_y).normalized()
+            clav.rotation_mode = "QUATERNION"
+            clav.rotation_quaternion = Quaternion(local_ax, sign * clav_rad)
+        arm = armature.pose.bones.get(f"{side}Arm")
+        if arm is not None:
+            local_ax = (arm.bone.matrix_local.to_3x3().inverted() @ world_y).normalized()
+            arm.rotation_mode = "QUATERNION"
+            arm.rotation_quaternion = Quaternion(local_ax, sign * arm_rad)
 
 
 def build_asset(root, rigged_dir, static_dir, asset_id, skip_static=False, clean_source_path=None):
     mesh_obj, spec, pts, arm_side, joints, sh_weights = prepare_asset(root, asset_id, clean_source_path=clean_source_path)
 
-    if not skip_static and static_dir is not None:
-        static_path = static_dir / f"{asset_id}.glb"
-        export_glb(static_path, with_animations=False)
-        print(f"STATIC  {asset_id} -> {static_path} ({static_path.stat().st_size // 1024} KB)")
-
     armature = make_armature_from_landmarks(joints)
     bind_mesh_partitioned(mesh_obj, armature, pts, arm_side, joints, spec, sh_weights)
+
+    if not skip_static and static_dir is not None:
+        pose_armature_standing_for_static(armature, spec)
+        bpy.context.view_layer.update()
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        eval_obj = mesh_obj.evaluated_get(depsgraph)
+        static_mesh = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=depsgraph)
+        static_obj = bpy.data.objects.new(mesh_obj.name, static_mesh)
+        bpy.context.scene.collection.objects.link(static_obj)
+        bpy.ops.object.select_all(action="DESELECT")
+        static_obj.select_set(True)
+        bpy.context.view_layer.objects.active = static_obj
+        static_path = static_dir / f"{asset_id}.glb"
+        export_glb(static_path, with_animations=False, selected_only=True)
+        bpy.data.objects.remove(static_obj, do_unlink=True)
+        bpy.data.meshes.remove(static_mesh)
+        bpy.ops.object.select_all(action="DESELECT")
+        print(f"STATIC  {asset_id} -> {static_path} ({static_path.stat().st_size // 1024} KB)")
+
+    for pb in armature.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
+
     add_walk_action(armature)
 
     rigged_path = rigged_dir / f"{asset_id}.glb"

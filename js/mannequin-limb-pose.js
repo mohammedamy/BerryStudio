@@ -300,8 +300,10 @@ export const GLB_EXT_BONES = Object.freeze({
   chest: ["Chest", "Spine1", "Spine2", "mixamorig:Spine1", "mixamorig:Spine2"],
   neck: ["Neck", "mixamorig:Neck"],
   head: ["Head", "mixamorig:Head"],
+  leftShoulder: ["LeftShoulder", "mixamorig:LeftShoulder"],
   leftArm: ["LeftArm", "mixamorig:LeftArm"],
   leftFore: ["LeftForeArm", "mixamorig:LeftForeArm"],
+  rightShoulder: ["RightShoulder", "mixamorig:RightShoulder"],
   rightArm: ["RightArm", "mixamorig:RightArm"],
   rightFore: ["RightForeArm", "mixamorig:RightForeArm"],
   leftUpLeg: ["LeftUpLeg", "mixamorig:LeftUpLeg"],
@@ -315,9 +317,11 @@ export const GLB_EXT_BONES = Object.freeze({
 });
 
 export const GLB_VRM_MAP = Object.freeze({
+  leftShoulder: "leftShoulder",
   leftArm: "leftUpperArm",
   leftFore: "leftLowerArm",
   leftHand: "leftHand",
+  rightShoulder: "rightShoulder",
   rightArm: "rightUpperArm",
   rightFore: "rightLowerArm",
   rightHand: "rightHand",
@@ -375,20 +379,30 @@ export function snapshotGLBRestState(scene) {
   if (!scene) return null;
   scene.updateMatrixWorld(true);
   const boneQuats = [];
+  const bonePositions = [];
   scene.traverse((obj) => {
     if (obj && obj.quaternion) {
       boneQuats.push([obj, obj.quaternion.clone()]);
+    }
+    if (obj && obj.isBone && obj.position) {
+      bonePositions.push([obj, obj.position.clone()]);
     }
   });
   return {
     rootY: scene.position.y,
     boneQuats,
+    bonePositions,
   };
 }
 
 export function restoreGLBRestState(scene, restState) {
   if (!scene || !restState) return;
   scene.position.y = restState.rootY;
+  if (Array.isArray(restState.bonePositions)) {
+    for (const [obj, pos] of restState.bonePositions) {
+      obj.position.copy(pos);
+    }
+  }
   for (const [obj, quat] of restState.boneQuats) {
     obj.quaternion.copy(quat);
   }
@@ -425,9 +439,11 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
   const lp = normalizeLimbPose(limbPose);
   scene.updateMatrixWorld(true);
 
+  const leftShoulder = findHumanoidBone(scene, "leftShoulder", vrmBoneNames);
   const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
   const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
   const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
+  const rightShoulder = findHumanoidBone(scene, "rightShoulder", vrmBoneNames);
   const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
   const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
   const rightHand = findHumanoidBone(scene, "rightHand", vrmBoneNames);
@@ -527,8 +543,8 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
     applied = true;
   }
 
-  // 2. Arms: distal-to-proximal (`Hand -> ForeArm -> Arm`) so bends carry cleanly with shoulder swing/lift/twist
-  const applyArmSide = (armBone, foreBone, handBone, sideKey, fallbackSign) => {
+  // 2. Arms: distal-to-proximal (`Hand -> ForeArm -> Arm -> Shoulder`) with scapulo-humeral rhythm
+  const applyArmSide = (armBone, foreBone, handBone, sideKey, fallbackSign, shoulderBone = null) => {
     if (!armBone) return false;
     const sideSign = sideSignOf(armBone, foreBone, fallbackSign);
     const lift = lp[`arm${sideKey}_lift`];
@@ -573,14 +589,27 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
       rotateBoneAroundWorldAxis(THREE, foreBone, bendAxis, elb * DEG2RAD);
     }
 
+    const clavLiftFrac = shoulderBone ? 0.25 : 0;
+    const clavSwingFrac = shoulderBone ? 0.15 : 0;
+    if (shoulderBone) {
+      if (lift) rotateBoneAroundWorldAxis(THREE, shoulderBone, forward, sideSign * (lift * clavLiftFrac) * DEG2RAD);
+      if (swing) rotateBoneAroundWorldAxis(THREE, shoulderBone, swingAxis, (swing * clavSwingFrac) * DEG2RAD);
+      if (foreBone) {
+        armBone.getWorldPosition(tmpA);
+        foreBone.getWorldPosition(tmpB);
+        const d = tmpB.sub(tmpA);
+        if (d.lengthSq() > 1e-8) twistAxis.copy(d).normalize();
+      }
+    }
+
     if (twist) rotateBoneAroundWorldAxis(THREE, armBone, twistAxis, sideSign * twist * DEG2RAD);
-    if (lift) rotateBoneAroundWorldAxis(THREE, armBone, forward, sideSign * lift * DEG2RAD);
-    if (swing) rotateBoneAroundWorldAxis(THREE, armBone, swingAxis, swing * DEG2RAD);
+    if (lift) rotateBoneAroundWorldAxis(THREE, armBone, forward, sideSign * (lift * (1 - clavLiftFrac)) * DEG2RAD);
+    if (swing) rotateBoneAroundWorldAxis(THREE, armBone, swingAxis, (swing * (1 - clavSwingFrac)) * DEG2RAD);
     return true;
   };
 
-  if (applyArmSide(leftArm, leftFore, leftHand, "L", -1)) applied = true;
-  if (applyArmSide(rightArm, rightFore, rightHand, "R", 1)) applied = true;
+  if (applyArmSide(leftArm, leftFore, leftHand, "L", -1, leftShoulder)) applied = true;
+  if (applyArmSide(rightArm, rightFore, rightHand, "R", 1, rightShoulder)) applied = true;
 
   // 3. Legs: distal-to-proximal (`Foot -> LowLeg -> UpLeg`) so knee bends carry naturally with hip swings
   const applyLegSide = (upBone, lowBone, footBone, sideKey, fallbackSign) => {
@@ -669,15 +698,17 @@ export function reposeBoneToWorldDirection(THREE, bone, childBone, targetDir) {
  * Bring A/T-pose humanoid GLB arms down into a garment-ready standing posture.
  */
 export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetLimbs = null) {
+  const leftShoulder = findHumanoidBone(scene, "leftShoulder", vrmBoneNames);
   const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
   const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
   const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
+  const rightShoulder = findHumanoidBone(scene, "rightShoulder", vrmBoneNames);
   const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
   const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
   const rightHand = findHumanoidBone(scene, "rightHand", vrmBoneNames);
   if (!leftArm || !leftFore || !rightArm || !rightFore) return false;
 
-  const reposeArm = (armBone, foreBone, handBone) => {
+  const reposeArm = (armBone, foreBone, handBone, shoulderBone = null) => {
     const pA = new THREE.Vector3();
     const pF = new THREE.Vector3();
     armBone.getWorldPosition(pA);
@@ -699,6 +730,12 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetL
       tElbow.getWorldPosition(eW);
       const upperTarget = eW.clone().sub(aW);
       if (upperTarget.lengthSq() > 1e-8) {
+        if (shoulderBone) {
+          const uN = upperTarget.clone().normalize();
+          const cY = clamp(0.05 + Math.max(-0.08, uN.y + 0.55) * 0.22, -0.02, 0.28);
+          const clavDir = new THREE.Vector3(sideSign * Math.sqrt(Math.max(0.01, 1 - cY * cY)), cY, uN.z * 0.12).normalize();
+          reposeBoneToWorldDirection(THREE, shoulderBone, armBone, clavDir);
+        }
         const armOk = reposeBoneToWorldDirection(THREE, armBone, foreBone, upperTarget);
         if (armOk && handBone) {
           let lowerTarget = upperTarget;
@@ -713,6 +750,10 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetL
         return armOk;
       }
     }
+    if (shoulderBone) {
+      const clavTarget = new THREE.Vector3(sideSign * 0.999, 0.025, dir.z * 0.08).normalize();
+      reposeBoneToWorldDirection(THREE, shoulderBone, armBone, clavTarget);
+    }
     const target = new THREE.Vector3(sideSign * 0.15, -1.0, dir.z * 0.10);
     const armOk = reposeBoneToWorldDirection(THREE, armBone, foreBone, target);
     if (armOk && handBone) {
@@ -722,7 +763,7 @@ export function reposeGLBArmsStanding(THREE, scene, vrmBoneNames = null, targetL
   };
 
   scene.updateMatrixWorld(true);
-  return reposeArm(leftArm, leftFore, leftHand) && reposeArm(rightArm, rightFore, rightHand);
+  return reposeArm(leftArm, leftFore, leftHand, leftShoulder) && reposeArm(rightArm, rightFore, rightHand, rightShoulder);
 }
 
 const ARM_SKIN_BONE_RE = /arm|forearm|hand|wrist|finger|thumb|index|middle|ring|pinky/i;
@@ -1284,6 +1325,7 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
   const neckGateY1 = dims.shoulderY + dims.span * 0.11;
   const invMat = new THREE.Matrix4();
   const seenPos = new Set();
+  let anyShoulderFFD = false;
 
   for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
     const { mesh, armW } = meshList[mIdx];
@@ -1297,6 +1339,7 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
     const activeTorso = torsoBands.map((tb) => !findMorphTargetFn || findMorphTargetFn(mesh, tb.morphNames) < 0);
     const activeShoulder = !findMorphTargetFn || findMorphTargetFn(mesh, shoulderBand.morphNames) < 0;
     const activeThigh = !findMorphTargetFn || findMorphTargetFn(mesh, thighBand.morphNames) < 0;
+    if (activeShoulder) anyShoulderFFD = true;
     invMat.copy(mesh.matrixWorld).invert();
     let touched = false;
 
@@ -1386,6 +1429,38 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
     }
   }
   weldSeamNormals(THREE, meshList.map((e) => e.mesh));
+
+  // Shift articulated arm bone sockets laterally on wide FFD sizes (XL-6XL) without mutating bind arm geometry
+  if (anyShoulderFFD && Math.abs(shoulderScale - 1) > 1e-3) {
+    scene.updateMatrixWorld(true);
+    const lArmB = findHumanoidBone(scene, "leftArm", null);
+    const rArmB = findHumanoidBone(scene, "rightArm", null);
+    const cArmPos = new THREE.Vector3();
+    if (lArmB && rArmB) {
+      const lP = new THREE.Vector3();
+      const rP = new THREE.Vector3();
+      lArmB.getWorldPosition(lP);
+      rArmB.getWorldPosition(rP);
+      cArmPos.addVectors(lP, rP).multiplyScalar(0.5);
+    }
+    const linInv = new THREE.Matrix3();
+    const wPos = new THREE.Vector3();
+    for (const armB of [lArmB, rArmB]) {
+      if (!armB || !armB.parent) continue;
+      if (!armB.userData._ffdRestPos) armB.userData._ffdRestPos = armB.position.clone();
+      armB.position.copy(armB.userData._ffdRestPos);
+      armB.parent.updateMatrixWorld(true);
+      armB.updateMatrixWorld(true);
+      armB.getWorldPosition(wPos);
+      const dx = wPos.x - cArmPos.x;
+      if (Math.abs(dx) < 0.04) continue;
+      const worldShiftX = dx * (shoulderScale - 1) * 0.72;
+      linInv.setFromMatrix4(armB.parent.matrixWorld).invert();
+      const localDelta = new THREE.Vector3(worldShiftX, 0, 0).applyMatrix3(linInv);
+      armB.position.add(localDelta);
+    }
+    scene.updateMatrixWorld(true);
+  }
   return true;
 }
 
@@ -1582,9 +1657,11 @@ export function syncGLBSceneToProceduralLimbs(THREE, scene, restState, limbs, di
   const neck = findHumanoidBone(scene, "neck", vrmBoneNames);
   const head = findHumanoidBone(scene, "head", vrmBoneNames);
 
+  const leftShoulder = findHumanoidBone(scene, "leftShoulder", vrmBoneNames);
   const leftArm = findHumanoidBone(scene, "leftArm", vrmBoneNames);
   const leftFore = findHumanoidBone(scene, "leftFore", vrmBoneNames);
   const leftHand = findHumanoidBone(scene, "leftHand", vrmBoneNames);
+  const rightShoulder = findHumanoidBone(scene, "rightShoulder", vrmBoneNames);
   const rightArm = findHumanoidBone(scene, "rightArm", vrmBoneNames);
   const rightFore = findHumanoidBone(scene, "rightFore", vrmBoneNames);
   const rightHand = findHumanoidBone(scene, "rightHand", vrmBoneNames);
@@ -1661,11 +1738,19 @@ export function syncGLBSceneToProceduralLimbs(THREE, scene, restState, limbs, di
     glbB.updateMatrixWorld(true);
   });
 
-  const syncArm = (glbArm, glbFore, glbHand, procArm, procElbow, procHand) => {
+  const syncArm = (glbArm, glbFore, glbHand, procArm, procElbow, procHand, glbShoulder = null) => {
     if (!glbArm || !glbFore || !procArm || !procElbow || !procHand) return;
     const armTarget = pBone(procElbow).sub(pBone(procArm));
     const foreTarget = pBone(procHand).sub(pBone(procElbow));
     if (armTarget.lengthSq() > 1e-8) {
+      if (glbShoulder) {
+        const uN = armTarget.clone().normalize();
+        const sPos = pBone(glbArm).sub(pBone(glbShoulder));
+        const sideSign = sPos.x >= 0 ? 1 : -1;
+        const cY = clamp(0.05 + Math.max(-0.08, uN.y + 0.55) * 0.22, -0.02, 0.28);
+        const clavDir = new THREE.Vector3(sideSign * Math.sqrt(Math.max(0.01, 1 - cY * cY)), cY, uN.z * 0.12).normalize();
+        reposeBoneToWorldDirection(THREE, glbShoulder, glbArm, clavDir);
+      }
       reposeBoneToWorldDirection(THREE, glbArm, glbFore, armTarget);
       if (Math.abs(procArm.rotation.y || 0) > 1e-4) {
         rotateBoneAroundWorldAxis(THREE, glbArm, armTarget, procArm.rotation.y);
@@ -1684,11 +1769,11 @@ export function syncGLBSceneToProceduralLimbs(THREE, scene, restState, limbs, di
   };
 
   if (leftArmMapsToPlus) {
-    syncArm(leftArm, leftFore, leftHand, limbs.arm1, limbs.elbow1, limbs.hand1);
-    syncArm(rightArm, rightFore, rightHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"]);
+    syncArm(leftArm, leftFore, leftHand, limbs.arm1, limbs.elbow1, limbs.hand1, leftShoulder);
+    syncArm(rightArm, rightFore, rightHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"], rightShoulder);
   } else {
-    syncArm(rightArm, rightFore, rightHand, limbs.arm1, limbs.elbow1, limbs.hand1);
-    syncArm(leftArm, leftFore, leftHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"]);
+    syncArm(rightArm, rightFore, rightHand, limbs.arm1, limbs.elbow1, limbs.hand1, rightShoulder);
+    syncArm(leftArm, leftFore, leftHand, limbs["arm-1"], limbs["elbow-1"], limbs["hand-1"], leftShoulder);
   }
 
   const syncLeg = (glbUp, glbLow, glbFoot, procLeg, procKnee, procFoot) => {

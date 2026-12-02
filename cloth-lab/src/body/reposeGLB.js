@@ -21,9 +21,11 @@ export { hasActiveLimbPose, restoreGLBRestState, snapshotGLBRestState }
 // follow rigidly as children, since a rest-pose arm is a straight,
 // unbent chain in both T-pose and A-pose rigs.
 const ARM_BONE_NAMES = {
+  leftShoulder: ['LeftShoulder', 'mixamorig:LeftShoulder'],
   left: ['LeftArm', 'mixamorig:LeftArm'],
   leftFore: ['LeftForeArm', 'mixamorig:LeftForeArm'],
   leftHand: ['LeftHand', 'mixamorig:LeftHand'],
+  rightShoulder: ['RightShoulder', 'mixamorig:RightShoulder'],
   right: ['RightArm', 'mixamorig:RightArm'],
   rightFore: ['RightForeArm', 'mixamorig:RightForeArm'],
   rightHand: ['RightHand', 'mixamorig:RightHand'],
@@ -127,8 +129,8 @@ export function resolveVRMBoneNames(gltfResult) {
 // Maps this file's internal arm/leg roles to VRM's canonical bone-name
 // vocabulary — shared by both VRM 0.x and 1.0, per the spec linked above.
 const VRM_BONE_KEYS = {
-  left: 'leftUpperArm', leftFore: 'leftLowerArm', leftHand: 'leftHand',
-  right: 'rightUpperArm', rightFore: 'rightLowerArm', rightHand: 'rightHand',
+  leftShoulder: 'leftShoulder', left: 'leftUpperArm', leftFore: 'leftLowerArm', leftHand: 'leftHand',
+  rightShoulder: 'rightShoulder', right: 'rightUpperArm', rightFore: 'rightLowerArm', rightHand: 'rightHand',
   leftUp: 'leftUpperLeg', leftLow: 'leftLowerLeg', leftFoot: 'leftFoot',
   rightUp: 'rightUpperLeg', rightLow: 'rightLowerLeg', rightFoot: 'rightFoot',
 }
@@ -205,7 +207,7 @@ function reposeBoneToDirection(bone, childBone, targetDir) {
 // generalized to any {out, down} target (see ARM_POSE_TARGET) — `sideSign`
 // keeps each arm on its anatomical side regardless of rest angle, so rest-posed
 // standing GLBs never pull inward into skirts or kink elbows.
-function reposeOneArm(armBone, foreArmBone, handBone, { out, down }) {
+function reposeOneArm(armBone, foreArmBone, handBone, { out, down }, shoulderBone = null) {
   const shoulderPos = new THREE.Vector3()
   const elbowPos = new THREE.Vector3()
   armBone.getWorldPosition(shoulderPos)
@@ -217,6 +219,22 @@ function reposeOneArm(armBone, foreArmBone, handBone, { out, down }) {
   const sideSign = Math.abs(currentDir.x) > 0.02
     ? Math.sign(currentDir.x)
     : (shoulderPos.x >= 0 ? 1 : -1)
+
+  if (shoulderBone) {
+    const clavPos = new THREE.Vector3()
+    shoulderBone.getWorldPosition(clavPos)
+    const clavVec = shoulderPos.clone().sub(clavPos)
+    if (clavVec.length() > 1e-5) {
+      // Idempotent scapulo-humeral elevation: rest (~28 deg A-pose) = +0.08, standing = +0.025, T-pose = +0.27
+      const desElev = Math.atan2(out, down)
+      const elevRatio = Math.max(-0.25, Math.min(1.0, (desElev - 0.49) / 1.15))
+      const clavTiltY = 0.08 + elevRatio * 0.21
+      const clavHoriz = Math.sqrt(Math.max(0.01, 1.0 - clavTiltY * clavTiltY))
+      const clavDir = new THREE.Vector3(sideSign * clavHoriz, clavTiltY, clavVec.normalize().z * RESIDUAL_LEAN).normalize()
+      reposeBoneToDirection(shoulderBone, armBone, clavDir)
+    }
+  }
+
   const targetDir = new THREE.Vector3(sideSign * out, -down, currentDir.z * RESIDUAL_LEAN)
   const armOk = reposeBoneToDirection(armBone, foreArmBone, targetDir)
   if (armOk && handBone) {
@@ -268,17 +286,19 @@ function reposeSeatedLeg(upLegBone, lowLegBone, footBone, forwardDir) {
 // behavior.
 export function applyPoseToGLB(scene, pose = 'standing', vrmBoneNames = null) {
   const target = ARM_POSE_TARGET[pose] || ARM_POSE_TARGET.standing
+  const leftShoulder = findBone(scene, ARM_BONE_NAMES.leftShoulder, VRM_BONE_KEYS.leftShoulder, vrmBoneNames)
   const leftArm = findBone(scene, ARM_BONE_NAMES.left, VRM_BONE_KEYS.left, vrmBoneNames)
   const leftFore = findBone(scene, ARM_BONE_NAMES.leftFore, VRM_BONE_KEYS.leftFore, vrmBoneNames)
   const leftHand = findBone(scene, ARM_BONE_NAMES.leftHand, VRM_BONE_KEYS.leftHand, vrmBoneNames)
+  const rightShoulder = findBone(scene, ARM_BONE_NAMES.rightShoulder, VRM_BONE_KEYS.rightShoulder, vrmBoneNames)
   const rightArm = findBone(scene, ARM_BONE_NAMES.right, VRM_BONE_KEYS.right, vrmBoneNames)
   const rightFore = findBone(scene, ARM_BONE_NAMES.rightFore, VRM_BONE_KEYS.rightFore, vrmBoneNames)
   const rightHand = findBone(scene, ARM_BONE_NAMES.rightHand, VRM_BONE_KEYS.rightHand, vrmBoneNames)
   if (!leftArm || !leftFore || !rightArm || !rightFore) return { poseFixed: false, legPoseFixed: false }
 
-  const leftOk = reposeOneArm(leftArm, leftFore, leftHand, target)
+  const leftOk = reposeOneArm(leftArm, leftFore, leftHand, target, leftShoulder)
   const relaxedTarget = pose === 'contrapposto' ? ARM_POSE_TARGET.apose : target
-  const rightOk = reposeOneArm(rightArm, rightFore, rightHand, relaxedTarget)
+  const rightOk = reposeOneArm(rightArm, rightFore, rightHand, relaxedTarget, rightShoulder)
 
   let legPoseFixed = false
   if (pose === 'seated') {
