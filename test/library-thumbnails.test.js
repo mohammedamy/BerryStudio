@@ -7,6 +7,7 @@ import { FancyGen } from '../js/fancy-patterns.js';
 import '../js/underwear-library.js';
 import '../js/reference-patterns.js';
 import '../js/abaya-collection.js';
+import '../js/curated-varieties.js';
 import { _renderUncached } from '../js/pattern-flat.js';
 
 void FancyGen; // side-effect import only
@@ -47,7 +48,25 @@ test('every pattern in the library renders a distinct thumbnail, or honestly dec
   if (crashed > 0) throw new Error(`renderPatternFlat threw on ${crashed} pattern(s) — it must always degrade to null, never throw`);
   if (duplicates.length > 0) throw new Error(`identical thumbnail SVG produced for different patterns:\n  ${duplicates.join('\n  ')}`);
 
-  assert.ok(composed >= 339, `thumbnail composition regressed: ${composed} composed, expected at least 339`);
+  assert.ok(composed >= 439, `thumbnail composition regressed: ${composed} composed, expected at least 439`);
+});
+
+test('100 curated varieties (25 women / 25 men / 25 girls / 25 boys) are 100% non-redundant in names, IDs, and SVGs', () => {
+  const curatedByCat = { women: [], men: [], girls: [], boys: [] };
+  const allEn = new Set();
+  const allAr = new Set();
+  for (const [id, entry] of Object.entries(PATTERNS)) {
+    if (/^(w|m|g|b)c\d{2}$/.test(id)) {
+      curatedByCat[entry.category].push(id);
+      assert.ok(!allEn.has(`${entry.category}:${entry.name.en}`), `Duplicate curated EN name: ${entry.name.en}`);
+      assert.ok(!allAr.has(`${entry.category}:${entry.name.ar}`), `Duplicate curated AR name: ${entry.name.ar}`);
+      allEn.add(`${entry.category}:${entry.name.en}`);
+      allAr.add(`${entry.category}:${entry.name.ar}`);
+    }
+  }
+  for (const cat of ['women', 'men', 'girls', 'boys']) {
+    assert.equal(curatedByCat[cat].length, 25, `Expected 25 curated varieties for ${cat}, got ${curatedByCat[cat].length}`);
+  }
 });
 
 // A stricter unit-level check on a single well-formed pattern: rendering

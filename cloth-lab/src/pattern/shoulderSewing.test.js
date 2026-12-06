@@ -5,6 +5,7 @@ import '../../../js/fancy-patterns.js'
 import '../../../js/underwear-library.js'
 import '../../../js/reference-patterns.js'
 import '../../../js/abaya-collection.js'
+import '../../../js/curated-varieties.js'
 import { PATTERNS, computeMeasurements } from '../../../js/data.js'
 import { convertAppPattern } from './importFromApp.js'
 import { createDraftPiece, addEdge, finalizeDraftPiece } from './seamAuthoring.js'
@@ -73,10 +74,10 @@ function edgeArcCm(outline, fromIdx, toIdx) {
 
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
-describe('shoulder sewing, orientation, length parity, and 3D shoulder alignment across all 340 patterns', () => {
+describe('shoulder sewing, orientation, length parity, and 3D shoulder alignment across all 440 patterns', () => {
   test('zero twisted shoulder seams, full coverage on robes/yoked-shirts/leotards/jackets/vests, and tight jacket/vest shoulder parity', () => {
     const allIds = Object.keys(PATTERNS)
-    expect(allIds.length).toBe(340)
+    expect(allIds.length).toBe(440)
 
     const ROBE_IDS = ['w08', 'w21', 'm07', 'm16', 'm21', 'b11', 'b22']
     const YOKED_SHIRT_IDS = ['m03', 'm04', 'm05', 'm17', 'm23', 'b01', 'b02', 'b15', 'ref_w_shirtdress', 'ref_g_shirtdress', 'ref_b_shirt', 'ref_m_shirt']

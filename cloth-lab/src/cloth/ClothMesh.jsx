@@ -6,7 +6,7 @@ import { triangulateAll, adaptiveSpacingCm } from '../pattern/triangulate'
 import { assembleCloth, deriveNeighbors, deriveNormalRing, UV_REPEAT_CM } from './assemble'
 import { ClothSimulation, textureDimFor, QUALITY_TIER_DEFAULT } from './ClothSimulation'
 import { FABRIC_PRESETS, DEFAULT_FABRIC } from './fabricPresets'
-import { computeMannequinPoseJoints, deriveCollisionRig, deriveGarmentPinMask, extractPoseJointsFromCollisionRig } from '../body/collisionRig'
+import { MAX_COLLISION_CAPSULES, computeMannequinPoseJoints, deriveCollisionRig, deriveGarmentPinMask, extractPoseJointsFromCollisionRig } from '../body/collisionRig'
 import { hasActiveLimbPose } from '../../../js/mannequin-limb-pose.js'
 import { updateExportGeometry } from '../export/prepareScene'
 import { SAFE_CLOTH_NORMAL_GLSL } from './surfaceShader'
@@ -23,14 +23,32 @@ import { normalizeStitchConfig } from '../../../js/stitch-config.js'
 // about the steady-state render loop — grab-and-drag below does a ONE-TIME
 // readback per pointerdown, which is a rare, user-paced event, not a
 // per-frame cost).
+const LIMB_POSE_BODY_KEYS = [
+  'armL_lift', 'armR_lift', 'armL_swing', 'armR_swing', 'armL_twist', 'armR_twist',
+  'elbowL_bend', 'elbowR_bend', 'wristL_bend', 'wristR_bend', 'wristL_tilt', 'wristR_tilt',
+  'legL_swing', 'legR_swing', 'legL_spread', 'legR_spread', 'legL_twist', 'legR_twist',
+  'kneeL_bend', 'kneeR_bend', 'ankleL_bend', 'ankleR_bend',
+]
+
 export default function ClothMesh({ paused = false, dims, pose = 'standing', limbPose = null, glbRigVersion = 0, fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
   const latestLimbPoseRef = useRef(limbPose)
   latestLimbPoseRef.current = limbPose
+  const limbPoseKey = useMemo(() => {
+    const lp = limbPose
+    if (!lp || !hasActiveLimbPose(lp)) return ''
+    return LIMB_POSE_BODY_KEYS.map((k) => Number(lp[k]) || 0).join(',')
+  }, [limbPose])
   // Keep the current texture bound across first compile and fabric-map recompiles.
   const positionUniform = useRef({ value: null })
   const fitMapUniform = useRef({ value: 0 })
+  const renderColUniforms = useRef({
+    count: { value: 0 },
+    capA: { value: Array.from({ length: MAX_COLLISION_CAPSULES }, () => new THREE.Vector3()) },
+    capB: { value: Array.from({ length: MAX_COLLISION_CAPSULES }, () => new THREE.Vector3()) },
+    capParams: { value: Array.from({ length: MAX_COLLISION_CAPSULES }, () => new THREE.Vector3()) },
+  })
   const emptyPrintTex = useMemo(() => createEmptyPrintTexture(), [])
   const printUniforms = useRef({
     tex: { value: emptyPrintTex },
@@ -44,14 +62,14 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
     const mountLimbPose = (pose === 'walk' || pose === 'catwalk') ? null : latestLimbPoseRef.current
     const trunkNeutralLimbPose = hasActiveLimbPose(mountLimbPose)
       ? {
-          ...mountLimbPose,
-          torso_twist: 0,
-          torso_bend: 0,
-          torso_tilt: 0,
-          head_yaw: 0,
-          head_pitch: 0,
-          head_roll: 0,
-        }
+        ...mountLimbPose,
+        torso_twist: 0,
+        torso_bend: 0,
+        torso_tilt: 0,
+        head_yaw: 0,
+        head_pitch: 0,
+        head_roll: 0,
+      }
       : null
     const baseTrunkJoints = computeMannequinPoseJoints(dims, restPose, trunkNeutralLimbPose, { reground: false })
     const glbRig = meshFitRigRef?.current
@@ -76,7 +94,7 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
       initialPinTransforms: baseTrunkJoints.pinTransforms || null,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion])
+  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion, limbPoseKey])
 
   const normalizedStitch = useMemo(() => normalizeStitchConfig(stitchConfig), [stitchConfig])
   const stitchPartUniform = useRef({ value: [1, 1, 1, 1, 1, 1] })
@@ -114,6 +132,53 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
     ]
   }, [stitchGeometry, normalizedStitch])
 
+  const BODY_CAPSULE_GUARD_GLSL = `
+uniform int uRenderCapCount;
+uniform vec3 uRenderCapA[${MAX_COLLISION_CAPSULES}];
+uniform vec3 uRenderCapB[${MAX_COLLISION_CAPSULES}];
+uniform vec3 uRenderCapParams[${MAX_COLLISION_CAPSULES}];
+vec3 guardRenderBodyCapsules(vec3 p, float extraOff) {
+  float guardOff = -0.0014 + extraOff;
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < ${MAX_COLLISION_CAPSULES}; i++) {
+      if (i >= uRenderCapCount) break;
+      vec3 a = uRenderCapA[i];
+      vec3 b = uRenderCapB[i];
+      vec3 cp = uRenderCapParams[i];
+      vec3 ab = b - a;
+      float abLen2 = max(dot(ab, ab), 1e-8);
+      float rawT = dot(p - a, ab) / abLen2;
+      if ((i == 1 || i == 2) && rawT < -0.02) continue;
+      if ((i == 0 || i == 5 || i == 6) && rawT > 1.02) continue;
+      if (i == 7 && (rawT < -0.02 || rawT > 1.02)) continue;
+      float t = clamp(rawT, 0.0, 1.0);
+      vec3 c = a + ab * t;
+      float r = max(0.006, mix(cp.x, cp.y, t) + guardOff);
+      vec3 offset = p - c;
+      if (i == 0 && offset.y < 0.0) {
+        float yTerm = abs(offset.y) * 5.5;
+        float rSlice = sqrt(max(0.0, r * r - yTerm * yTerm));
+        vec2 xz = vec2(offset.x, offset.z / cp.z);
+        float xzDist = length(xz);
+        if (xzDist < rSlice && rSlice > 1e-5) {
+          vec2 dirXZ = xzDist > 1e-6 ? (xz / xzDist) : vec2(0.0, 1.0);
+          p = vec3(c.x + dirXZ.x * rSlice, p.y, c.z + dirXZ.y * rSlice * cp.z);
+        }
+        continue;
+      }
+      vec3 scaledOff = vec3(offset.x, offset.y, offset.z / cp.z);
+      float dist = length(scaledOff);
+      if (dist < r) {
+        vec3 safeOff = dist > 1e-6 ? offset : vec3(0.0, 0.0, cp.z);
+        float safeDist = dist > 1e-6 ? dist : 1.0;
+        p = c + safeOff * (r / safeDist);
+      }
+    }
+  }
+  return p;
+}
+`
+
   const stitchMaterial = useMemo(() => {
     const sMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
@@ -128,6 +193,10 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
     sMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSimPositionTex = positionUniform.current
       shader.uniforms.uPartEnabled = stitchPartUniform.current
+      shader.uniforms.uRenderCapCount = renderColUniforms.current.count
+      shader.uniforms.uRenderCapA = renderColUniforms.current.capA
+      shader.uniforms.uRenderCapB = renderColUniforms.current.capB
+      shader.uniforms.uRenderCapParams = renderColUniforms.current.capParams
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -141,7 +210,7 @@ uniform sampler2D uSimPositionTex;
 uniform float uPartEnabled[6];
 varying float vStitchVis;
 #include <common>
-` + SAFE_CLOTH_NORMAL_GLSL
+` + SAFE_CLOTH_NORMAL_GLSL + BODY_CAPSULE_GUARD_GLSL
         )
         .replace(
           '#include <begin_vertex>',
@@ -160,7 +229,7 @@ varying float vStitchVis;
           vec3 segPos = mix(pos0, pos1, aStitchMeta.x);
           vec3 mvSeg = (modelViewMatrix * vec4(segPos, 1.0)).xyz;
           vec3 surfN = dot(normalMatrix * ringN, -mvSeg) < 0.0 ? -ringN : ringN;
-          vec3 transformed = segPos + inDir * aStitchMeta.y + surfN * aStitchMeta.w;
+          vec3 transformed = guardRenderBodyCapsules(segPos + inDir * aStitchMeta.y + surfN * aStitchMeta.w, 0.0);
           vNormal = clothSafeNormal(normalMatrix * surfN, vec3(0.0, 0.0, 1.0));
           int pIdx = int(aStitchPart + 0.5);
           vStitchVis = 1.0;
@@ -301,6 +370,10 @@ varying float vStitchVis;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uSimPositionTex = positionUniform.current
       shader.uniforms.uFitMapMode = fitMapUniform.current
+      shader.uniforms.uRenderCapCount = renderColUniforms.current.count
+      shader.uniforms.uRenderCapA = renderColUniforms.current.capA
+      shader.uniforms.uRenderCapB = renderColUniforms.current.capB
+      shader.uniforms.uRenderCapParams = renderColUniforms.current.capParams
       shader.uniforms.uStiffFactor = { value: fabric.structStiff ?? 0.9 }
       shader.uniforms.uWeaveScale = { value: fabric.weaveScale ?? 1.2 }
       shader.uniforms.uVelvetFactor = { value: isVelvet ? 1.0 : 0.0 }
@@ -325,17 +398,19 @@ varying vec2 vFabricUV;
 varying vec2 vPrintUv;
 varying float vLiveStrain;
 #include <common>
-` + SAFE_CLOTH_NORMAL_GLSL
+` + SAFE_CLOTH_NORMAL_GLSL + BODY_CAPSULE_GUARD_GLSL
         )
         .replace(
           '#include <begin_vertex>',
-          `vec3 selfPos = texture2D( uSimPositionTex, aSimUV ).xyz;
-          vec3 rn0 = texture2D( uSimPositionTex, aNbrUV0.xy ).xyz - selfPos;
-          vec3 rn1 = texture2D( uSimPositionTex, aNbrUV0.zw ).xyz - selfPos;
-          vec3 rn2 = texture2D( uSimPositionTex, aNbrUV1.xy ).xyz - selfPos;
-          vec3 rn3 = texture2D( uSimPositionTex, aNbrUV1.zw ).xyz - selfPos;
-          vec3 rn4 = texture2D( uSimPositionTex, aNbrUV2.xy ).xyz - selfPos;
-          vec3 rn5 = texture2D( uSimPositionTex, aNbrUV2.zw ).xyz - selfPos;
+          `vec3 rawSelf = texture2D( uSimPositionTex, aSimUV ).xyz;
+          float overlayLift = aPieceStyle.z < -0.5 ? 0.0065 : 0.0;
+          vec3 selfPos = guardRenderBodyCapsules(rawSelf, overlayLift);
+          vec3 rn0 = texture2D( uSimPositionTex, aNbrUV0.xy ).xyz - rawSelf;
+          vec3 rn1 = texture2D( uSimPositionTex, aNbrUV0.zw ).xyz - rawSelf;
+          vec3 rn2 = texture2D( uSimPositionTex, aNbrUV1.xy ).xyz - rawSelf;
+          vec3 rn3 = texture2D( uSimPositionTex, aNbrUV1.zw ).xyz - rawSelf;
+          vec3 rn4 = texture2D( uSimPositionTex, aNbrUV2.xy ).xyz - rawSelf;
+          vec3 rn5 = texture2D( uSimPositionTex, aNbrUV2.zw ).xyz - rawSelf;
           float liveDistSum = length(rn0) + length(rn1) + length(rn2) + length(rn3) + length(rn4) + length(rn5);
           vLiveStrain = aRestRingDistSum > 0.0001 ? (liveDistSum / aRestRingDistSum - 1.0) : 0.0;
           vec3 smoothNormal = cross(rn0, rn1) + cross(rn1, rn2) + cross(rn2, rn3) + cross(rn3, rn4) + cross(rn4, rn5) + cross(rn5, rn0);
@@ -468,6 +543,21 @@ vec3 sampleHeatRamp(float t) {
     }
   }, [printKey, emptyPrintTex])
 
+  const syncRenderCols = (rig) => {
+    if (!rig || !rig.length) {
+      renderColUniforms.current.count.value = 0
+      return
+    }
+    const n = Math.min(rig.length, MAX_COLLISION_CAPSULES)
+    renderColUniforms.current.count.value = n
+    for (let i = 0; i < n; i++) {
+      const c = rig[i]
+      renderColUniforms.current.capA.value[i].set(c.a[0], c.a[1], c.a[2])
+      renderColUniforms.current.capB.value[i].set(c.b[0], c.b[1], c.b[2])
+      renderColUniforms.current.capParams.value[i].set(c.ra, c.rb, c.zScale || 1)
+    }
+  }
+
   const simRef = useRef(null)
   useEffect(() => {
     const fabric = FABRIC_PRESETS[fabricId] || FABRIC_PRESETS[DEFAULT_FABRIC]
@@ -480,20 +570,21 @@ vec3 sampleHeatRamp(float t) {
     const glbUnshiftY = glbRig?.pinOffset?.[1] || 0
     const initialCollisionRig = glbRig
       ? glbRig.map((c) => ({
-          ...c,
-          a: [c.a[0], c.a[1] - glbUnshiftY, c.a[2]],
-          b: [c.b[0], c.b[1] - glbUnshiftY, c.b[2]],
-        }))
+        ...c,
+        a: [c.a[0], c.a[1] - glbUnshiftY, c.a[2]],
+        b: [c.b[0], c.b[1] - glbUnshiftY, c.b[2]],
+      }))
       : deriveCollisionRig(dims, restPose, assembled.poseJoints)
-    const bodyEnvelope = procCollider?.bodyEnvelope || null
-    const envShiftY = (!glbRig && procCollider?.pinOffset) ? (procCollider.pinOffset[1] || 0) : 0
-    const initialEnvelopeFrames = (procCollider?.envelopeFrames && Math.abs(envShiftY) > 1e-4)
-      ? procCollider.envelopeFrames.map((f) => ({
-          ...f,
-          a: [f.a[0], f.a[1] - envShiftY, f.a[2]],
-          b: [f.b[0], f.b[1] - envShiftY, f.b[2]],
-        }))
-      : (procCollider?.envelopeFrames || null)
+    const bodyEnvelope = glbRig ? (glbRig.bodyEnvelope || null) : (procCollider?.bodyEnvelope || null)
+    const envShiftY = glbRig ? glbUnshiftY : ((procCollider?.pinOffset && procCollider.pinOffset[1]) || 0)
+    const rawEnvelopeFrames = glbRig ? (glbRig.envelopeFrames || null) : (procCollider?.envelopeFrames || null)
+    const initialEnvelopeFrames = (rawEnvelopeFrames && Math.abs(envShiftY) > 1e-4)
+      ? rawEnvelopeFrames.map((f) => ({
+        ...f,
+        a: [f.a[0], f.a[1] - envShiftY, f.a[2]],
+        b: [f.b[0], f.b[1] - envShiftY, f.b[2]],
+      }))
+      : rawEnvelopeFrames
     const pinnedMask = deriveGarmentPinMask(assembled.cloth, assembled.triangulated, dims)
     const sim = new ClothSimulation(gl, assembled.cloth, assembled.neighbors, fabric, {
       collisionRig: initialCollisionRig,
@@ -504,11 +595,12 @@ vec3 sampleHeatRamp(float t) {
       initialPinTransforms: glbRig ? null : assembled.initialPinTransforms,
     })
     if (glbRig) {
-      sim.updateBodyCollider(glbRig, null, glbRig.pinOffset || null, null)
+      sim.updateBodyCollider(glbRig, glbRig.envelopeFrames || null, glbRig.pinOffset || null, null)
     } else if (procCollider) {
       sim.updateBodyCollider(procCollider.collisionRig, procCollider.envelopeFrames, procCollider.pinOffset, procCollider.pinTransforms)
     }
     sim.preRelax()
+    syncRenderCols(sim.getRenderRig())
     simRef.current = sim
     positionUniform.current.value = sim.getPositionTexture()
     return () => {
@@ -532,7 +624,7 @@ vec3 sampleHeatRamp(float t) {
     const glbRig = meshFitRigRef?.current
     const liveCollider = glbRig ? null : bodyColliderRef?.current
     if (glbRig) {
-      sim.updateBodyCollider(glbRig, null, glbRig.pinOffset || null, null)
+      sim.updateBodyCollider(glbRig, glbRig.envelopeFrames || null, glbRig.pinOffset || null, null)
     } else if (liveCollider) {
       sim.updateBodyCollider(liveCollider.collisionRig, liveCollider.envelopeFrames, liveCollider.pinOffset, liveCollider.pinTransforms)
     }
@@ -541,6 +633,7 @@ vec3 sampleHeatRamp(float t) {
     } else if (sim.hasPendingColliderSweep()) {
       sim.stepColliderSweep()
     }
+    syncRenderCols(sim.getRenderRig())
     positionUniform.current.value = sim.getPositionTexture()
     // WP-7.3: cheap plain-object write, no state/re-render — SolverHUD.jsx
     // polls this ref on its own throttled timer from outside the R3F loop.

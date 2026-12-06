@@ -5,6 +5,7 @@ import '../../../js/fancy-patterns.js'
 import '../../../js/underwear-library.js'
 import '../../../js/reference-patterns.js'
 import '../../../js/abaya-collection.js'
+import '../../../js/curated-varieties.js'
 import { PATTERNS, computeMeasurements } from '../../../js/data.js'
 import { convertAppPattern } from './importFromApp.js'
 import { createDraftPiece, addEdge, finalizeDraftPiece } from './seamAuthoring.js'
@@ -72,8 +73,8 @@ function chainLen(positions, chain) {
 
 const ALL_IDS = Object.keys(PATTERNS)
 
-test('library contains all 340 patterns and convertAppPattern accepts all 13 fabrics including velvet & lace', () => {
-  expect(ALL_IDS).toHaveLength(340)
+test('library contains all 440 patterns and convertAppPattern accepts all 13 fabrics including velvet & lace', () => {
+  expect(ALL_IDS).toHaveLength(440)
   expect(FABRIC_IDS).toContain('velvet')
   expect(FABRIC_IDS).toContain('lace')
   const m = makeMeasurements('women')

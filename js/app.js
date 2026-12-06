@@ -65,6 +65,7 @@ import './underwear-library.js'; // side-effect only — adds the 44-pattern Und
 import { FancyGen } from './fancy-patterns.js';
 import './reference-patterns.js'; // side-effect only — adds the 12-pattern Phase 2 reference set (docs/plan 4.md)
 import './abaya-collection.js'; // side-effect only — adds the 20-pattern Embroidered Hijab Abayas collection (wa01–wa20)
+import './curated-varieties.js'; // side-effect only — adds the 100 curated non-redundant patterns (wc01–bc25)
 import { PatternValidator } from './validate.js';
 import { renderPatternFlat } from './pattern-flat.js';
 import { getPatternThumbnail } from './thumbnails.js';
@@ -6006,8 +6007,11 @@ import {
   // garment. Piece outlines are already cm, already compatible; the harder
   // half-piece/role/seam conversion happens entirely on the cloth-lab side.
   function buildClothLabPayload() {
-    const pieces = ensureClothPieceIds(Canvas.getPieces());
+    const rawPieces = ensureClothPieceIds(Canvas.getPieces());
     const loadedMeta = state.loaded ? PATTERNS[state.loaded] : null;
+    const pieces = (state.loaded && loadedMeta && rawPieces.some(p => p.lookbookColor && !p.customColor))
+      ? applyLookbookPieceColors(rawPieces, state.loaded, loadedMeta)
+      : rawPieces;
     const lbStyle = state.loaded ? getPatternLookbookStyle(state.loaded, loadedMeta, pieces) : null;
     const lookbookPrint = (lbStyle?.print && pieces.some(p => p.lookbookColor)) ? lbStyle.print : null;
     const activeMqSize = (!state.kids && (state.avatarSizeExplicit ? state.avatarSize : state.size)) || state.size || "M";
@@ -6015,7 +6019,7 @@ import {
     return {
       designId: String(state.activeProjectId || "current"),
       patternId: state.loaded || null,
-      designName: activeProject()?.title || T("untitledProject"),
+      designName: loadedMeta?.name?.en || activeProject()?.title || T("untitledProject"),
       clothLabSetup: pieces[0]?.clothLabSetup,
       type: "berrystudio:pattern",
       measurements: currentMeas(),
@@ -8082,6 +8086,18 @@ import {
       syncMannequinSelectorsUI();
       renderMannequinCatalogPanel();
       if (is3DActive()) build3D();
+      lastClothLabPayloadJSON = JSON.stringify(buildClothLabPayload());
+      save();
+    });
+    window.addEventListener("message", e => {
+      if (e.data?.type !== "clothlab:mannequinSize" || !gateAllowed()) return;
+      const embedded = state.clothLabEngine === "embedded";
+      const frame = $("#clothLabFrame");
+      if (embedded ? (e.source !== window || e.origin !== location.origin) : (!frame || e.source !== frame.contentWindow || e.origin !== clothLabOrigin())) return;
+      const cat = e.data.category;
+      const nextSize = e.data.size;
+      if (!["women", "men", "girls", "boys"].includes(cat) || typeof nextSize !== "string" || !nextSize) return;
+      selectMannequinPreset(cat, nextSize, { preserveAvatarVersion: true });
       lastClothLabPayloadJSON = JSON.stringify(buildClothLabPayload());
       save();
     });

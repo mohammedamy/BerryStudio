@@ -60,6 +60,36 @@ function transportVec(v, fromDir, toDir) {
   ]
 }
 
+function orthonormalPerpBasis(dir, rawOut, rawFront) {
+  const d = unitVec(dir[0], dir[1], dir[2])
+  const dotOD = rawOut[0] * d[0] + rawOut[1] * d[1] + rawOut[2] * d[2]
+  let ox = rawOut[0] - d[0] * dotOD
+  let oy = rawOut[1] - d[1] * dotOD
+  let oz = rawOut[2] - d[2] * dotOD
+  let oLen = Math.hypot(ox, oy, oz)
+  if (oLen < 1e-6) {
+    const fb = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
+    ox = fb[1] * d[2] - fb[2] * d[1]
+    oy = fb[2] * d[0] - fb[0] * d[2]
+    oz = fb[0] * d[1] - fb[1] * d[0]
+    oLen = Math.hypot(ox, oy, oz) || 1
+  }
+  const out = [ox / oLen, oy / oLen, oz / oLen]
+  const dotFD = rawFront[0] * d[0] + rawFront[1] * d[1] + rawFront[2] * d[2]
+  const dotFO = rawFront[0] * out[0] + rawFront[1] * out[1] + rawFront[2] * out[2]
+  let fx = rawFront[0] - d[0] * dotFD - out[0] * dotFO
+  let fy = rawFront[1] - d[1] * dotFD - out[1] * dotFO
+  let fz = rawFront[2] - d[2] * dotFD - out[2] * dotFO
+  let fLen = Math.hypot(fx, fy, fz)
+  if (fLen < 1e-6) {
+    fx = out[1] * d[2] - out[2] * d[1]
+    fy = out[2] * d[0] - out[0] * d[2]
+    fz = out[0] * d[1] - out[1] * d[0]
+    fLen = Math.hypot(fx, fy, fz) || 1
+  }
+  return { out, front: [fx / fLen, fy / fLen, fz / fLen] }
+}
+
 // Bilateral outer leg-pair silhouette radius BELOW the hip. Both legs sit side
 // by side at X = ±hipPivotX (~0.45*hipR) with radius `thighR`, reaching
 // |X| = hipPivotX + thighR (~0.98*hipR) down the thighs and ~0.83*hipR at the
@@ -316,7 +346,9 @@ export function placeTorsoPanel(positions2D, dims, { zSign, easeFactor = 1.12, a
     const lowerEase = princessSide !== 0
       ? (isSecondSkin ? Math.max(easeFactor, 1.032) : ((isFitted || isTailored) ? Math.max(easeFactor, 1.046) : Math.max(easeFactor, lerp(easeFactor, 1.13, hipBlend))))
       : (easeFactor + hemFlare)
-    const rBody = radiusAtHeight(dims, worldYBase)
+    const extraSculpt = (!dims.kid && !dims.female) ? dims.chestR * 0.05 : (dims.female && !dims.kid ? dims.chestR * 0.04 : 0)
+    const upperSideBoost = isSecondSkin ? 0 : (extraSculpt * 0.85 + dims.chestR * 0.03) * smoothstep(dims.hipY + dims.span * 0.62, dims.hipY + dims.span * 0.88, worldYBase)
+    const rBody = radiusAtHeight(dims, worldYBase) + upperSideBoost
     const flared = (isSecondSkin || isTailored || isFitted)
       ? { r: rBody * lowerEase, rowHalfW: halfSpanCm, startFlare: 0 }
       : sampleFlaredSkirtRadius(rBody * lowerEase, dims, worldYBase, yCm, minY, panelHeightCm, binHalfW)
@@ -346,30 +378,89 @@ export function placeTorsoPanel(positions2D, dims, { zSign, easeFactor = 1.12, a
       theta = clamp((cm(xCm - cx) / Math.max(1e-4, halfCirc)) * angleSpan, -Math.PI * 0.50, Math.PI * 0.50)
     }
     const colTopY = sampleTopShoulderY(topProfile, Math.abs(xCm - cx), minY)
+    const hasCollarGarment = Boolean(hint?.hasCollarInGarment)
     const colIsUpperShoulder = smoothstep(13.5, 9.0, colTopY - minY)
     const dyFromShoulder = Math.max(0, yCm - colTopY)
-    const shNearSeam = smoothstep(7.5, 0.0, dyFromShoulder) * colIsUpperShoulder
-    const neckTheta = Math.asin(clamp((dims.neckR * 0.85) / Math.max(0.08, r), 0.08, 0.45))
-    const shOutsideNeck = smoothstep(neckTheta * 0.72, neckTheta * 1.18, Math.abs(theta))
-    const notCenterLine = smoothstep(0.8, 2.2, Math.abs(xCm - cx))
-    const collarDropLift = Math.min(0.044, Math.max(0, colTopY - minY - 1.5) * 0.0055) * shNearSeam * (notCenterLine + (colIsUpperShoulder > 0.5 ? 0.35 * (1 - notCenterLine) : 0))
-    const shSlope = smoothstep(0.14 * Math.PI, 0.46 * Math.PI, Math.abs(theta))
-    const worldY = worldYBase + collarDropLift - dims.span * 0.014 * shNearSeam * shSlope
-    const shWorldLift = smoothstep(dims.shoulderY - dims.span * 0.15, dims.shoulderY - dims.span * 0.015, worldY)
-    const shArch = shNearSeam * shOutsideNeck * shWorldLift
+    const shNearSeam = smoothstep(hasCollarGarment ? 10.5 : 7.5, 0.0, dyFromShoulder) * colIsUpperShoulder
+    const onSeamEdge = smoothstep(2.4, 0.0, dyFromShoulder) * colIsUpperShoulder
+    const xNeckSeam = dims.neckR * (dims.kid ? 1.54 : (dims.female ? 1.56 : 1.60))
+    let shoulderTheta
+    let x
+    if (princessSide === 0 && hint?.shoulderInnerXCm != null && hint?.shoulderOuterXCm > hint.shoulderInnerXCm + 0.4) {
+      const baseAbsX = Math.abs(r * Math.sin(theta))
+      const rowCircMinSh = Math.max(cm(rowHalfW) * 1.06, Math.PI * r * (1 + effZScale) * 0.5)
+      const flaredHalfCircSh = Math.min(rowCircMinSh, Math.max(cm(rowHalfW) * (angleSpan / (Math.PI * 0.5)) * 0.98, cm(rowHalfW) * 1.04))
+      const halfCircSh = startFlare > 0 ? lerp(rowCircMinSh, flaredHalfCircSh, startFlare) : rowCircMinSh
+      const innerTheta = clamp((cm(hint.shoulderInnerXCm) / Math.max(1e-4, halfCircSh)) * angleSpan, 0, Math.PI * 0.5)
+      const innerBaseAbsX = r * Math.sin(innerTheta)
+      const rawDx = xCm - cx
+      const absDxCm = Math.abs(rawDx)
+      const sgnX = rawDx > 1e-4 ? 1 : (rawDx < -1e-4 ? -1 : (splitSide || 1))
+      let seamTargetAbsX
+      if (absDxCm <= hint.shoulderInnerXCm) {
+        let uIn = absDxCm / Math.max(0.35, hint.shoulderInnerXCm)
+        if (hint?.hasOpenLapelGorge) {
+          const gorgeFloor = smoothstep(8.8, 1.5, yCm - minY) * 0.86
+          uIn = Math.max(uIn, gorgeFloor)
+        }
+        seamTargetAbsX = uIn * xNeckSeam
+      } else {
+        seamTargetAbsX = xNeckSeam + Math.max(0, r - xNeckSeam) * clamp((baseAbsX - innerBaseAbsX) / Math.max(0.02, r - innerBaseAbsX), 0, 1)
+      }
+      const absX = lerp(baseAbsX, seamTargetAbsX, shNearSeam)
+      x = sgnX * absX
+      shoulderTheta = Math.asin(clamp(x / Math.max(0.06, r), -1, 1))
+    } else {
+      // Fallback when shoulder edge bounds are unavailable: glide narrow jacket necklines outside xNeckSeam.
+      const cutDropBlend = smoothstep(1.4, 3.2, colTopY - minY)
+      const minSeamTheta = Math.asin(clamp(xNeckSeam / Math.max(0.08, r), 0.12, 0.56))
+      const effAngleMax = Math.abs(theta)
+      const shiftedMag = effAngleMax < 0.50 * Math.PI
+        ? minSeamTheta + (0.50 * Math.PI - minSeamTheta) * (effAngleMax / (0.50 * Math.PI))
+        : effAngleMax
+      shoulderTheta = lerp(theta, Math.sign(theta || 1) * Math.max(effAngleMax, shiftedMag), shNearSeam * cutDropBlend * smoothstep(0.02, 0.08, effAngleMax))
+      x = r * Math.sin(shoulderTheta)
+    }
+    const outNeckX = smoothstep(xNeckSeam * 0.72, xNeckSeam * 0.99, Math.abs(x))
+    // Collared garments keep the lift continuous across center front (no rectangular notch).
+    const notCenterLine = hasCollarGarment ? 1 : smoothstep(0.8, 2.2, Math.abs(xCm - cx))
+    const collarDropLift = Math.min(hasCollarGarment ? 0.062 : 0.044, Math.max(0, colTopY - minY - (hasCollarGarment ? 1.0 : 1.5)) * (hasCollarGarment ? 0.0068 : 0.0055)) * shNearSeam * (notCenterLine + (colIsUpperShoulder > 0.5 ? 0.35 * (1 - notCenterLine) : 0))
+    const shSlope = smoothstep(0.14 * Math.PI, 0.46 * Math.PI, Math.abs(shoulderTheta))
+    const baseShoulderY = worldYBase + collarDropLift - dims.span * 0.014 * shNearSeam * shSlope
+    // Lift the upper shoulder seam onto the sculpted mannequin's anatomical trapezius-to-acromion
+    // crest (+12.0..12.8% span at neck root -> +4.4..5.2% span at outer shoulder) so front/back seams
+    // weld near z ~ 0 strictly outside and above the trapezius envelope.
+    const shFracX = clamp(Math.abs(x) / Math.max(0.10, dims.shoulderHalf), 0, 1)
+    const trapRidgeY = dims.shoulderY + dims.span * lerp(
+      dims.kid ? 0.128 : 0.120,
+      dims.kid ? 0.052 : 0.044,
+      smoothstep(0.36, 0.92, shFracX),
+    )
+    const trapLiftBlend = isLeotardFull ? 0 : (shNearSeam * smoothstep(xNeckSeam * 0.52, xNeckSeam * 0.96, Math.abs(x)))
+    const throatSpan = (hasCollarGarment && hint?.garmentCollarStyle !== 'camp') ? (dims.kid ? 0.072 : 0.064) : (dims.kid ? 0.032 : 0.026)
+    const throatRimLift = isLeotardFull ? 0 : (shNearSeam * (1 - outNeckX) * dims.span * throatSpan)
+    const worldY = lerp(baseShoulderY + throatRimLift, Math.max(baseShoulderY, trapRidgeY - cm(dyFromShoulder) * 0.85), trapLiftBlend)
+    const shArch = onSeamEdge * outNeckX
     const excessRatio = isLooseTorso ? (cm(halfSpanCm) / Math.max(0.14, Math.PI * r * 0.5)) : 1.0
     const waveDrop = isLooseTorso ? smoothstep(dims.hipY + dims.span * 0.16, dims.hipY - dims.span * 0.45, worldYBase) : 0
     const zDrapeWave = excessRatio > 1.35
-      ? (1 + 0.08 * Math.min(1.0, excessRatio - 1.35) * waveDrop * (0.5 - 0.5 * Math.cos(theta * 6.0)))
+      ? (1 + 0.08 * Math.min(1.0, excessRatio - 1.35) * waveDrop * (0.5 - 0.5 * Math.cos(shoulderTheta * 6.0)))
       : 1.0
-    const x = r * Math.sin(theta)
-    const zBase = zSign * r * effZScale * Math.cos(theta) * zDrapeWave
-    // Pull inner top shoulder points (inside neckTheta on high-collar jackets/vests) toward
-    // the neck-ring surface instead of leaving them out at full chest depth.
-    const neckTuck = shNearSeam * shWorldLift * (1 - shOutsideNeck) * notCenterLine
-    const neckGuardZ = zSign * Math.max(dims.neckR * 1.24, Math.sqrt(Math.max(0, Math.pow(dims.neckR * 1.22 + 0.012, 2) - x * x)))
-    const zWithNeckTuck = lerp(zBase, neckGuardZ, neckTuck * 0.92)
-    const z = zWithNeckTuck * lerp(1.0, 0.02, shArch)
+    const zBase = zSign * r * effZScale * Math.cos(shoulderTheta) * zDrapeWave
+    const neckTuck = shNearSeam * (1 - outNeckX) * smoothstep(dims.shoulderY + dims.span * 0.015, dims.shoulderY + dims.span * 0.075, worldY)
+    const neckGuardZ = zSign * Math.max(dims.neckR * 1.26, Math.sqrt(Math.max(0, Math.pow(dims.neckR * 1.24 + 0.014, 2) - x * x)))
+    const zWithNeckTuck = lerp(zBase, neckGuardZ, neckTuck * 0.88)
+    const rawZ = zWithNeckTuck * lerp(1.0, 0.03, shArch)
+    const upperTorsoZone = smoothstep(dims.hipY + dims.span * 0.68, dims.hipY + dims.span * 0.80, worldY)
+    const aboveTrapRidge = smoothstep(trapRidgeY - 0.010, trapRidgeY + 0.002, worldY)
+    const ridgeAllow = shArch * aboveTrapRidge
+    const coneTaper = smoothstep(dims.shoulderY + dims.span * 0.025, dims.shoulderY + dims.span * 0.095, worldY)
+    const siblingScale = 1 + Math.max(0, easeFactor - 1.085) * 0.65
+    const rCap = lerp(radiusAtHeight(dims, worldY) + extraSculpt + 0.014, dims.neckR * 1.28 + 0.010, coneTaper) * siblingScale
+    const xf = clamp(Math.abs(x) / Math.max(0.05, rCap), 0, 0.98)
+    const zCapFloor = rCap * 0.78 * Math.sqrt(Math.max(0, 1 - xf * xf)) + 0.006 * siblingScale
+    const absZSafe = lerp(Math.max(Math.abs(rawZ), zCapFloor * upperTorsoZone), Math.abs(rawZ), ridgeAllow)
+    const z = zSign * absZSafe
     return applySeatedSkirtDrape(x, worldY, z, dims, zSign, pose)
   })
 }
@@ -650,7 +741,8 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
     const rHalfW = Math.max(0.5, 0.5 * (rMaxX - rMinX))
     const s = clamp((xCm - rMidX) / rHalfW, -1, 1)
     // u = 0 at medial edge (fly/seat above crotch, inseam below crotch), u = 1 at lateral outseam
-    const u = clamp(0.5 * (1 + s * side), 0, 1)
+    const effS = hint?.flipU ? -s : s
+    const u = clamp(0.5 * (1 + effS * side), 0, 1)
 
     // Map [minY, crotchY2D] -> [waistWorldY, crotchWorldY] (just below pelvis)
     // and [crotchY2D, maxY] -> [crotchWorldY, ankleWorldY] bounded by the
@@ -686,9 +778,31 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
       crotchWorldY,
       leg.hip[2] + (pose === 'seated' ? Math.max(0, dims.hipY - crotchWorldY) : 0),
     ]
-    const cLeg = uLeg <= 0.52
-      ? lerp3(crotchStart, leg.knee, uLeg / 0.52)
-      : lerp3(leg.knee, leg.ankle, (uLeg - 0.52) / 0.48)
+    const uKnee = 0.52
+    const kneeHalf = 0.10
+    let cLeg, legTan
+    if (uLeg < uKnee - kneeHalf) {
+      cLeg = lerp3(crotchStart, leg.knee, uLeg / uKnee)
+      legTan = thighDir
+    } else if (uLeg <= uKnee + kneeHalf) {
+      const kA = lerp3(crotchStart, leg.knee, (uKnee - kneeHalf) / uKnee)
+      const kB = lerp3(leg.knee, leg.ankle, kneeHalf / (1 - uKnee))
+      const tK = clamp((uLeg - (uKnee - kneeHalf)) / (2 * kneeHalf), 0, 1)
+      const invK = 1 - tK
+      cLeg = [
+        invK * invK * kA[0] + 2 * invK * tK * leg.knee[0] + tK * tK * kB[0],
+        invK * invK * kA[1] + 2 * invK * tK * leg.knee[1] + tK * tK * kB[1],
+        invK * invK * kA[2] + 2 * invK * tK * leg.knee[2] + tK * tK * kB[2],
+      ]
+      legTan = unitVec(
+        2 * invK * (leg.knee[0] - kA[0]) + 2 * tK * (kB[0] - leg.knee[0]),
+        2 * invK * (leg.knee[1] - kA[1]) + 2 * tK * (kB[1] - leg.knee[1]),
+        2 * invK * (leg.knee[2] - kA[2]) + 2 * tK * (kB[2] - leg.knee[2]),
+      )
+    } else {
+      cLeg = lerp3(leg.knee, leg.ankle, (uLeg - uKnee) / (1 - uKnee))
+      legTan = calfDir
+    }
 
     const rLeg = isSecondSkin
       ? lerp(dims.thighR * 0.96, dims.thighR * 0.56, Math.min(1, uLeg)) * easeFactor
@@ -697,12 +811,12 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
         : lerp(dims.thighR * 1.12, dims.thighR * 0.78, Math.min(1, uLeg)) * easeFactor)
     const thighTaper = smoothstep(0.0, 0.28, uLeg)
     const rzLeg = isSecondSkin
-      ? lerp(rzPelvis, rLeg * 1.03 + 0.002, thighTaper)
-      : lerp(rzPelvis, rLeg * 1.08 + 0.006, thighTaper)
+      ? lerp(rzPelvis, rLeg * 1.03 + 0.004, thighTaper)
+      : lerp(rzPelvis, rLeg * 1.08 + 0.008, thighTaper)
     const hipAbsX = Math.abs(cLeg[0] - joints.pelvisPos[0])
     const rxLateral = isSecondSkin
-      ? lerp(Math.max(rLeg, rxPelvis - hipAbsX), rLeg * 1.02, thighTaper)
-      : lerp(Math.max(rLeg, rxPelvis - hipAbsX), rLeg * 1.06, thighTaper)
+      ? lerp(Math.max(rLeg, rxPelvis - hipAbsX), rLeg * 1.02 + 0.002, thighTaper)
+      : lerp(Math.max(rLeg, rxPelvis - hipAbsX), rLeg * 1.06 + 0.004, thighTaper)
     const inseamForkBlend = smoothstep(0.0, 0.16, uLeg)
     const rxMedial = lerp(Math.max(0.012, hipAbsX - 0.008), Math.min(rxLateral * 0.94, Math.max(0.015, hipAbsX - 0.007)), thighTaper * inseamForkBlend)
 
@@ -721,26 +835,19 @@ export function placeLegPanel(positions2D, dims, { side, zSign, easeFactor = 1.1
     const centerY = isRise ? baseWorldY : cLeg[1]
     const centerZ = lerp(joints.pelvisPos[2], cLeg[2], legBlend)
     const rxPos = lerp(rxPelvis, rxLateral, legBlend)
-    const kneeBlend = smoothstep(0.38, 0.66, uLeg)
-    const segOut = unitVec(
-      lerp(thighOut[0], calfOut[0], kneeBlend),
-      lerp(thighOut[1], calfOut[1], kneeBlend),
-      lerp(thighOut[2], calfOut[2], kneeBlend),
-    )
-    const segFront = unitVec(
-      lerp(thighFront[0], calfFront[0], kneeBlend),
-      lerp(thighFront[1], calfFront[1], kneeBlend),
-      lerp(thighFront[2], calfFront[2], kneeBlend),
-    )
+    const kneeBlend = smoothstep(uKnee - kneeHalf, uKnee + kneeHalf, uLeg)
+    const rawSegOut = lerp3(transportVec(thighOut, thighDir, legTan), transportVec(calfOut, calfDir, legTan), kneeBlend)
+    const rawSegFront = lerp3(transportVec(thighFront, thighDir, legTan), transportVec(calfFront, calfDir, legTan), kneeBlend)
+    const segBasis = orthonormalPerpBasis(legTan, rawSegOut, rawSegFront)
     const axisOut = unitVec(
-      lerp(1, segOut[0], legBlend),
-      lerp(0, segOut[1], legBlend),
-      lerp(0, segOut[2], legBlend),
+      lerp(1, segBasis.out[0], legBlend),
+      lerp(0, segBasis.out[1], legBlend),
+      lerp(0, segBasis.out[2], legBlend),
     )
     const axisFront = unitVec(
-      lerp(0, segFront[0], legBlend),
-      lerp(0, segFront[1], legBlend),
-      lerp(1, segFront[2], legBlend),
+      lerp(0, segBasis.front[0], legBlend),
+      lerp(0, segBasis.front[1], legBlend),
+      lerp(1, segBasis.front[2], legBlend),
     )
     const offLat = side * (sinT >= 0 ? rxPos * sinT : rxMedial * sinT)
     const offFront = zSign * lerp(rzPelvis, rzLeg, legBlend) * cosT
@@ -817,48 +924,63 @@ export function placeSleeve(positions2D, dims, side /* -1 = left, +1 = right */,
     front: transportVec(upperBasis.front, upperDir, foreDir),
   }
 
-  const wristEndR = Math.max(dims.upperR * 0.64, (arm.wristR || dims.upperR * 0.52) * 1.18)
+  const elbowBlendSpan = Math.min(upperSegLen * 0.22, foreSegLen * 0.22)
+  const wristEndR = Math.max(dims.upperR * 0.68, (arm.wristR || dims.upperR * 0.52) * 1.22)
 
   return positions2D.map(([xCm, yCm]) => {
     const alongArm = cm(yCm - minY + (capOffsetCm || 0))
     const t = clamp(alongArm / Math.max(dims.armLen, 0.2), 0, 1.15)
-    const radius = fitTier === 'second-skin'
-      ? (lerp(dims.upperR * 1.07, wristEndR, Math.min(1, t)) * easeFactor + 0.0035)
+    const minArmR = lerp(dims.upperR * 1.08, wristEndR, Math.min(1, t)) + 0.009
+    const baseRadius = fitTier === 'second-skin'
+      ? (lerp(dims.upperR * 1.08, wristEndR, Math.min(1, t)) * easeFactor + 0.006)
       : (fitTier === 'fitted'
-        ? (lerp(dims.upperR * 1.10, Math.max(dims.upperR * 0.68, wristEndR * 1.04), Math.min(1, t)) * easeFactor + 0.004)
-        : (lerp(dims.upperR * 1.16, Math.max(dims.upperR * 0.74, wristEndR * 1.08), Math.min(1, t)) * easeFactor + 0.005))
+        ? (lerp(dims.upperR * 1.12, Math.max(dims.upperR * 0.70, wristEndR * 1.04), Math.min(1, t)) * easeFactor + 0.007)
+        : (lerp(dims.upperR * 1.18, Math.max(dims.upperR * 0.76, wristEndR * 1.08), Math.min(1, t)) * easeFactor + 0.008))
 
-    let center, out, front
-    if (alongArm <= upperSegLen) {
+    let center, out, front, elbowCushion = 0
+    if (alongArm < upperSegLen - elbowBlendSpan) {
       const u = alongArm / upperSegLen
       center = lerp3(capRoot, arm.elbow, u)
-      const elbowBlend = smoothstep(0.75, 1.0, u) * 0.5
-      out = unitVec(
-        lerp(upperBasis.out[0], foreBasis.out[0], elbowBlend),
-        lerp(upperBasis.out[1], foreBasis.out[1], elbowBlend),
-        lerp(upperBasis.out[2], foreBasis.out[2], elbowBlend),
+      const ortho = orthonormalPerpBasis(upperDir, upperBasis.out, upperBasis.front)
+      out = ortho.out
+      front = ortho.front
+    } else if (alongArm <= upperSegLen + elbowBlendSpan) {
+      const pA = lerp3(arm.elbow, capRoot, elbowBlendSpan / upperSegLen)
+      const pB = lerp3(arm.elbow, arm.wrist, elbowBlendSpan / foreSegLen)
+      const tBlend = clamp((alongArm - (upperSegLen - elbowBlendSpan)) / Math.max(1e-6, 2 * elbowBlendSpan), 0, 1)
+      const invB = 1 - tBlend
+      center = [
+        invB * invB * pA[0] + 2 * invB * tBlend * arm.elbow[0] + tBlend * tBlend * pB[0],
+        invB * invB * pA[1] + 2 * invB * tBlend * arm.elbow[1] + tBlend * tBlend * pB[1],
+        invB * invB * pA[2] + 2 * invB * tBlend * arm.elbow[2] + tBlend * tBlend * pB[2],
+      ]
+      const tanDir = unitVec(
+        2 * invB * (arm.elbow[0] - pA[0]) + 2 * tBlend * (pB[0] - arm.elbow[0]),
+        2 * invB * (arm.elbow[1] - pA[1]) + 2 * tBlend * (pB[1] - arm.elbow[1]),
+        2 * invB * (arm.elbow[2] - pA[2]) + 2 * tBlend * (pB[2] - arm.elbow[2]),
       )
-      front = unitVec(
-        lerp(upperBasis.front[0], foreBasis.front[0], elbowBlend),
-        lerp(upperBasis.front[1], foreBasis.front[1], elbowBlend),
-        lerp(upperBasis.front[2], foreBasis.front[2], elbowBlend),
+      const trUpOut = transportVec(upperBasis.out, upperDir, tanDir)
+      const trUpFront = transportVec(upperBasis.front, upperDir, tanDir)
+      const trFoOut = transportVec(foreBasis.out, foreDir, tanDir)
+      const trFoFront = transportVec(foreBasis.front, foreDir, tanDir)
+      const elbowAlpha = smoothstep(0, 1, tBlend)
+      const ortho = orthonormalPerpBasis(
+        tanDir,
+        lerp3(trUpOut, trFoOut, elbowAlpha),
+        lerp3(trUpFront, trFoFront, elbowAlpha),
       )
+      out = ortho.out
+      front = ortho.front
+      elbowCushion = 0.008 * Math.sin(Math.PI * tBlend)
     } else {
       const fDist = alongArm - upperSegLen
       const u = fDist / foreSegLen
       center = lerp3(arm.elbow, arm.wrist, u)
-      const elbowBlend = 0.5 + 0.5 * smoothstep(0.0, 0.25, u)
-      out = unitVec(
-        lerp(upperBasis.out[0], foreBasis.out[0], elbowBlend),
-        lerp(upperBasis.out[1], foreBasis.out[1], elbowBlend),
-        lerp(upperBasis.out[2], foreBasis.out[2], elbowBlend),
-      )
-      front = unitVec(
-        lerp(upperBasis.front[0], foreBasis.front[0], elbowBlend),
-        lerp(upperBasis.front[1], foreBasis.front[1], elbowBlend),
-        lerp(upperBasis.front[2], foreBasis.front[2], elbowBlend),
-      )
+      const ortho = orthonormalPerpBasis(foreDir, foreBasis.out, foreBasis.front)
+      out = ortho.out
+      front = ortho.front
     }
+    const radius = Math.max(minArmR, baseRadius) + elbowCushion
 
     const s = clamp((xCm - cx) / halfW, -1, 1)
     let alpha = s * Math.PI * 0.96
@@ -972,7 +1094,113 @@ const bboxCenterX = (positions2D) => {
   return (minX + maxX) / 2
 }
 
-export function placeAttachNeck(positions2D, dims, side = 0, neckKind = null, hint = null) {
+function collarSurfaceFloorR(dims, worldY, zScale, torsoEase = 1.13) {
+  const neckCylR = (dims.neckR * 1.24) / Math.max(0.75, Math.min(1, zScale))
+  const flareT = smoothstep(dims.shoulderY + dims.span * 0.095, dims.shoulderY + dims.span * 0.020, worldY)
+  const bodyEase = Math.max(1.18, torsoEase + 0.055)
+  const chestConeR = radiusAtHeight(dims, worldY) * bodyEase
+  const bustLift = (dims.female && !dims.kid)
+    ? dims.chestR * 0.07 * Math.exp(-Math.pow((worldY - (dims.hipY + dims.span * 0.70)) / (dims.span * 0.15), 2))
+    : 0
+  return Math.max(neckCylR, lerp(neckCylR, chestConeR + bustLift, flareT))
+}
+
+// Outer sagittal |z| of the upper torso panels (mirrors placeTorsoPanel's zCapFloor) so collars,
+// stands, lapels and plackets can be placed strictly proud of the front/back chest panels.
+function upperTorsoOuterZ(dims, worldY, x, torsoEase = 1.085) {
+  const extraSculpt = (!dims.kid && !dims.female) ? dims.chestR * 0.05 : (dims.female && !dims.kid ? dims.chestR * 0.04 : 0)
+  const upperTorsoZone = smoothstep(dims.hipY + dims.span * 0.68, dims.hipY + dims.span * 0.80, worldY)
+  const coneTaper = smoothstep(dims.shoulderY + dims.span * 0.035, dims.shoulderY + dims.span * 0.105, worldY)
+  const siblingScale = 1 + Math.max(0, torsoEase - 1.085) * 0.65
+  const rCap = lerp(radiusAtHeight(dims, worldY) + extraSculpt + 0.014, dims.neckR * 1.28 + 0.010, coneTaper) * siblingScale
+  const xf = clamp(Math.abs(x) / Math.max(0.05, rCap), 0, 0.98)
+  const zCapFloor = rCap * 0.78 * Math.sqrt(Math.max(0, 1 - xf * xf)) + 0.006 * siblingScale
+  return zCapFloor * upperTorsoZone
+}
+
+function collarSagittalZ(dims, worldY, x, cosPhi, torsoZScale, extraClearance = 0.006, torsoEase = 1.13) {
+  const neckZ = dims.neckR * 1.25
+  const flareT = smoothstep(dims.shoulderY + dims.span * 0.095, dims.shoulderY + dims.span * 0.025, worldY)
+  const bodyEase = Math.max(1.15, torsoEase + 0.028)
+  const bustLift = (cosPhi > 0 && dims.female && !dims.kid)
+    ? dims.chestR * 0.07 * Math.exp(-Math.pow((worldY - (dims.hipY + dims.span * 0.70)) / (dims.span * 0.15), 2))
+    : 0
+  const extraSculpt = (!dims.kid && !dims.female) ? dims.chestR * 0.05 : (dims.female && !dims.kid ? dims.chestR * 0.04 : 0)
+  const rTorso = Math.max(radiusAtHeight(dims, worldY) * bodyEase + bustLift, radiusAtHeight(dims, worldY) + extraSculpt + 0.014)
+  const xFrac = clamp(Math.abs(x) / Math.max(0.06, rTorso), 0, 0.95)
+  const zTorso = Math.max(
+    rTorso * torsoZScale * Math.sqrt(Math.max(0.06, 1 - xFrac * xFrac)),
+    upperTorsoOuterZ(dims, worldY, x, torsoEase),
+  )
+  return lerp(neckZ, Math.max(neckZ, zTorso), flareT) + extraClearance
+}
+
+function placeUnfoldedShawlCollar(positions2D, dims, minX, maxX, minY, maxY, torsoZScale, torsoEase = 1.13) {
+  const width = Math.max(1e-4, maxX - minX)
+  const height = Math.max(1e-4, maxY - minY)
+  const halfW = Math.max(1e-4, 0.5 * width)
+  const yOrigin = maxY + Math.max(1.8, height * 0.10)
+  const ySpan = Math.max(1.0, yOrigin - minY)
+
+  // Star-convex origin strictly below maxY in the front V-opening guarantees ny > 0
+  // everywhere so inner neck vs outer leaf separate cleanly without midpoint reversal.
+  const polar = positions2D.map(([xCm, yCm]) => {
+    const nx = (xCm / halfW) * 1.25
+    const ny = (yOrigin - yCm) / ySpan
+    const theta2D = Math.atan2(nx, ny)
+    const r2D = Math.hypot(nx, ny)
+    return { xCm, yCm, theta2D, r2D }
+  })
+  const maxAbsTheta = Math.max(0.4, ...polar.map((p) => Math.abs(p.theta2D)))
+
+  const BINS = 16
+  const binMin = new Float32Array(BINS).fill(Infinity)
+  const binMax = new Float32Array(BINS).fill(-Infinity)
+  for (const p of polar) {
+    const arc = clamp(Math.abs(p.theta2D) / maxAbsTheta, 0, 1)
+    const b = clamp(Math.floor(arc * (BINS - 1)), 0, BINS - 1)
+    if (p.r2D < binMin[b]) binMin[b] = p.r2D
+    if (p.r2D > binMax[b]) binMax[b] = p.r2D
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    for (let b = 0; b < BINS; b++) {
+      if (!Number.isFinite(binMin[b])) binMin[b] = b > 0 && Number.isFinite(binMin[b - 1]) ? binMin[b - 1] : 0.25
+      if (!Number.isFinite(binMax[b])) binMax[b] = b > 0 && Number.isFinite(binMax[b - 1]) ? binMax[b - 1] : 1.0
+    }
+  }
+
+  const torsoTopY = dims.shoulderY + dims.span * (dims.kid ? 0.036 : 0.024)
+  return polar.map((p) => {
+    const s = p.xCm < -1e-4 ? -1 : (p.xCm > 1e-4 ? 1 : 0)
+    const arcT = clamp(Math.abs(p.theta2D) / maxAbsTheta, 0, 1)
+    const bF = arcT * (BINS - 1)
+    const b0 = Math.floor(bF), b1 = Math.min(BINS - 1, b0 + 1), bf = bF - b0
+    const rLo = lerp(binMin[b0], binMin[b1], bf)
+    const rHi = Math.max(rLo + 0.08, lerp(binMax[b0], binMax[b1], bf))
+    const uRad = clamp((p.r2D - rLo) / (rHi - rLo), 0, 1)
+    const vLeaf = 1 - uRad
+
+    // Wrap monotonically from center-back (PI) cleanly around both neck sides to front lapel gorge (±0.15*PI)
+    const phi = Math.PI - s * lerp(0.0, 0.85 * Math.PI, arcT)
+    const cosPhi = Math.cos(phi)
+    const crestY = dims.shoulderY + dims.span * (dims.kid ? 0.124 : 0.116)
+    const sideLeafY = dims.shoulderY + dims.span * (dims.kid ? 0.088 : 0.078)
+    const frontDrop = dims.span * lerp(0.0, 0.185, smoothstep(0.48, 1.0, arcT))
+    const worldY = lerp(crestY, sideLeafY, vLeaf) - frontDrop
+
+    const effZScale = lerp(0.95, torsoZScale, Math.max(vLeaf * 0.65, smoothstep(0.45, 1.0, arcT)))
+    const rRing = lerp(dims.neckR * 1.24 + 0.005, Math.min(0.122, dims.neckR * 1.68 + 0.008), vLeaf)
+    const x = rRing * Math.sin(phi)
+    const zRing = rRing * effZScale * cosPhi
+    const zBlend = smoothstep(0.08, 0.35, Math.abs(cosPhi))
+    const minAbsZ = collarSagittalZ(dims, worldY, x, cosPhi, torsoZScale, 0.015 + 0.006 * vLeaf, torsoEase)
+    const zMag = lerp(Math.abs(zRing), Math.max(Math.abs(zRing), minAbsZ), zBlend)
+    const z = (cosPhi >= 0 ? 1 : -1) * zMag
+    return [x, worldY, z]
+  })
+}
+
+export function placeAttachNeck(positions2D, dims, side = 0, neckKind = null, hint = null, torsoEase = 1.13) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
   for (const [x, y] of positions2D) {
     if (x < minX) minX = x; if (x > maxX) maxX = x
@@ -980,100 +1208,268 @@ export function placeAttachNeck(positions2D, dims, side = 0, neckKind = null, hi
   }
   const width = Math.max(1e-4, maxX - minX)
   const height = Math.max(1e-4, maxY - minY)
-  const topWorldY = dims.shoulderY + dims.span * 0.016
-  const yNeckBase = dims.shoulderY - dims.span * 0.020
-  const yChestSlope = dims.shoulderY - dims.span * 0.18
   const torsoZScale = dims.female ? 0.80 : 0.82
   const cx = 0.5 * (minX + maxX)
 
-  // Vertical lapel/placket facings drape cleanly along the front opening border
-  if (neckKind === 'lapel-facing' || neckKind === 'placket-facing') {
+  // Shoulder epaulettes sit cleanly atop bilateral R/L shoulder crests
+  if (neckKind === 'epaulette') {
     const s = side === 0 ? 1 : side
-    const isWideFacing = neckKind === 'lapel-facing' && width > 22
+    const isLongX = width >= height
     return positions2D.map(([xCm, yCm]) => {
-      const worldY = (dims.shoulderY - dims.span * 0.045) - cm(yCm - minY) * 0.68
-      const isPlacket = neckKind === 'placket-facing'
-      const torsoR = radiusAtHeight(dims, worldY) * (isPlacket ? 1.135 : (isWideFacing ? 1.045 : 1.055)) + (isPlacket ? 0.005 : 0)
-      const u = s > 0 ? clamp((xCm - minX) / width, 0, 1) : clamp((maxX - xCm) / width, 0, 1)
-      const phi = s * (isPlacket
-        ? lerp(0.01 * Math.PI, 0.075 * Math.PI, u)
-        : (isWideFacing ? lerp(0.01 * Math.PI, 0.14 * Math.PI, u) : lerp(0.03 * Math.PI, 0.16 * Math.PI, u)))
-      const rOut = Math.max(dims.neckR * 1.30 / torsoZScale, torsoR)
-      return [rOut * Math.sin(phi), worldY, rOut * torsoZScale * Math.cos(phi)]
-    })
-  }
-  if (neckKind === 'yoke' && side === 0) {
-    const thetaBase = hint?.isFrontYoke ? 0 : Math.PI
-    return positions2D.map(([xCm, yCm]) => {
-      const worldY = (dims.shoulderY + dims.span * 0.010) - cm(yCm - minY) * 0.82
-      const u = clamp((xCm - cx) / Math.max(1e-4, 0.5 * width), -1, 1)
-      const phi = thetaBase + u * 0.42 * Math.PI
-      const rOut = Math.max(dims.neckR * 1.35 / torsoZScale, radiusAtHeight(dims, worldY) * 1.145 + 0.006)
-      return [rOut * Math.sin(phi), worldY, rOut * torsoZScale * Math.cos(phi)]
+      const uX = clamp((xCm - minX) / Math.max(1e-4, width), 0, 1)
+      const uY = clamp((yCm - minY) / Math.max(1e-4, height), 0, 1)
+      const uLong = isLongX ? (s > 0 ? uX : 1 - uX) : uY
+      const vShort = isLongX ? (uY - 0.5) : (uX - 0.5)
+      const spanShoulder = Math.max(0.04, dims.shoulderHalf - dims.neckR * 1.15)
+      const x = s * (dims.neckR * 1.12 + uLong * spanShoulder * 0.92)
+      const worldY = dims.shoulderY + dims.span * lerp(dims.kid ? 0.128 : 0.120, dims.kid ? 0.054 : 0.046, uLong) + 0.008
+      const z = vShort * cm(isLongX ? height : width) * 0.95
+      return [x, worldY, z]
     })
   }
 
-  // Tall notched / shawl blazer collars (`shawlCollar` / `undercollar` >= 12x12cm):
-  // fold softly outward and downward onto the upper chest collar line rather than
-  // standing straight up like a rigid cylinder around the neck.
-  if (height > width * 1.35 || (neckKind === 'collar' && height > 12 && width > 12)) {
-    const isTallStrip = height > width * 1.35
-    const isOnePieceBackCollar = !isTallStrip || side === 0
+  // Center-front plackets, wide symmetric chest facings, and paired bilateral notched/peaked lapels
+  if (neckKind === 'lapel-facing' || neckKind === 'placket-facing') {
+    const isCenteredPlacket = neckKind === 'placket-facing' || (side === 0 && width <= 6.2)
+    const isCenteredWideFacing = neckKind === 'lapel-facing' && side === 0 && width > 6.2
+    const topStartY = dims.shoulderY + dims.span * (isCenteredPlacket ? 0.034 : 0.028)
+    const vertScale = height <= 10 ? 0.65 : 0.72
+    const bodyEase = Math.max(1.18, torsoEase + 0.055)
+    if (isCenteredPlacket || isCenteredWideFacing) {
+      return positions2D.map(([xCm, yCm]) => {
+        const uC = clamp((xCm - cx) / Math.max(1e-4, 0.5 * width), -1, 1)
+        const vDown = clamp((yCm - minY) / height, 0, 1)
+        const worldY = topStartY - cm(yCm - minY) * vertScale
+        const torsoR = Math.max(
+          collarSurfaceFloorR(dims, worldY, torsoZScale, torsoEase),
+          radiusAtHeight(dims, worldY) * (isCenteredPlacket ? bodyEase : bodyEase + 0.015),
+        ) + 0.009
+        const halfPhi = isCenteredPlacket
+          ? clamp(cm(0.5 * width) / Math.max(0.08, torsoR * torsoZScale), 0.015 * Math.PI, 0.052 * Math.PI)
+          : (height <= 10 ? 0.42 * Math.PI : lerp(0.24 * Math.PI, 0.14 * Math.PI, vDown))
+        const phi = uC * halfPhi
+        const xPl = torsoR * Math.sin(phi)
+        const zPl = Math.max(torsoR * torsoZScale * Math.cos(phi), upperTorsoOuterZ(dims, worldY, xPl, torsoEase) + (isCenteredPlacket ? 0.007 : 0.010))
+        return [xPl, worldY, zPl]
+      })
+    }
     const s = side === 0 ? 1 : side
     return positions2D.map(([xCm, yCm]) => {
-      const uY = clamp((yCm - minY) / height, 0, 1)
-      const uX = clamp((xCm - minX) / width, 0, 1)
-      const uArc = isTallStrip ? uY : uX
-      const vBand = isTallStrip ? uX : uY
-      const worldY = isOnePieceBackCollar
-        ? lerp(dims.shoulderY + dims.span * 0.040, dims.shoulderY + dims.span * 0.004, vBand)
-        : lerp(dims.shoulderY + dims.span * 0.012, dims.shoulderY - Math.min(cm(height) * 0.62, dims.span * 0.40), uArc)
-      const phi = isOnePieceBackCollar
-        ? (Math.PI + lerp(-0.68 * Math.PI, 0.68 * Math.PI, uArc))
-        : (s * lerp(Math.PI, 0.20 * Math.PI, uArc))
-      const torsoR = isOnePieceBackCollar
-        ? lerp(dims.neckR * 1.34, dims.neckR * 1.56, vBand)
-        : Math.max(dims.neckR * 1.38, radiusAtHeight(dims, worldY) * lerp(0.92, 1.16, uArc))
-      const rOut = Math.max(dims.neckR * 1.34, torsoR + vBand * 0.005)
-      const effZScale = isOnePieceBackCollar ? lerp(0.90, torsoZScale, vBand) : lerp(0.92, torsoZScale, uArc)
+      const worldY = topStartY - cm(yCm - minY) * vertScale
+      const torsoR = Math.max(
+        collarSurfaceFloorR(dims, worldY, torsoZScale, torsoEase),
+        radiusAtHeight(dims, worldY) * (bodyEase + 0.018),
+      ) + 0.009
+      const vDown = clamp((yCm - minY) / height, 0, 1)
+      const uWidth = s > 0 ? clamp((xCm - minX) / width, 0, 1) : clamp((maxX - xCm) / width, 0, 1)
+      const phiInner = lerp(0.115 * Math.PI, 0.022 * Math.PI, smoothstep(0.0, 0.85, vDown))
+      const maxLapelSpan = clamp(cm(width) * 0.92 / Math.max(0.10, torsoR), 0.06 * Math.PI, 0.22 * Math.PI)
+      const phi = s * (phiInner + uWidth * maxLapelSpan)
+      const lapelRoll = 0.004 * Math.sin(uWidth * Math.PI)
+      const rOut = torsoR + lapelRoll
+      const xLap = rOut * Math.sin(phi)
+      const zLap = Math.max(rOut * torsoZScale * Math.cos(phi), upperTorsoOuterZ(dims, worldY, xLap, torsoEase) + 0.011)
+      return [xLap, worldY, zLap]
+    })
+  }
+  if (neckKind === 'yoke' && side === 0) {
+    const zSignYoke = hint?.isFrontYoke ? 1 : -1
+    return positions2D.map(([xCm, yCm]) => {
+      const worldY = hint?.isLeotardYoke
+        ? (dims.shoulderY - cm(yCm - minY) * 0.85)
+        : ((dims.shoulderY + dims.span * (dims.kid ? 0.092 : 0.084)) - cm(yCm - minY) * 0.82)
+      const u = clamp((xCm - cx) / Math.max(1e-4, 0.5 * width), -1, 1)
+      const phi = u * 0.42 * Math.PI
+      const rOut = Math.max(dims.neckR * 1.35 / torsoZScale, radiusAtHeight(dims, worldY) * 1.145 + 0.006)
+      const xY = rOut * Math.sin(phi)
+      const zMagY = Math.max(rOut * torsoZScale * Math.cos(phi), upperTorsoOuterZ(dims, worldY, xY, torsoEase) + 0.005)
+      return [xY, worldY, zSignYoke * zMagY]
+    })
+  }
+
+  // Preserve original neck/shoulder draping for hoods, capes, cape overlays, and neckline bindings
+  if (neckKind === 'hood' || neckKind === 'cape' || neckKind === 'cape-overlay' || neckKind === 'other') {
+    if (height > width * 1.35) {
+      const isOnePieceBack = side === 0
+      const s = side === 0 ? 1 : side
+      return positions2D.map(([xCm, yCm]) => {
+        const uY = clamp((yCm - minY) / height, 0, 1)
+        const uX = clamp((xCm - minX) / width, 0, 1)
+        const edgeDist = Math.abs(uY - 0.5) * 2
+        const frontDrop = dims.span * 0.022 * smoothstep(0.35, 1.0, edgeDist)
+        const worldY = isOnePieceBack
+          ? lerp(dims.shoulderY + dims.span * 0.036, dims.shoulderY + dims.span * 0.002, uX) - frontDrop
+          : lerp(dims.shoulderY + dims.span * 0.012, dims.shoulderY - Math.min(cm(height) * 0.62, dims.span * 0.40), uY)
+        const phi = isOnePieceBack
+          ? (Math.PI + lerp(-0.78 * Math.PI, 0.78 * Math.PI, uY))
+          : (s * lerp(Math.PI, 0.20 * Math.PI, uY))
+        const torsoR = isOnePieceBack
+          ? lerp(dims.neckR * 1.34, dims.neckR * 1.56, uX)
+          : Math.max(dims.neckR * 1.38, radiusAtHeight(dims, worldY) * lerp(0.92, 1.16, uY))
+        const rOut = Math.max(dims.neckR * 1.34, torsoR + uX * 0.005)
+        const effZScale = isOnePieceBack ? lerp(0.90, torsoZScale, uX) : lerp(0.92, torsoZScale, uY)
+        return [rOut * Math.sin(phi), worldY, rOut * effZScale * Math.cos(phi)]
+      })
+    }
+    const yNeckBase = dims.shoulderY - dims.span * 0.020
+    const yChestSlope = dims.shoulderY - dims.span * 0.18
+    const collarTopY = dims.shoulderY + dims.span * 0.036
+    const thetaCenter = side !== 0 ? side * Math.PI * 0.45 : Math.PI
+    return positions2D.map(([xCm, yCm]) => {
+      const worldY = collarTopY - cm(yCm - minY) * 0.56
+      let r
+      let effZScale
+      if (worldY >= yNeckBase) {
+        const tNeck = clamp((collarTopY - worldY) / Math.max(1e-6, collarTopY - yNeckBase), 0, 1)
+        r = lerp(dims.neckR * 1.34, dims.neckR * 1.38, tNeck)
+        effZScale = lerp(0.96, 0.90, tNeck)
+      } else {
+        const tSlope = clamp((yNeckBase - worldY) / Math.max(1e-6, yNeckBase - yChestSlope), 0, 1)
+        const bustLift = (dims.female && !dims.kid)
+          ? dims.chestR * 0.07 * Math.exp(-Math.pow((worldY - (dims.hipY + dims.span * 0.70)) / (dims.span * 0.15), 2))
+          : 0
+        const torsoR = radiusAtHeight(dims, worldY) * 1.16 + bustLift
+        r = lerp(dims.neckR * 1.38, torsoR, tSlope)
+        effZScale = lerp(0.90, torsoZScale, tSlope)
+      }
+      const rEff = r * (1 + effZScale) * 0.5
+      const deltaPhi = clamp(cm(xCm - cx) / Math.max(0.05, rEff), -Math.PI * 0.92, Math.PI * 0.92)
+      const phi = thetaCenter + deltaPhi
+      const minR = (dims.neckR * 1.30) / Math.min(1, effZScale)
+      const vLeaf = clamp((yCm - minY) / Math.max(2, height), 0, 1)
+      const rOut = Math.max(minR, r + 0.004 * (Math.abs(deltaPhi) / Math.PI) + 0.012 * vLeaf)
       return [rOut * Math.sin(phi), worldY, rOut * effZScale * Math.cos(phi)]
     })
   }
 
-  // Standard collars & neckbands: wrap from back of neck (`phi = PI`) symmetrically toward front throat
+  // Horseshoe notched/shawl/undercollar pieces unfolded across center-back
+  if ((neckKind === 'collar' || neckKind === 'undercollar') && (hint?.isUnfoldedShawlCollar || neckKind === 'undercollar' || height > width * 1.35 || (height > 12 && width > 12))) {
+    return placeUnfoldedShawlCollar(positions2D, dims, minX, maxX, minY, maxY, torsoZScale, torsoEase)
+  }
+
+  // Upright standing bands: mandarin/nehru/thobe stands, shirt collar stands, bomber rib bands
   const isStandingBand = (neckKind === 'collar-stand' || neckKind === 'collar-band') && height <= 10
-  const standTopY = dims.shoulderY + dims.span * 0.038
-  const collarTopY = isStandingBand ? topWorldY : (dims.shoulderY + dims.span * 0.036)
+  if (isStandingBand) {
+    const standH = clamp(cm(height) * 0.92, 0.038, 0.052)
+    const isBandStyle = neckKind === 'collar-band'
+    const wrapBand = isBandStyle ? 1.012 * Math.PI : 1.028 * Math.PI
+    return positions2D.map(([xCm, yCm]) => {
+      const uX = clamp((xCm - cx) / Math.max(1e-4, 0.5 * width), -1, 1)
+      const vRaw = clamp((yCm - minY) / height, 0, 1)
+      const vUp = hint?.neckAtMinY ? vRaw : (1 - vRaw)
+      const phi = Math.PI - uX * wrapBand
+      const cosPhi = Math.cos(phi)
+      const frontW = Math.max(0, cosPhi)
+      const frontCurve = Math.pow(frontW, 0.48)
+      const frontSpanBand = isBandStyle ? (dims.kid ? 0.004 : 0.000) : (dims.kid ? 0.002 : 0.000)
+      const baseY = lerp(
+        dims.shoulderY + dims.span * (dims.kid ? 0.098 : 0.090),
+        dims.shoulderY + dims.span * frontSpanBand,
+        frontCurve,
+      )
+      const worldY = baseY + standH * vUp
+      const effZScale = lerp(0.92, 0.96, vUp)
+      const bandR = dims.neckR * lerp(1.28, 1.22, vUp) + 0.005 * (1 - vUp)
+      const x = bandR * Math.sin(phi)
+      const zRing = bandR * effZScale * cosPhi
+      const zFloor = collarSagittalZ(dims, worldY, x, cosPhi, torsoZScale, 0.012 * (1 - vUp * 0.35), torsoEase)
+      const zBlend = smoothstep(0.06, 0.30, Math.abs(cosPhi))
+      const zMag = lerp(Math.abs(zRing), Math.max(Math.abs(zRing), zFloor), zBlend)
+      const cfTabOverlap = uX > 0.65 ? (isBandStyle ? 0.0012 : 0.0018) * smoothstep(0.65, 1.0, uX) : 0
+      return [x, worldY, (cosPhi >= 0 ? 1 : -1) * (zMag + cfTabOverlap)]
+    })
+  }
+
+  // Turned-down shirt, polo, camp, sailor & Peter-Pan collars:
+  // inner stand roll rises at neck crest then folds outward and downward onto shoulders & chest
+  const cStyle = hint?.collarStyleHint || 'pointed'
+  const standRise = cStyle === 'peter-pan'
+    ? dims.span * 0.026
+    : (cStyle === 'camp' ? dims.span * 0.036 : (cStyle === 'sailor' ? dims.span * 0.038 : dims.span * (hint?.hasCollarStand ? 0.052 : 0.046)))
+  const vRoll = cStyle === 'peter-pan' ? 0.14 : 0.20
+  const rRollStand = dims.neckR * 1.25 + (hint?.hasCollarStand ? 0.007 : 0.005)
+  const rLeafMax = Math.min(0.128, dims.neckR * (cStyle === 'sailor' ? 2.02 : (cStyle === 'peter-pan' ? 1.82 : 1.76)) + 0.008)
   const thetaCenter = side !== 0 ? side * Math.PI * 0.45 : Math.PI
-  return positions2D.map(([xCm, yCm]) => {
-    const worldY = isStandingBand
-      ? standTopY - cm(yCm - minY) * 0.65
-      : collarTopY - cm(yCm - minY) * 0.56
-    let r
-    let effZScale
-    if (isStandingBand) {
-      r = dims.neckR * 1.32
-      effZScale = 0.94
-    } else if (worldY >= yNeckBase) {
-      const tNeck = clamp((collarTopY - worldY) / Math.max(1e-6, collarTopY - yNeckBase), 0, 1)
-      r = lerp(dims.neckR * 1.34, dims.neckR * 1.38, tNeck)
-      effZScale = lerp(0.96, 0.90, tNeck)
-    } else {
-      const tSlope = clamp((yNeckBase - worldY) / Math.max(1e-6, yNeckBase - yChestSlope), 0, 1)
-      const bustLift = (dims.female && !dims.kid)
-        ? dims.chestR * 0.07 * Math.exp(-Math.pow((worldY - (dims.hipY + dims.span * 0.70)) / (dims.span * 0.15), 2))
-        : 0
-      const torsoR = radiusAtHeight(dims, worldY) * 1.16 + bustLift
-      r = lerp(dims.neckR * 1.38, torsoR, tSlope)
-      effZScale = lerp(0.90, torsoZScale, tSlope)
+
+  // Measure smoothed per-|x| vertical span (ignoring lower tip vertices when populating colMinY
+  // so overhanging collar points extend cleanly to vLocal=1 instead of clamping against themselves).
+  const COL_BINS = 16
+  const colMinY = new Float32Array(COL_BINS).fill(Infinity)
+  const colMaxY = new Float32Array(COL_BINS).fill(-Infinity)
+  const halfSpanColX = Math.max(1e-4, 0.5 * width)
+  const minBandCutY = minY + height * 0.45
+  let rawNeckMaxAbsX = 0
+  const neckEdgeCutY = minY + height * 0.22
+  for (const [xCm, yCm] of positions2D) {
+    const uAbs = clamp(Math.abs(xCm - cx) / halfSpanColX, 0, 1)
+    const b = clamp(Math.floor(uAbs * (COL_BINS - 1)), 0, COL_BINS - 1)
+    if (yCm <= minBandCutY && yCm < colMinY[b]) colMinY[b] = yCm
+    if (yCm > colMaxY[b]) colMaxY[b] = yCm
+    if (yCm <= neckEdgeCutY) rawNeckMaxAbsX = Math.max(rawNeckMaxAbsX, Math.abs(xCm - cx))
+  }
+  const neckHalfSpanX = (cStyle !== 'camp' && cStyle !== 'sailor' && rawNeckMaxAbsX > halfSpanColX * 0.65)
+    ? rawNeckMaxAbsX
+    : halfSpanColX
+  for (let pass = 0; pass < 3; pass++) {
+    for (let b = 0; b < COL_BINS; b++) {
+      if (!Number.isFinite(colMinY[b])) colMinY[b] = b > 0 && Number.isFinite(colMinY[b - 1]) ? colMinY[b - 1] : minY
+      if (!Number.isFinite(colMaxY[b])) colMaxY[b] = b > 0 && Number.isFinite(colMaxY[b - 1]) ? colMaxY[b - 1] : maxY
     }
-    const rEff = r * (1 + effZScale) * 0.5
-    const deltaPhi = clamp(cm(xCm - cx) / Math.max(0.05, rEff), -Math.PI * 0.92, Math.PI * 0.92)
-    const phi = thetaCenter + deltaPhi
-    const minR = (dims.neckR * 1.30) / Math.min(1, effZScale)
-    const vLeaf = isStandingBand ? 0 : clamp((yCm - minY) / Math.max(2, height), 0, 1)
-    const rOut = Math.max(minR, r + 0.004 * (Math.abs(deltaPhi) / Math.PI) + 0.012 * vLeaf)
-    return [rOut * Math.sin(phi), worldY, rOut * effZScale * Math.cos(phi)]
+  }
+
+  return positions2D.map(([xCm, yCm]) => {
+    const uXLeaf = clamp((xCm - cx) / halfSpanColX, -1, 1)
+    const uXNeck = clamp((xCm - cx) / neckHalfSpanX, -1, 1)
+    const bF = Math.abs(uXLeaf) * (COL_BINS - 1)
+    const b0 = Math.floor(bF), b1 = Math.min(COL_BINS - 1, b0 + 1), bf = bF - b0
+    const localMinY = lerp(colMinY[b0], colMinY[b1], bf)
+    const localMaxY = lerp(colMaxY[b0], colMaxY[b1], bf)
+    const vLocal = clamp((yCm - localMinY) / Math.max(1.2, localMaxY - localMinY), 0, 1)
+    const tLeaf = vLocal <= vRoll ? 0 : smoothstep(vRoll, 1.0, vLocal)
+    const uX = lerp(uXNeck, uXLeaf, tLeaf)
+    const wrapSpan = cStyle === 'camp'
+      ? lerp(0.89 * Math.PI, 0.77 * Math.PI, tLeaf)
+      : (cStyle === 'sailor'
+        ? lerp(0.92 * Math.PI, 0.78 * Math.PI, tLeaf)
+        : (cStyle === 'peter-pan'
+          ? lerp(0.982 * Math.PI, 0.925 * Math.PI, tLeaf)
+          : lerp(0.985 * Math.PI, 0.865 * Math.PI, tLeaf)))
+    const phi = side !== 0 ? (thetaCenter + uX * wrapSpan) : (thetaCenter - uX * wrapSpan)
+    const cosPhi = Math.cos(phi)
+    const frontW = Math.max(0, cosPhi)
+    const backW = Math.max(0, -cosPhi)
+    const absFrontTip = smoothstep(0.58, 1.0, Math.abs(uXLeaf))
+
+    const frontBaseSpan = hint?.hasCollarStand ? (dims.kid ? 0.024 : 0.020) : (dims.kid ? 0.014 : 0.010)
+    const frontCurve = Math.pow(frontW, 0.55)
+    const neckBaseY = lerp(
+      dims.shoulderY + dims.span * (dims.kid ? 0.100 : 0.092),
+      dims.shoulderY + dims.span * frontBaseSpan,
+      frontCurve,
+    )
+    const crestY = neckBaseY + standRise
+    const sideOuterY = dims.shoulderY + dims.span * (dims.kid ? 0.092 : 0.084)
+    const backOuterY = dims.shoulderY + dims.span * (cStyle === 'sailor' ? -0.045 : (dims.kid ? 0.066 : 0.058))
+    const frontOuterY = dims.shoulderY - dims.span * (cStyle === 'peter-pan'
+      ? 0.006
+      : (cStyle === 'camp' ? (0.016 + 0.024 * absFrontTip) : (0.018 + 0.032 * absFrontTip)))
+    const sideBackY = lerp(sideOuterY, backOuterY, smoothstep(0.05, 0.80, backW))
+    const outerLeafY = lerp(sideBackY, frontOuterY, smoothstep(0.05, 0.80, frontW))
+
+    const worldY = vLocal <= vRoll
+      ? lerp(neckBaseY + standRise * 0.90, crestY, smoothstep(0, vRoll, vLocal))
+      : lerp(crestY, outerLeafY, tLeaf)
+
+    const effZScale = lerp(0.95, torsoZScale, tLeaf * 0.85)
+    const rCrest = rRollStand + 0.006 * (vLocal <= vRoll ? vLocal / vRoll : 1)
+    const rRing = vLocal <= vRoll ? lerp(rRollStand, rCrest, vLocal / vRoll) : lerp(rCrest, rLeafMax, tLeaf)
+    const x = rRing * Math.sin(phi)
+    const zRing = rRing * effZScale * cosPhi
+    const zBlend = smoothstep(0.06, 0.30, Math.abs(cosPhi))
+    const minAbsZ = collarSagittalZ(dims, worldY, x, cosPhi, torsoZScale, 0.012 + 0.015 * tLeaf + 0.005 * tLeaf * absFrontTip, torsoEase)
+    const zMag = lerp(Math.abs(zRing), Math.max(Math.abs(zRing), minAbsZ), zBlend)
+    const z = (cosPhi >= 0 ? 1 : -1) * zMag
+    return [x, worldY, z]
   })
 }
 
@@ -1103,14 +1499,23 @@ export function placeAttachWaist(positions2D, dims, zSign = 1, pose = 'standing'
     // to 1.135 * 0.94 below hipY so long peplums/overskirts (`womens_dress` `skirt_front`)
     // drape flush against `frontPanel` (1.13 * 0.94) instead of ballooning out in front.
     const hipBlend = smoothstep(dims.hipY + dims.span * 0.12, dims.hipY - dims.span * 0.08, worldY)
-    const isStretchWaist = !isBriefWaist && (hint?.isFittedIntimate || hint?.isStretchFitted)
+    const isOuterBelt = !isBriefWaist && (hint?.schemaRole === 'belt' || hint?.isBeltTrim)
+    const isStretchWaist = !isBriefWaist && !isOuterBelt && (hint?.isFittedIntimate || hint?.isStretchFitted)
     const scaleFactor = isBriefWaist
       ? (hint?.sewnBriefWaist ? 0.996 : 1.004)
-      : (isStretchWaist ? (hint.isFittedIntimate ? 1.02 : 1.05) : lerp(1.21, 1.135, hipBlend))
+      : (isOuterBelt
+        ? lerp(1.26, 1.18, hipBlend)
+        : (isStretchWaist ? (hint.isFittedIntimate ? 1.02 : 1.05) : lerp(1.21, 1.135, hipBlend)))
     const baseR = isBriefWaist
       ? (radiusAtHeight(dims, worldY) * scaleFactor)
-      : (Math.max(dims.waistR * 0.96, radiusAtHeight(dims, worldY)) * scaleFactor)
-    const effZScale = (isBriefWaist || isStretchWaist) ? zScale : lerp(zScale, 0.94, hipBlend)
+      : isOuterBelt
+        ? (Math.max(dims.waistR * 1.06, radiusAtHeight(dims, worldY)) * lerp(1.14, 1.15, hipBlend))
+        : (Math.max(dims.waistR * 0.96, radiusAtHeight(dims, worldY)) * scaleFactor)
+    const effZScale = (isBriefWaist || isStretchWaist)
+      ? zScale
+      : isOuterBelt
+        ? Math.max(0.90, lerp(zScale, 0.94, hipBlend))
+        : lerp(zScale, 0.94, hipBlend)
     let x, z
     if (isBriefWaist && hint?.sewnBriefWaist && halfW > 1e-4) {
       // Unsewn-end-at-x=0 -> left hip (-PI/2), mid-front at u=0.25 (0), right hip at u=0.5 (+PI/2), mid-back at u=0.75 (PI)
@@ -1132,13 +1537,13 @@ export function placeAttachWaist(positions2D, dims, zSign = 1, pose = 'standing'
     } else if (foldAtBack && halfW > 1e-4) {
       const frac = clamp(Math.abs(xCm - cx) / halfW, 0, 1)
       const phi = (xCm >= cx ? 1 : -1) * Math.PI * (1 - frac)
-      const rOut = baseR + (isStretchWaist ? 0.002 : 0.003 * frac)
+      const rOut = baseR + (isOuterBelt ? 0.012 : (isStretchWaist ? 0.002 : 0.003 * frac))
       x = rOut * Math.sin(phi)
       z = rOut * effZScale * Math.cos(phi)
     } else {
       const rEff = baseR * (1 + effZScale) * 0.5
       const phi = clamp(cm(xCm - cx) / rEff, -Math.PI * 0.96, Math.PI * 0.96)
-      const rOut = baseR + (isStretchWaist ? 0.002 : (0.006 + 0.003 * (Math.abs(phi) / Math.PI)))
+      const rOut = baseR + (isOuterBelt ? 0.012 : (isStretchWaist ? 0.002 : (0.006 + 0.003 * (Math.abs(phi) / Math.PI))))
       x = rOut * Math.sin(phi)
       z = zSign * rOut * effZScale * Math.cos(phi)
     }
@@ -1255,20 +1660,25 @@ export function placeAttachBody(positions2D, dims, zSign = 1, side = 0, hint = n
   const isFullLining = (maxY - minY) > 25
   const isSingleBackCenter = zSign < 0 && side === 0
   const isInSeamPocket = Boolean(hint?.isInSeamPocket)
+  const isExteriorPatch = !isFullLining && !isSingleBackCenter && !isInSeamPocket
   const topWorldY = isFullLining
     ? (dims.shoulderY - dims.span * 0.035)
     : isSingleBackCenter
       ? (dims.shoulderY - dims.span * 0.06)
-      : (isInSeamPocket ? (dims.hipY + dims.span * 0.24) : (dims.hipY + dims.span * 0.34))
-  const zScale = dims.female ? 0.80 : 0.84
+      : (isInSeamPocket ? (dims.hipY + dims.span * 0.24) : (dims.hipY + dims.span * 0.16))
+  const zScale = isExteriorPatch
+    ? (dims.female ? 0.90 : 0.94)
+    : (dims.female ? 0.80 : 0.84)
   const cx = bboxCenterX(positions2D)
-  const effSide = (isFullLining || isSingleBackCenter) ? side : (side !== 0 ? side : (isInSeamPocket ? 1 : 0.48))
-  const thetaCenter = isInSeamPocket ? (effSide * Math.PI * 0.48) : (effSide * Math.PI * 0.40)
+  const effSide = (isFullLining || isSingleBackCenter) ? side : (side !== 0 ? side : (isInSeamPocket ? 1 : 0.52))
+  const thetaCenter = isInSeamPocket
+    ? (effSide * Math.PI * 0.48)
+    : (isExteriorPatch ? (effSide * Math.PI * 0.30) : (effSide * Math.PI * 0.40))
   const scale = hint?.isFittedIntimate
     ? (isFullLining ? 1.025 : 1.045)
     : isInSeamPocket
       ? 1.032
-      : (isFullLining ? 1.085 : 1.105)
+      : (isFullLining ? 1.085 : (isExteriorPatch ? 1.165 : 1.105))
   return positions2D.map(([xCm, yCm]) => {
     const worldY = topWorldY - cm(yCm - minY)
     const baseR = Math.max(dims.chestR * 0.90, radiusAtHeight(dims, worldY)) * scale
@@ -1298,7 +1708,7 @@ export function placeAttachCrotch(positions2D, dims, hint = null) {
   })
 }
 
-export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing', poseOpts = null) {
+export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing', poseOpts = null, hint = null) {
   const s = side === 0 ? 1 : side
   const cx = bboxCenterX(positions2D)
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
@@ -1310,13 +1720,44 @@ export function placeAttachWrist(positions2D, dims, side = 1, pose = 'standing',
   const bandH = cm(maxY - minY)
   const joints = resolvePlacementPoseJoints(dims, pose, poseOpts)
   const arm = joints.arms[s]
+  const upperLen = Math.hypot(arm.elbow[0] - arm.shoulder[0], arm.elbow[1] - arm.shoulder[1], arm.elbow[2] - arm.shoulder[2])
+  const foreLen = Math.hypot(arm.wrist[0] - arm.elbow[0], arm.wrist[1] - arm.elbow[1], arm.wrist[2] - arm.elbow[2])
+  // Short-sleeve designs: the cuff-like trim belongs at the sleeve hem on the upper arm,
+  // not at the wrist (which left floating rings below the sleeve).
+  const sleeveReach = hint?.sleeveLengthCm ? cm(hint.sleeveLengthCm) : null
+  if (sleeveReach != null && sleeveReach < 0.78 * (upperLen + foreLen)) {
+    const reach = clamp(sleeveReach * 0.92, 0.06, upperLen * 0.98)
+    const tU = reach / Math.max(1e-4, upperLen)
+    const dirU = unitVec(arm.elbow[0] - arm.shoulder[0], arm.elbow[1] - arm.shoulder[1], arm.elbow[2] - arm.shoulder[2])
+    const upOut = transportVec([s, 0, 0], [0, -1, 0], dirU)
+    const upFront = transportVec([0, 0, 1], [0, -1, 0], dirU)
+    const orthoU = orthonormalPerpBasis(dirU, upOut, upFront)
+    const cuffRU = dims.upperR * lerp(1.16, 0.98, tU) + 0.016
+    const base = [
+      arm.shoulder[0] + (arm.elbow[0] - arm.shoulder[0]) * tU,
+      arm.shoulder[1] + (arm.elbow[1] - arm.shoulder[1]) * tU,
+      arm.shoulder[2] + (arm.elbow[2] - arm.shoulder[2]) * tU,
+    ]
+    return positions2D.map(([xCm, yCm]) => {
+      const along = bandH * 0.5 - cm(yCm - minY)
+      const alpha = clamp((xCm - cx) / Math.max(1e-4, 0.5 * widthCm), -1, 1) * Math.PI * 0.98
+      const cOut = cuffRU * Math.cos(alpha)
+      const cFront = -s * cuffRU * Math.sin(alpha)
+      return [
+        base[0] - dirU[0] * along + cOut * orthoU.out[0] + cFront * orthoU.front[0],
+        base[1] - dirU[1] * along + cOut * orthoU.out[1] + cFront * orthoU.front[1],
+        base[2] - dirU[2] * along + cOut * orthoU.out[2] + cFront * orthoU.front[2],
+      ]
+    })
+  }
   const dir = unitVec(arm.wrist[0] - arm.elbow[0], arm.wrist[1] - arm.elbow[1], arm.wrist[2] - arm.elbow[2])
   const upperDir = unitVec(arm.elbow[0] - arm.shoulder[0], arm.elbow[1] - arm.shoulder[1], arm.elbow[2] - arm.shoulder[2])
   const upperOut = transportVec([s, 0, 0], [0, -1, 0], upperDir)
   const upperFront = transportVec([0, 0, 1], [0, -1, 0], upperDir)
-  const [ox, oy, oz] = transportVec(upperOut, upperDir, dir)
-  const [fx, fy, fz] = transportVec(upperFront, upperDir, dir)
-  const cuffR = dims.upperR * 0.68 + 0.014
+  const ortho = orthonormalPerpBasis(dir, transportVec(upperOut, upperDir, dir), transportVec(upperFront, upperDir, dir))
+  const [ox, oy, oz] = ortho.out
+  const [fx, fy, fz] = ortho.front
+  const cuffR = Math.max(dims.upperR * 0.72, (arm.wristR || dims.upperR * 0.52) * 1.24) + 0.014
   return positions2D.map(([xCm, yCm]) => {
     const uFromBot = bandH * 0.78 - cm(yCm - minY)
     const cxPt = arm.wrist[0] - dir[0] * uFromBot
@@ -1454,7 +1895,7 @@ export function placeAttachStrap(positions2D, dims, side = 1) {
 
 export function placePiece(triangulated, dims, pose = 'standing', poseOpts = null) {
   const { pieceId, role, positions2D, placementHint } = triangulated
-  const side = (pieceId.endsWith('L') || pieceId.endsWith('_l')) ? -1 : 1
+  const side = placementHint?.side ?? ((pieceId.endsWith('L') || pieceId.endsWith('_l')) ? -1 : 1)
   const attachSide = (pieceId.endsWith('L') || pieceId.endsWith('_l')) ? -1
     : (pieceId.endsWith('R') || pieceId.endsWith('_r')) ? 1 : 0
   const siblingEase = (placementHint && typeof placementHint.index === 'number') ? placementHint.index * 0.095 : 0
@@ -1476,17 +1917,17 @@ export function placePiece(triangulated, dims, pose = 'standing', poseOpts = nul
   if (role === 'hipPanelBack') return placeHipPanel(positions2D, dims, { zSign: -1, easeFactor: hipEase, pose, hint: placementHint, poseOpts })
   if (role === 'legFront') return placeLegPanel(positions2D, dims, { side, zSign: 1, easeFactor: legFrontEase, pose, hint: placementHint, poseOpts })
   if (role === 'legBack') return placeLegPanel(positions2D, dims, { side, zSign: -1, easeFactor: legBackEase, pose, hint: placementHint, poseOpts })
-  if (role === 'goreFront') return placeGorePanel(positions2D, dims, 0, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
-  if (role === 'goreBack') return placeGorePanel(positions2D, dims, Math.PI, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
-  if (role === 'goreSideLeft') return placeGorePanel(positions2D, dims, -Math.PI / 2, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
-  if (role === 'goreSideRight') return placeGorePanel(positions2D, dims, Math.PI / 2, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
-  if (role === 'attachNeck') return placeAttachNeck(positions2D, dims, attachSide, placementHint?.neckKind || null, placementHint)
+  if (role === 'goreFront') return placeGorePanel(positions2D, dims, placementHint?.goreAngle ?? 0, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
+  if (role === 'goreBack') return placeGorePanel(positions2D, dims, placementHint?.goreAngle ?? Math.PI, pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
+  if (role === 'goreSideLeft') return placeGorePanel(positions2D, dims, placementHint?.goreAngle ?? (-Math.PI / 2), pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
+  if (role === 'goreSideRight') return placeGorePanel(positions2D, dims, placementHint?.goreAngle ?? (Math.PI / 2), pose, placementHint?.goreSpan || GORE_ANGLE, placementHint)
+  if (role === 'attachNeck') return placeAttachNeck(positions2D, dims, attachSide, placementHint?.neckKind || null, placementHint, torsoEase)
   if (role === 'attachWaist') return placeAttachWaist(positions2D, dims, 1, pose, Boolean(placementHint?.foldAtBack), placementHint)
   if (role === 'attachWaistBack') return placeAttachWaist(positions2D, dims, -1, pose, Boolean(placementHint?.foldAtBack), placementHint)
   if (role === 'attachHem') return placeAttachHem(positions2D, dims, attachSide, pose, placementHint, poseOpts)
   if (role === 'attachHemBand') return placeAttachHemBand(positions2D, dims, pose, placementHint)
   if (role === 'attachCrotch') return placeAttachCrotch(positions2D, dims, placementHint)
-  if (role === 'attachWrist') return placeAttachWrist(positions2D, dims, attachSide || 1, pose, poseOpts)
+  if (role === 'attachWrist') return placeAttachWrist(positions2D, dims, attachSide || 1, pose, poseOpts, placementHint)
   if (role === 'attachBust') return placeAttachBust(positions2D, dims, attachSide)
   if (role === 'attachUnderbust') return placeAttachUnderbust(positions2D, dims, attachSide, placementHint)
   if (role === 'attachStrap') return placeAttachStrap(positions2D, dims, attachSide || 1)

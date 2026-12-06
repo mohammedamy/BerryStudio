@@ -5,6 +5,7 @@ import '../js/library.js';
 import '../js/girls-leotards.js';
 import { FancyGen } from '../js/fancy-patterns.js';
 import '../js/abaya-collection.js';
+import '../js/curated-varieties.js';
 import { run } from '../js/validate.js';
 
 void FancyGen; // side-effect import only

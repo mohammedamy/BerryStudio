@@ -1431,10 +1431,119 @@ export const PATTERN_LOOKBOOK_STYLES = {
     silhouette: { collarStyle: "pointed", neckline: "collar" },
     accessories: { buttons: { enabled: true, style: "pearl", placement: "front_placket", count: 5 } },
   },
+
+  // ==================== CURATED VARIETIES (100: wc01–wc25, mc01–mc25, gc01–gc25, bc01–bc25) ====================
+  // Women (25)
+  wc01: { primaryColor: "#c8b294", partColors: { bodice: "#c8b294", sleeve: "#c8b294", trim: "#b59d7e" }, fabric: "linen", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  wc02: { primaryColor: "#5e6b54", partColors: { bodice: "#5e6b54", sleeve: "#5e6b54", trousers: "#5e6b54", trim: "#4b5743" }, fabric: "cotton", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  wc03: { primaryColor: "#ece6da", partColors: { bodice: "#ece6da", sleeve: "#ece6da", trim: "#d6cebe" }, fabric: "wool", silhouette: { collarStyle: "peter-pan", neckline: "collar" } },
+  wc04: { primaryColor: "#d6be96", partColors: { skirt: "#d6be96", trim: "#c7ad82" }, fabric: "satin" },
+  wc05: { primaryColor: "#c9939b", partColors: { bodice: "#c9939b", sleeve: "#c9939b", trim: "#b88189" }, fabric: "chiffon" },
+  wc06: { primaryColor: "#1e2d44", partColors: { trousers: "#1e2d44", trim: "#162235" }, fabric: "linen" },
+  wc07: { primaryColor: "#b85d43", partColors: { bodice: "#b85d43", sleeve: "#b85d43", skirt: "#b85d43", trim: "#a14e36" }, fabric: "cotton", silhouette: { neckline: "square" } },
+  wc08: { primaryColor: "#3d2e28", partColors: { bodice: "#3d2e28", trim: "#2d211d" }, fabric: "scuba" },
+  wc09: { primaryColor: "#1f1f23", partColors: { bodice: "#1f1f23", sleeve: "#1f1f23", trim: "#151518" }, fabric: "leather", silhouette: { collarStyle: "notched", lapelStyle: "notched" } },
+  wc10: { primaryColor: "#155a54", partColors: { bodice: "#155a54", trousers: "#155a54", trim: "#0f4742" }, fabric: "silk", silhouette: { neckline: "v-neck" } },
+  wc11: { primaryColor: "#ddd1be", partColors: { bodice: "#ddd1be", sleeve: "#ddd1be", trim: "#cbbda7" }, fabric: "linen" },
+  wc12: { primaryColor: "#5c1d2e", partColors: { skirt: "#5c1d2e", trim: "#481523" }, fabric: "lace" },
+  wc13: { primaryColor: "#a8aeb5", partColors: { bodice: "#a8aeb5", sleeve: "#a8aeb5", trim: "#9198a0" }, fabric: "jersey" },
+  wc14: { primaryColor: "#b49368", partColors: { bodice: "#b49368", sleeve: "#b49368", trim: "#9b7c54" }, fabric: "linen", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  wc15: { primaryColor: "#f3efe8", partColors: { bodice: "#f3efe8", sleeve: "#f3efe8", trim: "#e3ded5" }, fabric: "lace" },
+  wc16: { primaryColor: "#383b40", partColors: { trousers: "#383b40", trim: "#2a2d31" }, fabric: "wool" },
+  wc17: { primaryColor: "#182446", partColors: { bodice: "#182446", skirt: "#182446", trim: "#111a34" }, fabric: "velvet" },
+  wc18: { primaryColor: "#2c4363", partColors: { bodice: "#2c4363", trim: "#22354f" }, fabric: "denim", silhouette: { neckline: "square" } },
+  wc19: { primaryColor: "#8ca892", partColors: { bodice: "#8ca892", sleeve: "#8ca892", skirt: "#8ca892", trim: "#76917c" }, fabric: "chiffon", silhouette: { tiers: 3 } },
+  wc20: { primaryColor: "#1f4b8e", partColors: { bodice: "#1f4b8e", sleeve: "#1f4b8e", skirt: "#1f4b8e", trim: "#183c73" }, fabric: "scuba" },
+  wc21: { primaryColor: "#c98a2c", trimColor: "#ead69b", partColors: { bodice: "#c98a2c", sleeve: "#c98a2c", trim: "#ead69b" }, fabric: "silk" },
+  wc22: { primaryColor: "#234233", partColors: { skirt: "#234233", trim: "#1a3327" }, fabric: "wool" },
+  wc23: { primaryColor: "#d16654", partColors: { bodice: "#d16654", sleeve: "#d16654", trim: "#ba5646" }, fabric: "silk", silhouette: { collarStyle: "camp", neckline: "collar" } },
+  wc24: { primaryColor: "#9ea4ae", partColors: { bodice: "#9ea4ae", trim: "#888f9a" }, fabric: "satin", silhouette: { neckline: "v-neck" } },
+  wc25: { primaryColor: "#8b7b6b", partColors: { bodice: "#8b7b6b", sleeve: "#8b7b6b", trim: "#766758" }, fabric: "wool" },
+
+  // Men (25)
+  mc01: { primaryColor: "#8fa89b", partColors: { bodice: "#8fa89b", sleeve: "#8fa89b", trim: "#799185" }, fabric: "linen", silhouette: { collarStyle: "camp", neckline: "collar" } },
+  mc02: { primaryColor: "#cfc7b8", partColors: { bodice: "#cfc7b8", sleeve: "#cfc7b8", trim: "#b7ae9e" }, fabric: "jersey" },
+  mc03: { primaryColor: "#ddd4c3", partColors: { trousers: "#ddd4c3", trim: "#c7bda9" }, fabric: "linen" },
+  mc04: { primaryColor: "#c2ae91", partColors: { bodice: "#c2ae91", trim: "#ac987b" }, fabric: "linen", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  mc05: { primaryColor: "#284675", partColors: { bodice: "#284675", sleeve: "#284675", trim: "#1f375e" }, fabric: "cotton", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  mc06: { primaryColor: "#46535e", partColors: { bodice: "#46535e", sleeve: "#46535e", trim: "#36414b" }, fabric: "cotton" },
+  mc07: { primaryColor: "#f5f4f0", partColors: { bodice: "#f5f4f0", sleeve: "#f5f4f0", trim: "#e5e3dc" }, fabric: "cotton", silhouette: { style: "robe" } },
+  mc08: { primaryColor: "#b99c75", partColors: { bodice: "#b99c75", sleeve: "#b99c75", trim: "#a18661" }, fabric: "cotton", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  mc09: { primaryColor: "#6d7158", partColors: { trousers: "#6d7158", trim: "#595d46" }, fabric: "linen" },
+  mc10: { primaryColor: "#642232", trimColor: "#1b2840", partColors: { bodice: "#642232", sleeve: "#642232", trim: "#1b2840" }, fabric: "jersey", silhouette: { collarStyle: "pointed", contrastCollar: true, neckline: "collar" } },
+  mc11: { primaryColor: "#263e34", partColors: { bodice: "#263e34", trim: "#1c2f27" }, fabric: "scuba", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  mc12: { primaryColor: "#23344d", partColors: { trousers: "#23344d", trim: "#19263a" }, fabric: "denim" },
+  mc13: { primaryColor: "#9bb8d3", partColors: { bodice: "#9bb8d3", sleeve: "#9bb8d3", trim: "#84a2be" }, fabric: "cotton", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  mc14: { primaryColor: "#3f3d3a", partColors: { bodice: "#3f3d3a", sleeve: "#3f3d3a", trim: "#302e2b" }, fabric: "wool" },
+  mc15: { primaryColor: "#c8bfa8", partColors: { trousers: "#c8bfa8", trim: "#b3a991" }, fabric: "linen" },
+  mc16: { primaryColor: "#5a7694", partColors: { bodice: "#5a7694", sleeve: "#5a7694", trim: "#48607b" }, fabric: "denim", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  mc17: { primaryColor: "#1c283b", partColors: { bodice: "#1c283b", sleeve: "#1c283b", trim: "#141d2c" }, fabric: "jersey" },
+  mc18: { primaryColor: "#24324a", partColors: { bodice: "#24324a", sleeve: "#24324a", trim: "#1a2538" }, fabric: "linen" },
+  mc19: { primaryColor: "#32363c", partColors: { trousers: "#32363c", trim: "#25282d" }, fabric: "scuba" },
+  mc20: { primaryColor: "#381e36", partColors: { bodice: "#381e36", sleeve: "#381e36", trim: "#271426" }, fabric: "velvet" },
+  mc21: { primaryColor: "#9e533e", partColors: { bodice: "#9e533e", sleeve: "#9e533e", trim: "#874432" }, fabric: "jersey" },
+  mc22: { primaryColor: "#5b614a", partColors: { bodice: "#5b614a", sleeve: "#5b614a", trim: "#494f3b" }, fabric: "wool" },
+  mc23: { primaryColor: "#33535c", partColors: { bodice: "#33535c", sleeve: "#33535c", trim: "#274149" }, fabric: "cotton", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  mc24: { primaryColor: "#c6634b", partColors: { trousers: "#c6634b", trim: "#ae533e" }, fabric: "cotton" },
+  mc25: { primaryColor: "#3b2820", partColors: { bodice: "#3b2820", sleeve: "#3b2820", trim: "#594338" }, fabric: "leather" },
+
+  // Girls (25)
+  gc01: { primaryColor: "#a7c4dc", trimColor: "#f7f5f0", partColors: { bodice: "#a7c4dc", sleeve: "#a7c4dc", trim: "#f7f5f0" }, fabric: "cotton", silhouette: { collarStyle: "peter-pan", contrastCollar: true, neckline: "collar" } },
+  gc02: { primaryColor: "#4a6e94", partColors: { bodice: "#4a6e94", trousers: "#4a6e94", trim: "#3c5b7c" }, fabric: "denim" },
+  gc03: { primaryColor: "#e8c967", partColors: { bodice: "#e8c967", sleeve: "#e8c967", skirt: "#e8c967", trim: "#d4b351" }, fabric: "cotton", silhouette: { neckline: "square", tiers: 2 } },
+  gc04: { primaryColor: "#738268", trimColor: "#c7b194", partColors: { bodice: "#738268", sleeve: "#738268", trim: "#c7b194" }, fabric: "cotton", silhouette: { collarStyle: "peter-pan", contrastCollar: true, neckline: "collar" } },
+  gc05: { primaryColor: "#202f4a", partColors: { skirt: "#202f4a", trim: "#182338" }, fabric: "wool" },
+  gc06: { primaryColor: "#dfa8b6", partColors: { bodice: "#dfa8b6", sleeve: "#dfa8b6", trim: "#c992a0" }, fabric: "jersey" },
+  gc07: { primaryColor: "#1f6e58", trimColor: "#e6cb88", partColors: { bodice: "#1f6e58", sleeve: "#1f6e58", trim: "#e6cb88" }, fabric: "silk" },
+  gc08: { primaryColor: "#d68c72", partColors: { trousers: "#d68c72", trim: "#c2785e" }, fabric: "linen" },
+  gc09: { primaryColor: "#7d1e2e", partColors: { bodice: "#7d1e2e", sleeve: "#7d1e2e", trim: "#641724" }, fabric: "velvet", silhouette: { collarStyle: "peter-pan", neckline: "collar" } },
+  gc10: { primaryColor: "#223656", trimColor: "#f5f4f0", partColors: { bodice: "#223656", skirt: "#223656", trim: "#f5f4f0" }, fabric: "cotton" },
+  gc11: { primaryColor: "#b59ec9", partColors: { bodice: "#b59ec9", sleeve: "#b59ec9", skirt: "#b59ec9", trim: "#9e87b3" }, fabric: "cotton", silhouette: { neckline: "square" } },
+  gc12: { primaryColor: "#dfa67e", partColors: { bodice: "#dfa67e", trousers: "#dfa67e", trim: "#ca8f67" }, fabric: "linen", silhouette: { neckline: "square" } },
+  gc13: { primaryColor: "#dda838", partColors: { bodice: "#dda838", sleeve: "#dda838", trim: "#c5932b" }, fabric: "cotton" },
+  gc14: { primaryColor: "#ebc4ce", partColors: { skirt: "#ebc4ce", trim: "#d7afba" }, fabric: "tulle" },
+  gc15: { primaryColor: "#9b6142", partColors: { skirt: "#9b6142", trim: "#845034" }, fabric: "cotton" },
+  gc16: { primaryColor: "#263b5e", trimColor: "#f2f0ea", partColors: { bodice: "#263b5e", sleeve: "#263b5e", trim: "#f2f0ea" }, fabric: "jersey" },
+  gc17: { primaryColor: "#6a3e58", partColors: { trousers: "#6a3e58", trim: "#563147" }, fabric: "velvet" },
+  gc18: { primaryColor: "#f4f1ea", partColors: { bodice: "#f4f1ea", sleeve: "#f4f1ea", trim: "#e3ded4" }, fabric: "cotton", silhouette: { collarStyle: "peter-pan", neckline: "collar" } },
+  gc19: { primaryColor: "#8b2e4b", secondaryColor: "#efe9dd", partColors: { bodice: "#8b2e4b", sleeve: "#efe9dd", trim: "#6e233b" }, fabric: "scuba" },
+  gc20: { primaryColor: "#a8cebe", trimColor: "#e6ece8", partColors: { bodice: "#a8cebe", sleeve: "#a8cebe", skirt: "#a8cebe", trim: "#e6ece8" }, fabric: "chiffon" },
+  gc21: { primaryColor: "#23252a", partColors: { trousers: "#23252a", trim: "#18191d" }, fabric: "jersey" },
+  gc22: { primaryColor: "#9ec0d6", partColors: { bodice: "#9ec0d6", sleeve: "#9ec0d6", trim: "#88aac0" }, fabric: "linen" },
+  gc23: { primaryColor: "#9e262b", partColors: { bodice: "#9e262b", sleeve: "#9e262b", trim: "#831e22" }, fabric: "wool" },
+  gc24: { primaryColor: "#cc735b", partColors: { skirt: "#cc735b", trim: "#b76049" }, fabric: "cotton", silhouette: { tiers: 3 } },
+  gc25: { primaryColor: "#dfb8b0", partColors: { bodice: "#dfb8b0", sleeve: "#dfb8b0", skirt: "#dfb8b0", trim: "#caa199" }, fabric: "satin", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+
+  // Boys (25)
+  bc01: { primaryColor: "#6c92ac", partColors: { bodice: "#6c92ac", sleeve: "#6c92ac", trim: "#587d96" }, fabric: "linen", silhouette: { collarStyle: "camp", neckline: "collar" } },
+  bc02: { primaryColor: "#274d3b", secondaryColor: "#dad3c5", partColors: { bodice: "#274d3b", sleeve: "#dad3c5", trim: "#1d3b2d" }, fabric: "jersey" },
+  bc03: { primaryColor: "#314b6e", partColors: { trousers: "#314b6e", trim: "#253a57" }, fabric: "denim" },
+  bc04: { primaryColor: "#c99e48", partColors: { bodice: "#c99e48", trim: "#b28939" }, fabric: "satin", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  bc05: { primaryColor: "#6a7053", partColors: { bodice: "#6a7053", sleeve: "#6a7053", trim: "#565b42" }, fabric: "cotton", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  bc06: { primaryColor: "#223e6b", partColors: { bodice: "#223e6b", trim: "#192f53" }, fabric: "scuba" },
+  bc07: { primaryColor: "#eae3d2", partColors: { bodice: "#eae3d2", sleeve: "#eae3d2", trim: "#d7ceba" }, fabric: "cotton" },
+  bc08: { primaryColor: "#8a2432", trimColor: "#1d2c44", partColors: { bodice: "#8a2432", sleeve: "#8a2432", trim: "#1d2c44" }, fabric: "jersey", silhouette: { collarStyle: "pointed", contrastCollar: true, neckline: "collar" } },
+  bc09: { primaryColor: "#d6ccb8", partColors: { trousers: "#d6ccb8", trim: "#c2b7a1" }, fabric: "linen" },
+  bc10: { primaryColor: "#8db3a2", partColors: { bodice: "#8db3a2", sleeve: "#8db3a2", trim: "#779c8c" }, fabric: "cotton", silhouette: { collarStyle: "mandarin", neckline: "collar" } },
+  bc11: { primaryColor: "#686d73", partColors: { trousers: "#686d73", trim: "#555a5f" }, fabric: "wool" },
+  bc12: { primaryColor: "#ae573d", partColors: { bodice: "#ae573d", sleeve: "#ae573d", trim: "#964932" }, fabric: "scuba" },
+  bc13: { primaryColor: "#394d68", partColors: { bodice: "#394d68", sleeve: "#394d68", trim: "#2c3d54" }, fabric: "linen" },
+  bc14: { primaryColor: "#2a6b72", partColors: { bodice: "#2a6b72", sleeve: "#2a6b72", trim: "#20555b" }, fabric: "cotton" },
+  bc15: { primaryColor: "#c9bea9", partColors: { bodice: "#c9bea9", sleeve: "#c9bea9", trim: "#b4a892" }, fabric: "jersey" },
+  bc16: { primaryColor: "#bfb49f", partColors: { trousers: "#bfb49f", trim: "#aa9e89" }, fabric: "linen" },
+  bc17: { primaryColor: "#7290ae", partColors: { bodice: "#7290ae", sleeve: "#7290ae", trim: "#5e7b98" }, fabric: "denim", silhouette: { collarStyle: "pointed", neckline: "collar" } },
+  bc18: { primaryColor: "#464a50", partColors: { trousers: "#464a50", trim: "#363a3f" }, fabric: "jersey" },
+  bc19: { primaryColor: "#581d2b", partColors: { bodice: "#581d2b", sleeve: "#581d2b", trim: "#441520" }, fabric: "velvet" },
+  bc20: { primaryColor: "#d46a52", partColors: { trousers: "#d46a52", trim: "#bc5942" }, fabric: "cotton" },
+  bc21: { primaryColor: "#1e2e4a", partColors: { bodice: "#1e2e4a", trim: "#152137" }, fabric: "jersey", silhouette: { neckline: "v-neck" } },
+  bc22: { primaryColor: "#6e4b38", partColors: { bodice: "#6e4b38", sleeve: "#6e4b38", trim: "#593c2c" }, fabric: "wool" },
+  bc23: { primaryColor: "#ede7da", partColors: { bodice: "#ede7da", sleeve: "#ede7da", trim: "#dbd3c2" }, fabric: "cotton", silhouette: { style: "robe" } },
+  bc24: { primaryColor: "#b8a07a", partColors: { trousers: "#b8a07a", trim: "#a28b67" }, fabric: "cotton" },
+  bc25: { primaryColor: "#33231c", partColors: { bodice: "#33231c", sleeve: "#33231c", trim: "#563f35" }, fabric: "leather" },
 };
 
 const TRIM_ROLE_SET = new Set([
-  "collar-stand", "collar-band", "cuff", "rib-cuff",
+  "collar-band", "cuff", "rib-cuff",
   "waistband", "elastic-band", "sash", "wrap-tie", "belt", "hem-band",
 ]);
 
@@ -1465,11 +1574,23 @@ function resolvePieceTargetKey(piece, pieces, style = null) {
   if (style?.silhouette?.style === "leotard" && (role === "yoke" || /mesh|side\s*insert|cross[-\s]?back|\bstrap\b|yoke/.test(txt))) {
     return "secondary";
   }
-  if (role === "collar") {
-    if (style?.silhouette?.contrastCollar || style?.partColors?.trim || style?.silhouette?.outerLayer?.lapelColor) {
+  if (role === "collar" || role === "collar-stand") {
+    const isExplicitContrastCollar = Boolean(
+      style?.silhouette?.contrastCollar
+      || style?.silhouette?.outerLayer?.lapelColor
+      || style?.silhouette?.lapelStyle === "shawl"
+      || style?.silhouette?.outerLayer?.lapelStyle === "shawl"
+      || /\bsatin\s*shawl|\bcontrast|\bvelvet\s*collar|\bshearling/i.test(txt)
+    );
+    if (isExplicitContrastCollar && (style?.trimColor || style?.partColors?.trim || style?.silhouette?.outerLayer?.lapelColor)) {
       return "trim";
     }
-    return style?.partColors?.outer ? "outer" : "bodice";
+    if (style?.partColors?.outer && !/\bshirt\b|قميص|kurta|kandura|thobe|dishdasha|kaftan|blouse/i.test(txt)) {
+      return "outer";
+    }
+    return style?.partColors?.outer && /coat|blazer|jacket|trench|overcoat|vest|storm\s*collar|notched|peaked|lapel|nehru|stand/i.test(txt)
+      ? "outer"
+      : "bodice";
   }
   if (role === "hem-band" && /facing|horsehair|تقوية|شريط\s*تقوية|بطانة/.test(txt)) {
     const hasSkirt = (pieces || []).some((p) => {
@@ -1480,7 +1601,7 @@ function resolvePieceTargetKey(piece, pieces, style = null) {
     return hasSkirt ? "skirt" : "bodice";
   }
   if (TRIM_ROLE_SET.has(role)) return "trim";
-  if (role === "undercollar" || role === "lapel-facing" || role === "pocket" || role === "flap") {
+  if (role === "undercollar" || role === "lapel-facing" || role === "placket-facing" || role === "facing" || role === "lining" || role === "pocket" || role === "flap" || role === "epaulette" || (role === "yoke" && style?.silhouette?.style !== "leotard")) {
     return style?.partColors?.outer ? "outer" : "bodice";
   }
   if (role === "sleeve" || role === "sleeve-upper" || role === "sleeve-under" || role === "cap-sleeve" || role === "puff-sleeve" || role === "butterfly-sleeve") {
@@ -1509,7 +1630,7 @@ export function applyLookbookPieceColors(pieces = [], id, patternMeta = null) {
     const chosenColor = pc[part]
       || (part === "secondary" ? style.secondaryColor || pc.trim || style.primaryColor : null)
       || (part === "outer" ? pc.outer || style.primaryColor : null)
-      || (part === "trim" ? style.trimColor || pc.trim || pc.bodice || style.primaryColor : null)
+      || (part === "trim" ? style.trimColor || pc.trim || pc.outer || pc.bodice || style.primaryColor : null)
       || style.primaryColor;
 
     // Distinct sheer skirt material for skirted velvet/lace/scuba leotards,

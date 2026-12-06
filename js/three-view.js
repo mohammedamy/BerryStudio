@@ -1000,6 +1000,39 @@ export const View3D = (() => {
   }
 
   /**
+   * Bakes subtle collar stand groove, roll-line crease, and top-stitched leaf edge AO.
+   */
+  function applyCollarVertexShade(geo, cols, rows, isStandOnly = false) {
+    const pos = geo.getAttribute("position");
+    const vertCount = pos ? pos.count : 0;
+    const vCols = new Float32Array(vertCount * 3);
+    const stride = cols + 1;
+    const denom = Math.max(1, rows);
+    for (let vi = 0; vi < vertCount; vi++) {
+      const rowC = Math.floor(vi / stride);
+      const colC = vi % stride;
+      const edgeShadow = (colC <= 1 || colC >= cols - 1) ? 0.82 : 1.0;
+      const frac = rowC / denom;
+      let rowShade;
+      if (isStandOnly) {
+        rowShade = rowC === 0 ? 0.80 : (rowC === rows ? 0.86 : lerp(0.92, 0.99, frac));
+      } else {
+        const crestFrac = Math.min(0.55, 2 / denom);
+        rowShade = rowC === 0
+          ? 0.78
+          : (rowC === rows
+            ? 0.81
+            : (frac <= crestFrac ? lerp(0.86, 1.00, frac / crestFrac) : lerp(0.99, 0.92, (frac - crestFrac) / Math.max(0.1, 1 - crestFrac))));
+      }
+      const sC = edgeShadow * rowShade;
+      vCols[vi * 3] = sC;
+      vCols[vi * 3 + 1] = sC;
+      vCols[vi * 3 + 2] = sC;
+    }
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(vCols, 3));
+  }
+
+  /**
    * Builds a tailored bodice / blouse / shirt / jacket / robe with watertight
    * side seams, contoured armholes, sculpted neckline, and optional collar.
    */
@@ -1190,7 +1223,7 @@ export const View3D = (() => {
               const ySeam = shoulderTopY * (1 - sCurve) + shoulderAcromionY * sCurve + trapArch;
               yFinal = underarmY * (1 - yArchFrac) + ySeam * yArchFrac;
               if (!hasOuter && upperFrac > 0.56 && xMag >= neckHalfW * 0.90) {
-                const crestBlend = smoothstep(0.56, 0.86, upperFrac);
+                const crestBlend = smoothstep(0.56, 0.86, upperFrac) * (bSpec.hasCollar ? smoothstep(neckHalfW * 1.04, neckHalfW * 1.36, xMag) : 1);
                 yFinal = Math.max(yFinal, getAnatomicalShoulderTopY(xMag, d, 0.0105) * crestBlend + yFinal * (1 - crestBlend));
               }
               ySampleZ = Math.min(yFinal, underarmY + span * 0.04);
@@ -1323,19 +1356,24 @@ export const View3D = (() => {
         ? "pointed"
         : (bSpec.outerLayer?.enabled ? "none" : (bSpec.collarStyle || "pointed"));
       if (collarStyle !== "none") {
+        const isCamp = collarStyle === "camp";
         const collarH = collarStyle === "sailor" ? 0.068 : (collarStyle === "peter-pan" ? 0.044 : 0.038);
         const rCol = neckR * (hasOuter ? 1.15 : 1.18) + 0.005;
         const neckZScale = 0.94;
         const isStandOnly = bSpec.neckline === "high" || bSpec.neckline === "mandarin" || collarStyle === "mandarin" || collarStyle === "stand";
-        const openPhi = isStandOnly ? 0.055 : 0.13;
-        const standH = isStandOnly ? (collarH * 0.96) : 0.030;
-        const backBaseY = shoulderTopY - span * 0.011;
-        const sideBaseY = shoulderTopY - span * 0.018;
+        const openPhi = isStandOnly ? 0.055 : (isCamp ? 0.20 : 0.13);
+        const standH = isStandOnly ? (collarH * 0.96) : (isCamp ? 0.025 : (collarStyle === "peter-pan" ? 0.022 : 0.033));
+        const backBaseY = shoulderTopY - span * 0.006;
+        const sideBaseY = shoulderTopY - span * 0.012;
         const frontBaseY = frontNeckBottomY - 0.003;
         const numRows = isStandOnly ? 3 : 5;
 
         for (let row = 0; row <= numRows; row++) {
-          const rowOpenPhi = isStandOnly ? openPhi : (row <= 2 ? openPhi : (row === 3 ? 0.18 : (row === 4 ? 0.27 : 0.36)));
+          const rowOpenPhi = isStandOnly
+            ? openPhi
+            : (isCamp
+              ? (row <= 2 ? openPhi : (row === 3 ? 0.27 : (row === 4 ? 0.35 : 0.44)))
+              : (row <= 2 ? openPhi : (row === 3 ? 0.18 : (row === 4 ? 0.27 : 0.36))));
           for (let k = 0; k <= collarCols; k++) {
             const u = k / collarCols;
             const phi = rowOpenPhi + u * (2 * Math.PI - 2 * rowOpenPhi);
@@ -1349,8 +1387,9 @@ export const View3D = (() => {
               + backBaseY * backW * backW
               + sideBaseY * sideW * sideW;
             const frontProx = Math.pow(frontW, 1.5);
-            const absPhi = Math.min(phi, 2 * Math.PI - phi);
-            const frontPointPeak = Math.exp(-Math.pow((absPhi - 0.48) / 0.24, 2));
+            const edgeDist = Math.min(u, 1 - u);
+            const frontPointPeak = Math.exp(-Math.pow(edgeDist / 0.11, 2));
+            const roundCornerTaper = smoothstep(0.0, 0.10, edgeDist);
 
             let rad = rCol;
             let y = baseY;
@@ -1361,20 +1400,25 @@ export const View3D = (() => {
             } else if (row === 2) {
               rad = rCol * (isStandOnly ? 1.04 : 1.08);
               y = baseY + standH * (isStandOnly ? 0.68 : (1 - 0.12 * frontProx));
+              if (isStandOnly) y -= standH * 0.10 * (1 - smoothstep(0.0, 0.06, edgeDist));
             } else if (isStandOnly && row === 3) {
               rad = rCol * 1.045;
-              y = baseY + standH;
+              y = baseY + standH - standH * 0.22 * (1 - smoothstep(0.0, 0.06, edgeDist));
             } else if (row === 3) {
               if (collarStyle === "sailor") {
                 rad = rCol * (1.14 + 0.06 * backW);
                 y = baseY + standH * 0.72 - 0.016 * backW;
                 zShift = -0.006 * backW;
               } else if (collarStyle === "peter-pan") {
-                rad = rCol * 1.15;
+                rad = rCol * (1.09 + 0.07 * roundCornerTaper);
                 y = baseY + standH * 0.76;
+              } else if (isCamp) {
+                rad = rCol * (1.13 + 0.07 * frontPointPeak);
+                y = baseY + standH * 0.74 - 0.008 * frontPointPeak;
+                zShift = 0.006 * frontPointPeak - 0.005 * backW;
               } else {
                 rad = rCol * (1.14 + 0.08 * frontPointPeak);
-                y = baseY + standH * 0.78 - 0.008 * frontPointPeak;
+                y = baseY + standH * 0.78 - 0.009 * frontPointPeak;
                 zShift = 0.007 * frontPointPeak - 0.005 * backW;
               }
             } else if (row === 4) {
@@ -1383,12 +1427,16 @@ export const View3D = (() => {
                 y = baseY + standH * 0.30 - 0.042 * backW;
                 zShift = -0.014 * backW + 0.004 * frontW;
               } else if (collarStyle === "peter-pan") {
-                rad = rCol * 1.22;
-                y = baseY + standH * 0.36;
-                zShift = 0.005 * frontW - 0.006 * backW;
+                rad = rCol * (1.10 + 0.13 * roundCornerTaper);
+                y = baseY + standH * (0.42 - 0.10 * roundCornerTaper);
+                zShift = 0.005 * frontW * roundCornerTaper - 0.006 * backW;
+              } else if (isCamp) {
+                rad = rCol * (1.18 + 0.14 * frontPointPeak + 0.04 * backW);
+                y = baseY + standH * 0.34 - 0.025 * frontPointPeak - 0.010 * backW;
+                zShift = 0.011 * frontPointPeak - 0.010 * backW;
               } else {
                 rad = rCol * (1.20 + 0.16 * frontPointPeak + 0.04 * backW);
-                y = baseY + standH * 0.36 - 0.020 * frontPointPeak - 0.010 * backW;
+                y = baseY + standH * 0.36 - 0.022 * frontPointPeak - 0.010 * backW;
                 zShift = 0.012 * frontPointPeak - 0.011 * backW;
               }
             } else if (row === 5) {
@@ -1397,12 +1445,16 @@ export const View3D = (() => {
                 y = baseY - 0.012 - 0.070 * backW;
                 zShift = -0.024 * backW + 0.007 * frontW;
               } else if (collarStyle === "peter-pan") {
-                rad = rCol * 1.30;
-                y = baseY + 0.002;
-                zShift = 0.009 * frontW - 0.008 * backW;
+                rad = rCol * (1.11 + 0.21 * roundCornerTaper);
+                y = baseY + 0.004 - 0.006 * roundCornerTaper;
+                zShift = 0.009 * frontW * roundCornerTaper - 0.008 * backW;
+              } else if (isCamp) {
+                rad = rCol * (1.22 + 0.20 * frontPointPeak + 0.06 * backW);
+                y = baseY - 0.010 - 0.040 * frontPointPeak - 0.015 * backW;
+                zShift = 0.015 * frontPointPeak - 0.013 * backW;
               } else {
-                rad = rCol * (1.25 + 0.24 * frontPointPeak + 0.07 * backW);
-                y = baseY - 0.008 - 0.038 * frontPointPeak - 0.016 * backW;
+                rad = rCol * (1.25 + 0.22 * frontPointPeak + 0.06 * backW);
+                y = baseY - 0.006 - 0.042 * frontPointPeak - 0.014 * backW;
                 zShift = 0.017 * frontPointPeak - 0.014 * backW;
               }
             }
@@ -1460,23 +1512,7 @@ export const View3D = (() => {
         colGeo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(cSw, 4));
         colGeo.setIndex(cIdx);
         colGeo.computeVertexNormals();
-        // Bake collar stand groove, roll-line crease, and top-stitched leaf edge shading
-        const cVertCount = cPos.length / 3;
-        const cVCols = new Float32Array(cVertCount * 3);
-        const strideC = collarCols + 1;
-        for (let vi = 0; vi < cVertCount; vi++) {
-          const rowC = Math.floor(vi / strideC);
-          const colC = vi % strideC;
-          const edgeShadow = (colC <= 1 || colC >= collarCols - 1) ? 0.82 : 1.0;
-          const rowShade = isStandOnly
-            ? (rowC === 0 ? 0.80 : (rowC === 1 ? 0.94 : (rowC === 2 ? 0.99 : 0.86)))
-            : (rowC === 0 ? 0.78 : (rowC === 1 ? 0.92 : (rowC === 2 ? 1.00 : (rowC === 3 ? 0.97 : (rowC === 4 ? 0.95 : 0.81)))));
-          const sC = edgeShadow * rowShade;
-          cVCols[vi * 3] = sC;
-          cVCols[vi * 3 + 1] = sC;
-          cVCols[vi * 3 + 2] = sC;
-        }
-        colGeo.setAttribute("color", new THREE.Float32BufferAttribute(cVCols, 3));
+        applyCollarVertexShade(colGeo, collarCols, numRows, isStandOnly);
         const colPart = (bSpec.contrastCollar && fabricState.trim) ? "trim" : "bodice";
         const collarMesh = createGarmentMesh(colGeo, fabricMat(colPart, "front"), colPart, "front", skeleton);
         collarMesh.userData.garmentType = "collar";
@@ -1640,6 +1676,7 @@ export const View3D = (() => {
         jcGeo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(jcSw, 4));
         jcGeo.setIndex(jcIdx);
         jcGeo.computeVertexNormals();
+        applyCollarVertexShade(jcGeo, colSegs, 3, false);
         const jcMesh = createGarmentMesh(jcGeo, fabricMat(lpPart, "front"), lpPart, "front", skeleton);
         jcMesh.userData.garmentType = "collar";
         jcMesh.userData.parentPart = "bodice";
@@ -2734,6 +2771,7 @@ export const View3D = (() => {
         jcGeo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(jcSw, 4));
         jcGeo.setIndex(jcIdx);
         jcGeo.computeVertexNormals();
+        applyCollarVertexShade(jcGeo, colSegs, 3, false);
         const jcMesh = createGarmentMesh(jcGeo, fabricMat(lpPart, "front"), lpPart, "front", skeleton);
         jcMesh.userData.garmentType = "collar";
         jcMesh.userData.isOuterLayer = true;
@@ -2815,13 +2853,22 @@ export const View3D = (() => {
           const phi = rOpenPhi + u * (2 * Math.PI - 2 * rOpenPhi);
           const cosP = Math.cos(phi), sinP = Math.sin(phi);
           const frontW = Math.max(0, cosP);
+          const edgeDistO = Math.min(u, 1 - u);
+          const pointPeakO = isStandCol ? 0 : Math.exp(-Math.pow(edgeDistO / 0.11, 2));
           let rad = rOCol, y = baseYO;
           if (row === 1) { rad = rOCol * 1.02; y = baseYO + standHO * 0.55; }
-          else if (row === 2) { rad = rOCol * 1.05; y = baseYO + standHO; }
-          else if (row === 3) { rad = rOCol * (1.12 + 0.05 * frontW); y = baseYO + standHO * 0.56 - 0.010 * frontW; }
-          else if (row === 4) { rad = rOCol * (1.16 + 0.07 * frontW); y = baseYO + standHO * 0.16 - 0.022 * frontW; }
+          else if (row === 2) {
+            rad = rOCol * 1.05;
+            y = baseYO + standHO - (isStandCol ? standHO * 0.18 * (1 - smoothstep(0.0, 0.06, edgeDistO)) : 0);
+          } else if (row === 3) {
+            rad = rOCol * (1.12 + 0.06 * frontW + 0.07 * pointPeakO);
+            y = baseYO + standHO * 0.56 - 0.010 * frontW - 0.014 * pointPeakO;
+          } else if (row === 4) {
+            rad = rOCol * (1.16 + 0.08 * frontW + 0.14 * pointPeakO);
+            y = baseYO + standHO * 0.14 - 0.018 * frontW - 0.032 * pointPeakO;
+          }
           const x = rad * sinP;
-          const z = rad * neckZScaleO * cosP + torsoZBump(shoulderY, phi, d) * 0.16;
+          const z = rad * neckZScaleO * cosP + torsoZBump(shoulderY, phi, d) * 0.16 + (pointPeakO * 0.012);
           ocPos.push(x, y, z);
           ocUvs.push(u, row / numRowsO);
           const wNeckO = 0.06 * (row / Math.max(1, numRowsO));
@@ -2846,6 +2893,7 @@ export const View3D = (() => {
       ocGeo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(ocSw, 4));
       ocGeo.setIndex(ocIdx);
       ocGeo.computeVertexNormals();
+      applyCollarVertexShade(ocGeo, colCols, numRowsO, isStandCol);
       const ocMesh = createGarmentMesh(ocGeo, fabricMat("outer", "front"), "outer", "front", skeleton);
       ocMesh.userData.garmentType = "collar";
       ocMesh.userData.isOuterLayer = true;
@@ -4795,10 +4843,10 @@ export const View3D = (() => {
     };
 
     const collideTorsoAndLegs = (pt, restY, isTrousers, fitTier = "regular", extraMargin = 0) => {
-      const margin = Math.max(0.0028, (fitTier === "second-skin" ? 0.0036 : (fitTier === "fitted" ? 0.0062 : 0.0105)) + extraMargin);
-      const chestM = Math.max(0.0028, (fitTier === "second-skin" ? 0.0034 : (fitTier === "fitted" ? 0.0060 : 0.0105)) + extraMargin);
-      const spineM = Math.max(0.0028, (fitTier === "second-skin" ? 0.0032 : (fitTier === "fitted" ? 0.0056 : 0.0095)) + extraMargin);
-      const pelvM = Math.max(0.0028, (fitTier === "second-skin" ? 0.0034 : (fitTier === "fitted" ? 0.0060 : 0.010)) + extraMargin);
+      const margin = Math.max(0.0046, (fitTier === "second-skin" ? 0.0052 : (fitTier === "fitted" ? 0.0078 : 0.0120)) + extraMargin);
+      const chestM = Math.max(0.0046, (fitTier === "second-skin" ? 0.0050 : (fitTier === "fitted" ? 0.0076 : 0.0120)) + extraMargin);
+      const spineM = Math.max(0.0046, (fitTier === "second-skin" ? 0.0048 : (fitTier === "fitted" ? 0.0072 : 0.0110)) + extraMargin);
+      const pelvM = Math.max(0.0046, (fitTier === "second-skin" ? 0.0050 : (fitTier === "fitted" ? 0.0076 : 0.0115)) + extraMargin);
       // 1. Sculpted chest / bust / ribcage & pelvis / glutes / iliac crest in live bone frames
       if (restY >= d.hipY + d.span * 0.20 && restY <= d.shoulderY - d.span * 0.012) {
         enforceBoneSculptedSurface(pt, BONE_IDX.chest, d.hipY + d.span * 0.24, d.shoulderY - d.span * 0.012, d, chestM, d.span * 0.11);
@@ -4921,9 +4969,9 @@ export const View3D = (() => {
           const armPushFade = isStitch ? 1.0 : (0.94 + 0.06 * smoothstep(0, 1.5, slRow));
           const preX = p.x, preY = p.y, preZ = p.z;
           const sSide = mesh.userData.armSide || (rx >= 0 ? 1 : -1);
-          const margin = isTight ? 0.0042 : (isFittedTier ? 0.0064 : 0.0102);
-          const shMargin = isTight ? 0.0044 : (isFittedTier ? 0.0065 : 0.0086);
-          const shScale = isTight ? 1.07 : 1.095;
+          const margin = isTight ? 0.0058 : (isFittedTier ? 0.0080 : 0.0118);
+          const shMargin = isTight ? 0.0060 : (isFittedTier ? 0.0082 : 0.0104);
+          const shScale = isTight ? 1.075 : 1.10;
           if (sSide > 0) {
             const shLX = shoLX + (elbLX - shoLX) * 0.16, shLY = shoLY + (elbLY - shoLY) * 0.16, shLZ = shoLZ + (elbLZ - shoLZ) * 0.16;
             pushPointOutOfCapsule(p, shLX, shLY, shLZ, elbLX, elbLY, elbLZ, d.upperR * shScale + shMargin, d.upperR * 0.79 + margin);

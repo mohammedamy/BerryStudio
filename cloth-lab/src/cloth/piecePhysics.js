@@ -111,7 +111,8 @@ export function classifyPiecePhysics(tp, dims = null) {
   const interlined = isPieceInterlined(tp)
   const bendingBoost = interlined ? 2.25 : 1.0
 
-  const isElasticBand = Boolean(
+  const isBeltTrimEarly = schemaRole === 'belt' || Boolean(hint.isBeltTrim)
+  const isElasticBand = !isBeltTrimEarly && Boolean(
     hint.isElasticTrim ||
     hint.sewnBriefWaist ||
     hint.isBriefWaist ||
@@ -165,9 +166,13 @@ export function classifyPiecePhysics(tp, dims = null) {
       : ((role === 'legFront' || role === 'legBack')
         ? 0.92
         : ((hint.isSportBra || hint.isFittedIntimate) ? 0.905 : 0.915))
-    const skinOffset = role === 'sleeve'
-      ? -0.0004 + siblingOffset
-      : ((role === 'legFront' || role === 'legBack') ? -0.0018 + siblingOffset : -0.0034 + siblingOffset)
+    const skinOffset = clamp(
+      role === 'sleeve'
+        ? -0.0018 + siblingOffset
+        : ((role === 'legFront' || role === 'legBack') ? -0.0028 + siblingOffset : -0.0034 + siblingOffset),
+      -0.0038,
+      0.0060
+    )
     return {
       physClass: PHYS_CLASS.BIKINI_INTIMATE,
       restScale,
@@ -181,17 +186,38 @@ export function classifyPiecePhysics(tp, dims = null) {
     }
   }
 
+  const isBeltTrim = schemaRole === 'belt' || hint.isBeltTrim
+  const isOuterOverlayTrim = Boolean(
+    isBeltTrim ||
+    schemaRole === 'lapel-facing' ||
+    schemaRole === 'placket-facing' ||
+    schemaRole === 'undercollar' ||
+    schemaRole === 'epaulette' ||
+    schemaRole === 'pocket' ||
+    schemaRole === 'flap' ||
+    schemaRole === 'front-placket' ||
+    schemaRole === 'collar' ||
+    schemaRole === 'cuff' ||
+    hint.neckKind === 'collar' ||
+    hint.neckKind === 'undercollar' ||
+    hint.neckKind === 'lapel-facing' ||
+    hint.neckKind === 'placket-facing'
+  )
   const isStructured = Boolean(
     (role === 'attachNeck' && hint.neckKind !== 'cape' && hint.neckKind !== 'cape-overlay' && hint.neckKind !== 'hood') ||
     role === 'attachWrist' ||
+    isOuterOverlayTrim ||
     STRUCTURED_SCHEMA_ROLES.has(schemaRole) ||
     hint.isStructuredOuter
   )
   if (isStructured) {
+    const baseStructOff = isBeltTrim
+      ? 0.0048
+      : (isOuterOverlayTrim ? 0.0036 : ((hint.index || 0) > 0 ? 0.0022 : 0.0014))
     return {
       physClass: PHYS_CLASS.STRUCTURED,
-      restScale: 1.0,
-      skinOffset: clamp((hint.index || 0) > 0 ? 0.0012 : 0.0004, -0.0032, 0.0020),
+      restScale: isBeltTrim ? 0.992 : 1.0,
+      skinOffset: clamp(baseStructOff, -0.0012, 0.0060),
       isElastic: false,
       isIntimateKnit: false,
       isLoose: false,
@@ -205,9 +231,13 @@ export function classifyPiecePhysics(tp, dims = null) {
     const restScale = role === 'sleeve'
       ? 0.975
       : ((role === 'legFront' || role === 'legBack') ? 0.955 : 0.945)
-    const skinOffset = role === 'sleeve'
-      ? siblingOffset
-      : ((role === 'legFront' || role === 'legBack') ? -0.0014 + siblingOffset : -0.0024 + siblingOffset)
+    const skinOffset = clamp(
+      role === 'sleeve'
+        ? siblingOffset
+        : ((role === 'legFront' || role === 'legBack') ? -0.0008 + siblingOffset : -0.0012 + siblingOffset),
+      -0.0012,
+      0.0060
+    )
     return {
       physClass: PHYS_CLASS.BIKINI_INTIMATE,
       restScale,
@@ -222,16 +252,17 @@ export function classifyPiecePhysics(tp, dims = null) {
   }
 
   if (hint.isTailoredBodice && !hint.isLooseGarment && (role === 'frontPanel' || role === 'backPanel')) {
+    const baseTailoredOff = hint.isOuterGarment ? 0.0024 : -0.0006
     return {
       physClass: PHYS_CLASS.STRUCTURED,
-      restScale: 0.975,
-      skinOffset: clamp(-0.0018 + siblingOffset, -0.0032, 0.0020),
+      restScale: hint.isOuterGarment ? 0.992 : 0.978,
+      skinOffset: clamp(baseTailoredOff + siblingOffset, -0.0012, 0.0060),
       isElastic: false,
       isIntimateKnit: false,
       isLoose: false,
       flareFactor: 0,
-      interlined: false,
-      bendingBoost: 1.0,
+      interlined,
+      bendingBoost: hint.isOuterGarment ? Math.max(bendingBoost, 1.45) : 1.0,
     }
   }
 
@@ -274,7 +305,7 @@ export function classifyPiecePhysics(tp, dims = null) {
     return {
       physClass: PHYS_CLASS.LOOSE_FLOW,
       restScale: 1.0,
-      skinOffset: clamp(0.0006 + siblingOffset, -0.0032, 0.0020),
+      skinOffset: clamp((hint.isOuterGarment ? 0.0022 : 0.0008) + siblingOffset, -0.0012, 0.0060),
       isElastic: false,
       isIntimateKnit: false,
       isLoose: true,
@@ -287,7 +318,7 @@ export function classifyPiecePhysics(tp, dims = null) {
   return {
     physClass: PHYS_CLASS.STANDARD,
     restScale: 1.0,
-    skinOffset: clamp((hint.index || 0) > 0 ? 0.0010 : -0.0008, -0.0032, 0.0020),
+    skinOffset: clamp(hint.isOuterGarment ? 0.0024 : ((hint.index || 0) > 0 ? 0.0016 : 0.0), -0.0012, 0.0060),
     isElastic: false,
     isIntimateKnit: false,
     isLoose: false,

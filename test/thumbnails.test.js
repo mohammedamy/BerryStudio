@@ -2,15 +2,40 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PATTERNS, LIBRARY } from '../js/data.js';
 import '../js/library.js';
 import '../js/girls-leotards.js';
+import '../js/colab-patterns.js';
 import '../js/fancy-patterns.js';
 import '../js/underwear-library.js';
 import '../js/reference-patterns.js';
 import '../js/abaya-collection.js';
+import '../js/curated-varieties.js';
 import { getPatternThumbnail, ARCHETYPE_IMAGES, PATTERN_SPECIFIC_THUMBS } from '../js/thumbnails.js';
+
+function readJpegDimensions(buf) {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) break;
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    }
+    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    const segLen = buf.readUInt16BE(i + 2);
+    if (segLen < 2) break;
+    i += 2 + segLen;
+  }
+  return null;
+}
+
+void ARCHETYPE_IMAGES;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,7 +54,25 @@ test('every assigned photo in PATTERN_SPECIFIC_THUMBS is unique (zero repetition
   const values = Object.values(PATTERN_SPECIFIC_THUMBS);
   const unique = new Set(values);
   assert.equal(unique.size, values.length, `Expected all assigned photos to be unique, but found ${values.length - unique.size} duplicate(s)`);
-  assert.equal(unique.size, 340, `Expected all 340 patterns to have unique lookbook photos, got ${unique.size}`);
+  assert.equal(unique.size, 438, `Expected 438 assigned unique lookbook photos (340 base + 54 zc + 44 curated), got ${unique.size}`);
+});
+
+test('all 54 previously generic zc_001..zc_054 items and all 44 generated curated items are true 4K (3840x3840) with unique SHA-256 hashes', () => {
+  const seenHashes = new Map();
+  for (const [key, filename] of Object.entries(PATTERN_SPECIFIC_THUMBS)) {
+    const buf = fs.readFileSync(path.join(projectRoot, 'assets/thumbnails', filename));
+    const h = crypto.createHash('sha256').update(buf).digest('hex');
+    assert.ok(!seenHashes.has(h), `Duplicate image bytes for ${key} (${filename}) and ${seenHashes.get(h)}`);
+    seenHashes.set(h, key);
+    if (/^(zc_\d+|wc\d+|mc\d+|gc\d+|bc\d+)$/.test(key)) {
+      const dims = readJpegDimensions(buf);
+      assert.deepEqual(dims, { width: 3840, height: 3840 }, `Expected 4K 3840x3840 for ${key} (${filename}), got ${JSON.stringify(dims)}`);
+    }
+  }
+  for (let i = 1; i <= 54; i++) {
+    const id = `zc_${String(i).padStart(3, '0')}`;
+    assert.equal(PATTERN_SPECIFIC_THUMBS[id], `${id}.jpg`, `Generic fallback remains for ${id}`);
+  }
 });
 
 test('no generic archetype fallback filenames are used in PATTERN_SPECIFIC_THUMBS', () => {

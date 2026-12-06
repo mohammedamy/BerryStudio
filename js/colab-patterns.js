@@ -9,13 +9,53 @@ import { PATTERNS, LIBRARY } from './data.js';
 
 const BASE_W = { chest: 88, waist: 70, hips: 96, shoulder: 39, backLen: 41, sleeve: 58, inseam: 78 };
 
-function scalePiece(tpl, sx, sy, offsetX) {
+function resolveColabRole(tpl, isTrouserLike) {
+  const k = String(tpl.key || '');
+  if (isTrouserLike) {
+    if (/^(?:rfront|lfront)_/i.test(k)) return 'trouser-front';
+    if (/^(?:rback|lback)_/i.test(k)) return 'trouser-back';
+  }
+  if (/^back_0$/i.test(k)) return 'skirt-back-gore';
+  if (/^front_7$/i.test(k)) return 'skirt-front-gore';
+  if (/^right_/i.test(k)) return 'skirt-side-gore-right';
+  if (/^left_/i.test(k)) return 'skirt-side-gore-left';
+  if (/^front_0$/i.test(k)) return 'hip-panel-front';
+  if (/^back_1$/i.test(k)) return 'hip-panel-back';
+  return tpl.role;
+}
+
+function buildColabEdgeMap(seams, templates, idPrefix) {
+  const byKey = new Map();
+  if (!Array.isArray(seams) || !seams.length) return byKey;
+  const lenByKey = new Map(templates.map((t) => [t.key, t.outline.length]));
+  const parseRef = (ref) => {
+    const m = /^([^/]+)\/edge-(\d+)$/.exec(ref || '');
+    return m ? { key: m[1], edgeIdx: parseInt(m[2], 10) } : null;
+  };
+  for (const s of seams) {
+    const aRef = parseRef(s.a);
+    const bRef = parseRef(s.b);
+    if (!aRef || !bRef) continue;
+    const seamId = `${idPrefix || 'zc'}_${s.id}`;
+    for (const ref of [aRef, bRef]) {
+      const len = lenByKey.get(ref.key);
+      if (!len) continue;
+      const fromIdx = ref.edgeIdx % len;
+      const toIdx = (fromIdx + 1) % len;
+      if (!byKey.has(ref.key)) byKey.set(ref.key, []);
+      byKey.get(ref.key).push({ fromIdx, toIdx, seamId });
+    }
+  }
+  return byKey;
+}
+
+function scalePiece(tpl, sx, sy, offsetX, role, edges) {
   const r = (v) => Math.round(v * 1000) / 1000;
-  return {
+  const piece = {
     key: tpl.key,
     name: tpl.name,
     desc: tpl.desc,
-    role: tpl.role,
+    role,
     cutOnFold: false,
     bilateral: false,
     outline: tpl.outline.map(([x, y]) => [r(x * sx + offsetX), r(y * sy)]),
@@ -29,25 +69,31 @@ function scalePiece(tpl, sx, sy, offsetX) {
     notches: tpl.notches.map(([x, y]) => [r(x * sx + offsetX), r(y * sy)]),
     darts: [],
   };
+  if (edges && edges.length) piece.edges = edges;
+  return piece;
 }
 
-function buildGradedPieces(templates, type, m) {
+function buildGradedPieces(templates, type, m, seams, idPrefix) {
   const chest = (m && m.chest) || BASE_W.chest;
   const hips = (m && m.hips) || BASE_W.hips;
   const backLen = (m && m.backLen) || BASE_W.backLen;
   const inseam = (m && m.inseam) || BASE_W.inseam;
   const sleeve = (m && m.sleeve) || BASE_W.sleeve;
 
-  const widthRef = (type === 'skirt' || type === 'trousers') ? (hips / BASE_W.hips) : (chest / BASE_W.chest);
-  const lenRef = (type === 'trousers' || type === 'jumpsuit') ? (inseam / BASE_W.inseam) : (backLen / BASE_W.backLen);
+  const isTrouserLike = type === 'trousers' || type === 'jumpsuit' ||
+    templates.some((t) => /^(?:[rl]front|[rl]back)_/i.test(t.key || ''));
+  const widthRef = (type === 'skirt' || isTrouserLike) ? (hips / BASE_W.hips) : (chest / BASE_W.chest);
+  const lenRef = isTrouserLike ? (inseam / BASE_W.inseam) : (backLen / BASE_W.backLen);
+  const edgeMap = buildColabEdgeMap(seams, templates, idPrefix);
 
   let cursorX = 4;
   return templates.map((tpl) => {
-    const isSleeve = tpl.role.includes('sleeve');
+    const role = resolveColabRole(tpl, isTrouserLike);
+    const isSleeve = role.includes('sleeve');
     const sx = widthRef;
     const sy = isSleeve ? (sleeve / BASE_W.sleeve) : lenRef;
     const maxLocalX = Math.max(...tpl.outline.map((p) => p[0])) * sx;
-    const piece = scalePiece(tpl, sx, sy, cursorX);
+    const piece = scalePiece(tpl, sx, sy, cursorX, role, edgeMap.get(tpl.key));
     cursorX += maxLocalX + 6;
     return piece;
   });
@@ -62,7 +108,7 @@ for (const item of COLAB_CATALOGUE) {
     name: item.name,
     desc: item.desc,
     seams: item.seams,
-    pieces: (m) => buildGradedPieces(item.base_pieces, item.type, m),
+    pieces: (m) => buildGradedPieces(item.base_pieces, item.type, m, item.seams, item.id),
   };
   LIBRARY.push({
     id: item.id,

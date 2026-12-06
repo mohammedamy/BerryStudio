@@ -465,39 +465,71 @@ export function updateMeshFitLimbsFromGLB(scene, baseRig, dims, vrmBoneNames = n
     updateLeg(rightUp, rightLow, rightFoot, legLatX(rightUp, rightLow) >= centerX ? 27 : 23)
   }
 
-  // Ensure upper-thigh capsules (#23 / #27) enclose standing SkinnedMesh outer hip/thigh contours
-  const capR = (dims?.hipR || 0.16) * 0.82
-  const thighSlots = [23, 27].filter((tidx) => {
-    const c = rig[tidx]
-    return c && Math.abs(c.a[2] - c.b[2]) < 0.10 && Math.abs(c.b[1] - c.a[1]) > 0.05
-  })
-  if (thighSlots.length > 0) {
+  // Fit both posed arm (`17,18,20,21`) and leg (`23,24,25,27,28,29`) capsule radii
+  // directly against the posed SkinnedMesh geometry so heavy/curvy limbs never clip.
+  const legCapR = (dims?.hipR || 0.16) * 0.85
+  const armCapR = Math.max(0.065, (dims?.upperR || 0.048) * 1.95)
+  const limbSlots = [
+    { idx: 17, isArm: true, cap: armCapR, pad: 0.0078 },
+    { idx: 18, isArm: true, cap: armCapR * 0.86, pad: 0.0074 },
+    { idx: 20, isArm: true, cap: armCapR, pad: 0.0078 },
+    { idx: 21, isArm: true, cap: armCapR * 0.86, pad: 0.0074 },
+    { idx: 23, isArm: false, cap: legCapR, pad: 0.0078 },
+    { idx: 24, isArm: false, cap: legCapR * 0.72, pad: 0.0076 },
+    { idx: 25, isArm: false, cap: legCapR * 0.60, pad: 0.0074 },
+    { idx: 27, isArm: false, cap: legCapR, pad: 0.0078 },
+    { idx: 28, isArm: false, cap: legCapR * 0.72, pad: 0.0076 },
+    { idx: 29, isArm: false, cap: legCapR * 0.60, pad: 0.0074 },
+  ].filter((s) => rig[s.idx])
+
+  if (limbSlots.length > 0) {
     const tv = new THREE.Vector3()
     scene.traverse((mesh) => {
       if (!mesh.isSkinnedMesh || !mesh.geometry?.attributes?.position) return
       const pos = mesh.geometry.attributes.position
       const armW = computeSkinnedArmWeights(mesh)
       const mw = mesh.matrixWorld
-      for (const tidx of thighSlots) {
-        const c = rig[tidx]
-        const yMin = Math.min(c.a[1], c.b[1])
-        const yMax = Math.max(c.a[1], c.b[1])
-        const sideSign = Math.sign(c.a[0]) || (tidx === 23 ? -1 : 1)
-        let maxLo = c.ra || 0
-        let maxHi = c.rb || 0
-        for (let i = 0; i < pos.count; i++) {
-          if (armW && armW[i] > 0.25) continue
+      const maxSearchR2 = legCapR * legCapR * 1.35
+      for (const slot of limbSlots) {
+        const c = rig[slot.idx]
+        const abx = c.b[0] - c.a[0], aby = c.b[1] - c.a[1], abz = c.b[2] - c.a[2]
+        const len2 = abx * abx + aby * aby + abz * abz
+        if (len2 < 1e-6) continue
+        c.maxLo = c.ra || 0
+        c.maxHi = c.rb || 0
+      }
+      for (let i = 0; i < pos.count; i++) {
+        const wArm = armW ? armW[i] : 0
+        if (typeof mesh.getVertexPosition === 'function') {
+          mesh.getVertexPosition(i, tv).applyMatrix4(mw)
+        } else {
           tv.fromBufferAttribute(pos, i).applyMatrix4(mw)
-          if (tv.y < yMin || tv.y > yMax || Math.sign(tv.x) !== sideSign || Math.abs(tv.x) <= 0.01) continue
-          const t = (tv.y - c.a[1]) / (c.b[1] - c.a[1])
-          const cx = c.a[0] + (c.b[0] - c.a[0]) * t
-          const cz = c.a[2] + (c.b[2] - c.a[2]) * t
-          const d = Math.hypot(tv.x - cx, tv.z - cz) + 0.005
-          if (t <= 0.55 && d > maxLo) maxLo = d
-          if (t >= 0.45 && d > maxHi) maxHi = d
         }
-        c.ra = Math.min(capR, maxLo)
-        c.rb = Math.min(capR, maxHi)
+        for (const slot of limbSlots) {
+          if (slot.isArm ? wArm < 0.35 : wArm > 0.25) continue
+          const c = rig[slot.idx]
+          const abx = c.b[0] - c.a[0], aby = c.b[1] - c.a[1], abz = c.b[2] - c.a[2]
+          const len2 = abx * abx + aby * aby + abz * abz
+          if (len2 < 1e-6) continue
+          const t = ((tv.x - c.a[0]) * abx + (tv.y - c.a[1]) * aby + (tv.z - c.a[2]) * abz) / len2
+          if (t < 0.04 || t > 0.96) continue
+          const cx = c.a[0] + abx * t, cy = c.a[1] + aby * t, cz = c.a[2] + abz * t
+          const dx = tv.x - cx, dy = tv.y - cy, dz = tv.z - cz
+          const d2 = dx * dx + dy * dy + dz * dz
+          if (d2 > maxSearchR2) continue
+          const d = Math.sqrt(d2) + slot.pad
+          if (t <= 0.55 && d > c.maxLo) c.maxLo = d
+          if (t >= 0.45 && d > c.maxHi) c.maxHi = d
+        }
+      }
+      for (const slot of limbSlots) {
+        const c = rig[slot.idx]
+        if (c.maxLo !== undefined) {
+          c.ra = Math.min(slot.cap, c.maxLo)
+          c.rb = Math.min(slot.cap, c.maxHi)
+          delete c.maxLo
+          delete c.maxHi
+        }
       }
     })
   }

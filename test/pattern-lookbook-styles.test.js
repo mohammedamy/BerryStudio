@@ -7,6 +7,7 @@ import '../js/fancy-patterns.js';
 import '../js/underwear-library.js';
 import '../js/reference-patterns.js';
 import '../js/abaya-collection.js';
+import '../js/curated-varieties.js';
 import {
   PATTERN_LOOKBOOK_STYLES,
   getPatternLookbookStyle,
@@ -51,10 +52,10 @@ function makeMeasurements(category) {
   });
 }
 
-test('PATTERN_LOOKBOOK_STYLES has exact 1:1 coverage across all 340 PATTERNS with valid fabrics and hex colors', () => {
+test('PATTERN_LOOKBOOK_STYLES has exact 1:1 coverage across all 440 PATTERNS with valid fabrics and hex colors', () => {
   const patIds = new Set(Object.keys(PATTERNS));
   const styleIds = new Set(Object.keys(PATTERN_LOOKBOOK_STYLES));
-  assert.equal(patIds.size, 340, 'expected 340 PATTERNS');
+  assert.equal(patIds.size, 440, 'expected 440 PATTERNS');
   const missing = [...patIds].filter((id) => !styleIds.has(id));
   const extra = [...styleIds].filter((id) => !patIds.has(id));
   assert.deepEqual(missing, [], `missing lookbook styles: ${missing.join(', ')}`);
@@ -248,5 +249,22 @@ test('all 340 patterns avoid sleeve-only 3D classification, keep sleeveless/slee
     }
     assert.equal(metrics.present.bodice, true, `${id} bodice present`);
     assert.equal(metrics.present.sleeve, true, `${id} sleeve present`);
+  }
+
+  for (const id of ['mc05', 'bc05', 'wc14', 'mens_shirt', 'mc01']) {
+    const pat = PATTERNS[id];
+    const m = makeMeasurements(pat.category);
+    const lb = getPatternLookbookStyle(id, pat);
+    const pieces = applyLookbookPieceColors(pat.pieces(m).map((p) => ({ ...p, visible: true })), id, pat);
+    const metrics = computePatternMetrics3D(pieces, m, pat.category, pat, lb);
+    assert.equal(metrics.bodice.isOpenFront, false, `${id} shirt/overshirt must stay closed-front with collar & placket`);
+  }
+  for (const id of ['mf01', 'bf11', 'mc18']) {
+    const pat = PATTERNS[id];
+    const m = makeMeasurements(pat.category);
+    const lb = getPatternLookbookStyle(id, pat);
+    const pieces = applyLookbookPieceColors(pat.pieces(m).map((p) => ({ ...p, visible: true })), id, pat);
+    const metrics = computePatternMetrics3D(pieces, m, pat.category, pat, lb);
+    assert.equal(metrics.bodice.isOpenFront, true, `${id} jacket/tuxedo/noragi stays open-front`);
   }
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF, useAnimations } from '@react-three/drei'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import {
@@ -15,6 +15,7 @@ import {
   resolveVRMBoneNames,
 } from './reposeGLB'
 import { deriveMeshFitCollisionRig } from './meshFitCollisionRig'
+import { buildGLBBodyEnvelopeTexture, computeGLBEnvelopeFrames } from './bodyEnvelope'
 import { applyFFDLattice } from './ffdLattice'
 import { applyGLBSkinTone, attachGLBHeadStyling, cloneGLBMaterials } from '../../../js/human-mannequin.js'
 import { cloneGLBGeometries } from '../../../js/mannequin-limb-pose.js'
@@ -141,9 +142,14 @@ export default function GLBAvatar({
     const baseRig = standingFixed
       ? updateMeshFitLimbsFromGLB(cloned, rawBaseRig, dims, vrmBoneNames, { restRootY: restState.rootY })
       : rawBaseRig
-    return { cloned, isVRM, vrmBoneNames, standingFixed, baseRig, restState, baseWarn }
+    const baseEnv = baseRig ? buildGLBBodyEnvelopeTexture(cloned, baseRig, dims, vrmBoneNames) : null
+    return { cloned, isVRM, vrmBoneNames, standingFixed, baseRig, baseEnv, restState, baseWarn }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, dims, softwareGL])
+
+  useEffect(() => () => {
+    basePrepared?.baseEnv?.texture?.dispose?.()
+  }, [basePrepared])
 
   const styledBase = useMemo(() => {
     const { cloned, vrmBoneNames, restState, standingFixed } = basePrepared
@@ -191,7 +197,7 @@ export default function GLBAvatar({
 
   const hasCustomLimbs = hasActiveLimbPose(limbPose)
   const preparedScene = useMemo(() => {
-    const { cloned, vrmBoneNames, standingFixed, baseRig, restState, baseWarn } = styledBase
+    const { cloned, vrmBoneNames, standingFixed, baseRig, baseEnv, restState, baseWarn } = styledBase
     meshWarningRef.current = baseWarn
     if (!baseRig || !restState) {
       if (collisionRigRef) collisionRigRef.current = null
@@ -209,16 +215,22 @@ export default function GLBAvatar({
       applyLimbPoseToGLB(cloned, limbPose, vrmBoneNames, { reground: true })
     }
     if (collisionRigRef) {
-      collisionRigRef.current = (pose !== 'standing' && pose !== 'walk') || hasCustomLimbs
+      const posedRig = (pose !== 'standing' && pose !== 'walk') || hasCustomLimbs
         ? updateMeshFitLimbsFromGLB(cloned, baseRig, dims, vrmBoneNames, { restRootY: restState.rootY })
-        : baseRig
+        : baseRig.map((c) => ({ ...c, a: [...c.a], b: [...c.b] }))
+      if (posedRig && baseRig.pinOffset && !posedRig.pinOffset) posedRig.pinOffset = [...baseRig.pinOffset]
+      if (posedRig && baseEnv) {
+        posedRig.bodyEnvelope = baseEnv
+        posedRig.envelopeFrames = computeGLBEnvelopeFrames(cloned, baseEnv)
+      }
+      collisionRigRef.current = posedRig
     }
     return cloned
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styledBase, pose, limbPose, dims, hasCustomLimbs])
   useEffect(() => {
     if (basePrepared?.baseRig) onRigReady?.()
-  }, [basePrepared, onRigReady])
+  }, [basePrepared, preparedScene, onRigReady])
   // Flush the ref computed above into real state — deferred to an effect
   // (never called directly inside the useMemo above) since that's the
   // earliest point in React's render cycle where updating a component's
@@ -242,6 +254,18 @@ export default function GLBAvatar({
     const action = actions[walkName]
     if (action) action.reset().fadeIn(0.2).play()
   }, [pose, hasCustomLimbs, actions, names])
+
+  useFrame(() => {
+    if (pose !== 'walk' || hasCustomLimbs || !names || !names.length) return
+    const { standingFixed, baseRig, baseEnv, vrmBoneNames, restState } = basePrepared || {}
+    if (!standingFixed || !baseRig || !collisionRigRef) return
+    const rig = updateMeshFitLimbsFromGLB(preparedScene, baseRig, dims, vrmBoneNames, { restRootY: restState?.rootY ?? null })
+    if (baseEnv) {
+      rig.bodyEnvelope = baseEnv
+      rig.envelopeFrames = computeGLBEnvelopeFrames(preparedScene, baseEnv)
+    }
+    collisionRigRef.current = rig
+  })
 
   // Mesh-level limitations (no recognized rig, VRM) take priority over the
   // walk-specific one when both happen to apply — they're the more

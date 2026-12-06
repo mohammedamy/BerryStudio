@@ -6,6 +6,7 @@ import '../../../js/fancy-patterns.js'
 import '../../../js/underwear-library.js'
 import '../../../js/reference-patterns.js'
 import '../../../js/abaya-collection.js'
+import '../../../js/curated-varieties.js'
 import { PATTERNS, computeMeasurements } from '../../../js/data.js'
 import { buildHumanMannequin } from '../../../js/human-mannequin.js'
 import { convertAppPattern } from '../pattern/importFromApp.js'
@@ -68,10 +69,10 @@ function toPayloadPiece(p, i) {
   }
 }
 
-describe('340-pattern zero-penetration and seam integrity sweep', () => {
-  test('all 340 patterns assemble with finite coordinates, zero capsule penetration, and no stretched cross-body seams', () => {
+describe('440-pattern zero-penetration and seam integrity sweep', () => {
+  test('all 440 patterns assemble with finite coordinates, zero capsule penetration, and no stretched cross-body seams', () => {
     const ids = Object.keys(PATTERNS)
-    expect(ids.length).toBeGreaterThanOrEqual(340)
+    expect(ids.length).toBeGreaterThanOrEqual(440)
 
     const failures = []
     for (const id of ids) {

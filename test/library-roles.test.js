@@ -6,6 +6,7 @@ import '../js/girls-leotards.js';
 import { FancyGen } from '../js/fancy-patterns.js';
 import '../js/underwear-library.js';
 import '../js/abaya-collection.js';
+import '../js/curated-varieties.js';
 
 void FancyGen; // side-effect import only
 
@@ -89,7 +90,8 @@ const KNOWN_INVALID_ROLE_COUNTS = { 'cape-sleeve': 2 };
 // v90: 20 embroidered modest/hijab abayas in js/abaya-collection.js (+101 pieces, all valid roles).
 // v104: polo collar+placket on m10/b10 (+4), b06 hood (+1), gy006/gy008 remove extra skirts (-4),
 //       sleeveless conversion on gy037/gy046/gy058/gy074 swaps sleeve for armhole binding (0 net).
-const BASELINE = { total: 2269, valid: 2265, none: 2, roleslessPatterns: 1 };
+// v132: 100 curated non-redundant varieties in js/curated-varieties.js (+659 pieces, all valid roles).
+const BASELINE = { total: 2928, valid: 2924, none: 2, roleslessPatterns: 1 };
 
 test('every declared piece role is in the 53-value vocabulary, except the two documented pre-existing exceptions', () => {
   const ids = Object.keys(PATTERNS);

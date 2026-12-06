@@ -18,9 +18,9 @@ import { applyLimbPoseToTargets, hasActiveLimbPose } from '../../../js/mannequin
 //   `standing`, `apose`, `tpose`, `contrapposto`, `seated`, and live `walk`.
 export const MAX_COLLISION_CAPSULES = 32
 
-// Outward cloth-thickness + triangle-chord sag clearance (5.2mm) so
-// tight garments (underwear, leggings) hug the skin cleanly without clipping.
-const SKIN_CLEARANCE = 0.0052
+// Outward cloth-thickness + triangle-chord sag clearance (7.6mm) so
+// tight garments hug the skin cleanly without polygon chord clipping.
+const SKIN_CLEARANCE = 0.0076
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v
@@ -958,13 +958,13 @@ export function projectPointOutsideCapsules(p, collisionRig, clearanceOffset = 0
   return [px, py, pz]
 }
 
-const SHOULDER_PIN_RADIUS = 0.036
+const SHOULDER_PIN_RADIUS = 0.044
 
 export function deriveShoulderPinSegments(dims) {
   const { shoulderHalf, shoulderY, span, kid } = dims
   return [-1, 1].map((side) => ([
-    [side * shoulderHalf * 0.18, shoulderY + span * (kid ? 0.034 : 0.022), 0],
-    [side * shoulderHalf * 0.90, shoulderY - span * 0.014, 0],
+    [side * shoulderHalf * 0.30, shoulderY + span * (kid ? 0.122 : 0.114), 0],
+    [side * shoulderHalf * 0.92, shoulderY + span * (kid ? 0.048 : 0.040), 0],
   ]))
 }
 
@@ -1054,15 +1054,22 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
         }
       }
     }
+    const hasUnsewnCollar = triangulatedPieces.some(
+      (p) => p.role === 'attachNeck'
+        && !p.placementHint?.hasNeckSeams
+        && ['collar', 'collar-stand', 'collar-band', 'undercollar'].includes(p.placementHint?.neckKind),
+    )
     for (const tp of triangulatedPieces) {
       if (tp.role === 'sleeve') continue
       const offset = pieceOffset[tp.pieceId]
       const pts = tp.positions2D
       if (offset == null || !pts) continue
       const isTorsoPanel = tp.role === 'frontPanel' || tp.role === 'backPanel'
-      let minY = Infinity, maxY = -Infinity
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
       if (isTorsoPanel) {
-        for (const [, y] of pts) {
+        for (const [x, y] of pts) {
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
           if (y < minY) minY = y
           if (y > maxY) maxY = y
         }
@@ -1070,9 +1077,43 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       const shoulderCutY = isTorsoPanel
         ? minY + Math.min(6.6, Math.max(3.2, (maxY - minY) * 0.12))
         : Infinity
+      let neckBins = null
+      let cxP = 0
+      let spanXP = 1
+      if (isTorsoPanel && hasUnsewnCollar) {
+        const splitP = tp.placementHint?.splitSide || 0
+        cxP = splitP > 0 ? minX : (splitP < 0 ? maxX : (minX < -1e-2 && maxX > 1e-2 ? 0 : 0.5 * (minX + maxX)))
+        spanXP = Math.max(1e-4, splitP ? (maxX - minX) : Math.max(Math.abs(minX - cxP), Math.abs(maxX - cxP)))
+        neckBins = new Float32Array(16).fill(Infinity)
+        for (const [x, y] of pts) {
+          const b = Math.min(15, Math.max(0, Math.floor((Math.abs(x - cxP) / spanXP) * 15)))
+          if (y < neckBins[b]) neckBins[b] = y
+        }
+        for (let pass = 0; pass < 3; pass++) {
+          for (let b = 0; b < 16; b++) {
+            if (!Number.isFinite(neckBins[b])) {
+              const prev = b > 0 && Number.isFinite(neckBins[b - 1]) ? neckBins[b - 1] : Infinity
+              const next = b < 15 && Number.isFinite(neckBins[b + 1]) ? neckBins[b + 1] : Infinity
+              if (Number.isFinite(prev) && Number.isFinite(next)) neckBins[b] = 0.5 * (prev + next)
+              else if (Number.isFinite(prev)) neckBins[b] = prev
+              else if (Number.isFinite(next)) neckBins[b] = next
+            }
+          }
+        }
+      }
       for (let localIdx = 0; localIdx < pts.length; localIdx++) {
-        if (isTorsoPanel && pts[localIdx][1] > shoulderCutY) continue
         const sp = renderVertexToSimParticle[offset + localIdx]
+        const [px, py] = pts[localIdx]
+        if (neckBins && !sleeveSimParticles[sp]) {
+          const absX = Math.abs(px - cxP)
+          if (absX <= Math.max(10.5, spanXP * 0.48)) {
+            const bF = Math.min(15, Math.max(0, (absX / spanXP) * 15))
+            const b0 = Math.floor(bF), b1 = Math.min(15, b0 + 1)
+            const colTopY = neckBins[b0] * (1 - (bF - b0)) + neckBins[b1] * (bF - b0)
+            if (colTopY <= minY + 14.0 && py <= colTopY + 1.8) mask[sp] = 1
+          }
+        }
+        if (isTorsoPanel && py > shoulderCutY) continue
         if (shoulderMask[sp] && !sleeveSimParticles[sp]) mask[sp] = 1
       }
     }
@@ -1089,7 +1130,7 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
   // never pin mid-rise fly or crotch vertices open. Briefs/trunks sewn to a
   // waist elastic defer their rim pin to that waist elastic band.
   if (Array.isArray(triangulatedPieces) && triangulatedPieces.length > 0 && pieceOffset && renderVertexToSimParticle) {
-    const pinTopTacks = (pts, offset, cutY) => {
+    const pinTopTacks = (pts, offset, cutY, groupCode = 2) => {
       const bestBySector = new Array(6).fill(-1)
       const bestDist = new Float64Array(6).fill(Infinity)
       for (let localIdx = 0; localIdx < pts.length; localIdx++) {
@@ -1109,13 +1150,13 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       let count = 0
       for (let s = 0; s < 6; s++) {
         if (bestBySector[s] >= 0) {
-          mask[bestBySector[s]] = 1
+          mask[bestBySector[s]] = groupCode
           count++
         }
       }
       if (count < 3) {
         for (let localIdx = 0; localIdx < pts.length; localIdx++) {
-          if (pts[localIdx][1] <= cutY) mask[renderVertexToSimParticle[offset + localIdx]] = 1
+          if (pts[localIdx][1] <= cutY) mask[renderVertexToSimParticle[offset + localIdx]] = groupCode
         }
       }
     }
@@ -1130,7 +1171,7 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       let minY = Infinity
       for (const [, y] of pts) if (y < minY) minY = y
       if (tp.placementHint?.isBrief) {
-        pinTopTacks(pts, offset, minY + 1.5)
+        pinTopTacks(pts, offset, minY + 1.5, 2)
         continue
       }
       const isTrouserOrSkirtPanel = tp.role === 'legFront' || tp.role === 'legBack' || tp.role === 'hipPanelFront' || tp.role === 'hipPanelBack' || tp.role.startsWith('gore')
@@ -1138,12 +1179,12 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       for (let localIdx = 0; localIdx < pts.length; localIdx++) {
         if (isTrouserOrSkirtPanel && pts[localIdx][1] > topCutY) continue
         const sp = renderVertexToSimParticle[offset + localIdx]
-        if (waistbandMask[sp]) mask[sp] = 1
+        if (waistbandMask[sp]) mask[sp] = 2
       }
     }
   } else {
     for (let i = 0; i < simParticleCount; i++) {
-      if (waistbandMask[i]) mask[i] = 1
+      if (waistbandMask[i]) mask[i] = 2
     }
   }
 
@@ -1178,13 +1219,13 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
         let tackCount = 0
         for (let s = 0; s < 6; s++) {
           if (bestBySector[s] >= 0) {
-            mask[bestBySector[s]] = 1
+            mask[bestBySector[s]] = 2
             tackCount++
           }
         }
         if (tackCount < 3) {
           for (let localIdx = 0; localIdx < pts.length; localIdx++) {
-            if (pts[localIdx][1] <= minY + 0.7) mask[renderVertexToSimParticle[offset + localIdx]] = 1
+            if (pts[localIdx][1] <= minY + 0.7) mask[renderVertexToSimParticle[offset + localIdx]] = 2
           }
         }
         continue
@@ -1196,7 +1237,7 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
         for (let localIdx = 0; localIdx < pts.length; localIdx++) {
           const yCm = pts[localIdx][1]
           if (yCm <= minY + 1.8 || yCm >= maxY - 1.8) {
-            mask[renderVertexToSimParticle[offset + localIdx]] = 1
+            mask[renderVertexToSimParticle[offset + localIdx]] = 2
           }
         }
         continue
@@ -1274,32 +1315,40 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
             continue
           }
           const nk = tp.placementHint?.neckKind || ''
-          if (nk === 'collar' || nk === 'collar-stand' || nk === 'collar-band' || nk === 'undercollar') {
-            if (heightCm > widthCm * 1.35) {
+          if (nk === 'collar-stand' || nk === 'collar-band') {
+            if (
+              yCm <= minY + Math.max(2.05, heightCm * 0.48) ||
+              yCm >= maxY - Math.max(2.05, heightCm * 0.48)
+            ) mask[sp] = 1
+          } else if (nk === 'collar' || nk === 'undercollar') {
+            if (tp.placementHint?.hasNeckSeams) {
+              const isCrest = yCm <= minY + Math.max(1.8, heightCm * 0.42)
+              const isPointTip = yCm >= maxY - 1.6 && (xCm <= minX + widthCm * 0.14 || xCm >= maxX - widthCm * 0.14)
+              if (isCrest || isPointTip) mask[sp] = 1
+            } else if (tp.placementHint?.isUnfoldedShawlCollar || heightCm > widthCm * 1.25) {
               if (
-                xCm <= minX + Math.max(2.2, widthCm * 0.45) ||
-                yCm <= minY + 2.0 ||
-                yCm >= maxY - 2.0
+                Math.abs(xCm) <= Math.max(2.5, widthCm * 0.30) ||
+                yCm <= minY + Math.max(2.8, heightCm * 0.45) ||
+                yCm >= maxY - Math.max(2.5, heightCm * 0.22)
               ) mask[sp] = 1
-            } else if (nk === 'collar-stand' || nk === 'collar-band' || heightCm <= 9) {
+            } else {
+              const cxCol = 0.5 * (minX + maxX)
+              const isCrest = yCm <= minY + Math.max(2.2, heightCm * 0.50)
+              const isFrontWing = Math.abs(xCm - cxCol) >= widthCm * 0.36
+              if (isCrest || isFrontWing) mask[sp] = 1
+            }
+          } else if (nk === 'lapel-facing' || nk === 'placket-facing' || nk === 'epaulette') {
+            if (nk === 'epaulette') {
               if (
-                yCm <= minY + Math.max(1.8, heightCm * 0.36) ||
-                yCm >= maxY - Math.max(1.8, heightCm * 0.40)
+                yCm <= minY + Math.max(1.4, heightCm * 0.35) ||
+                xCm <= minX + Math.max(1.4, widthCm * 0.25) ||
+                xCm >= maxX - Math.max(1.4, widthCm * 0.25)
               ) mask[sp] = 1
             } else if (
-              yCm <= minY + Math.max(2.4, heightCm * 0.34) ||
-              yCm >= maxY - Math.max(1.8, heightCm * 0.18) ||
-              xCm <= minX + Math.max(1.8, widthCm * 0.15) ||
-              xCm >= maxX - Math.max(1.8, widthCm * 0.15)
-            ) {
-              mask[sp] = 1
-            }
-          } else if (nk === 'lapel-facing' || nk === 'placket-facing') {
-            if (
-              yCm <= minY + Math.max(2.2, heightCm * 0.22) ||
+              yCm <= minY + Math.max(2.6, heightCm * 0.24) ||
               yCm >= maxY - Math.max(2.2, heightCm * 0.20) ||
-              xCm <= minX + Math.max(2.0, widthCm * 0.18) ||
-              xCm >= maxX - Math.max(2.0, widthCm * 0.18)
+              xCm <= minX + Math.max(2.0, widthCm * 0.20) ||
+              xCm >= maxX - Math.max(2.0, widthCm * 0.20)
             ) mask[sp] = 1
           } else {
             const topBand = yCm <= minY + Math.max(2.0, heightCm * 0.25)
@@ -1315,7 +1364,11 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
           if (role === 'attachWrist') {
             const topRim = yCm <= minY + Math.max(1.4, heightCm * 0.22)
             const botRim = heightCm <= 12 && yCm >= maxY - Math.max(1.4, heightCm * 0.22)
-            if (topRim || botRim) mask[sp] = 1
+            if (topRim || botRim) {
+              const sideHint = tp.placementHint?.side
+              const onUpperArm = tp.placementHint?.sleeveLengthCm && tp.placementHint.sleeveLengthCm < 0.78 * (dims.armLen ? dims.armLen * 100 : 60)
+              mask[sp] = onUpperArm ? 1 : (sideHint ? (sideHint > 0 ? 3 : 4) : (simRestPositions[sp * 3] >= 0 ? 3 : 4))
+            }
           } else {
             const topBand = yCm <= minY + Math.max(2.0, heightCm * 0.22)
             const compactStitch = heightCm <= 28 && (
@@ -1326,9 +1379,16 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
             if (topBand || compactStitch) mask[sp] = 1
           }
         } else if (WAIST_OR_HEM_ATTACH_ROLES.has(role)) {
-          const topBand = yCm <= minY + Math.max(2.0, heightCm * 0.16)
-          const narrowBand = heightCm <= 12 && yCm >= maxY - Math.max(1.6, heightCm * 0.22)
-          if (topBand || narrowBand) mask[sp] = 1
+          const isBeltRole = tp.placementHint?.schemaRole === 'belt' || tp.placementHint?.isBeltTrim
+          if (isBeltRole && (role === 'attachWaist' || role === 'attachWaistBack')) {
+            const topRim = yCm <= minY + Math.max(1.6, heightCm * 0.30)
+            const botRim = heightCm <= 12 && yCm >= maxY - Math.max(1.6, heightCm * 0.30)
+            if (topRim || botRim) mask[sp] = 2
+          } else {
+            const topBand = yCm <= minY + Math.max(2.0, heightCm * 0.16)
+            const narrowBand = heightCm <= 12 && yCm >= maxY - Math.max(1.6, heightCm * 0.22)
+            if (topBand || narrowBand) mask[sp] = 2
+          }
         }
       }
     }
@@ -1395,8 +1455,18 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       const pinnedSpanX = pinnedCount > 1 ? (pinnedMaxX - pinnedMinX) : 0
       if (pinnedCount < 3 || (topSpanX > 0.04 && pinnedSpanX < topSpanX * 0.35)) {
         const pinBandY = maxY - Math.max(0.025, spanY * 0.14)
+        const waistSplitY = (dims?.hipY ?? 0.85) + (dims?.span ?? 0.36) * 0.48
+        const wristThresholdX = Math.max(0.18, (dims?.shoulderHalf ?? 0.18) + (dims?.upperR ?? 0.04) * 1.1)
         for (const sp of comp) {
-          if (simRestPositions[sp * 3 + 1] >= pinBandY) mask[sp] = 1
+          const sy = simRestPositions[sp * 3 + 1]
+          if (sy >= pinBandY) {
+            const sx = simRestPositions[sp * 3]
+            if (sy < waistSplitY && Math.abs(sx) > wristThresholdX) {
+              mask[sp] = sx >= 0 ? 3 : 4
+            } else {
+              mask[sp] = sy < waistSplitY ? 2 : 1
+            }
+          }
         }
       }
     }

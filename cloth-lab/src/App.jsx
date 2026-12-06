@@ -33,6 +33,53 @@ import { t, dirFor } from './i18n'
 
 function patternSignature(payload) { return designKey(payload) }
 
+const clampScale = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
+function scalePatternPayloadToMeasurements(basePayload, nextMeas, nextSize) {
+  if (!basePayload?.pieces?.length || !nextMeas) return basePayload
+  const baseMeas = basePayload.measurements || DEFAULT_MEASUREMENTS[basePayload.category || 'women'] || DEFAULT_MEASUREMENTS.women
+  const rChest = clampScale((nextMeas.chest || 88) / (baseMeas.chest || 88), 0.45, 2.2)
+  const rWaist = clampScale((nextMeas.waist || 72) / (baseMeas.waist || 72), 0.45, 2.2)
+  const rHips = clampScale((nextMeas.hips || 96) / (baseMeas.hips || 96), 0.45, 2.2)
+  const rShoulder = clampScale((nextMeas.shoulder || 39) / (baseMeas.shoulder || 39), 0.45, 2.2)
+  const rBack = clampScale((nextMeas.backLen || 41) / (baseMeas.backLen || 41), 0.45, 2.2)
+  const rInseam = clampScale((nextMeas.inseam || 76) / (baseMeas.inseam || 76), 0.45, 2.2)
+  const rSleeve = clampScale((nextMeas.sleeve || 58) / (baseMeas.sleeve || 58), 0.45, 2.2)
+
+  const scaledPieces = basePayload.pieces.map((p) => {
+    if (!Array.isArray(p?.outline) || !p.outline.length) return p
+    let minX = Infinity, minY = Infinity
+    for (const pt of p.outline) {
+      if (pt[0] < minX) minX = pt[0]
+      if (pt[1] < minY) minY = pt[1]
+    }
+    const labelStr = `${p.id || ''} ${p.key || ''} ${(p.label && p.label.en) || ''} ${(p.label && p.label.ar) || ''}`
+    const roleStr = String(p.role || '')
+    const isSleeve = roleStr.includes('sleeve') || /sleeve|cuff|كم/i.test(labelStr)
+    const isLegLength = roleStr.startsWith('trouser-') || /trouser|pant|short|legging|inseam|بنطلون|سروال|شورت/i.test(labelStr)
+    const isLower = roleStr.startsWith('hip-panel') || roleStr.startsWith('skirt-') || roleStr.startsWith('trouser-') ||
+      roleStr === 'tier' || roleStr === 'brief-front' || roleStr === 'brief-back' || roleStr === 'gusset' ||
+      /skirt|hip|trouser|pant|brief|short|تنورة|بنطلون/i.test(labelStr)
+    const sx = isLower ? rHips : (isSleeve ? (0.5 * rChest + 0.5 * rShoulder) : (0.65 * rChest + 0.35 * rWaist))
+    const sy = isLegLength ? rInseam : (isSleeve ? rSleeve : rBack)
+    const scalePt = (pt) => Array.isArray(pt) ? [minX + (pt[0] - minX) * sx, minY + (pt[1] - minY) * sy] : pt
+    return {
+      ...p,
+      outline: p.outline.map(scalePt),
+      ...(Array.isArray(p.curves) ? { curves: p.curves.map((c) => ({ ...c, c1: scalePt(c.c1), c2: scalePt(c.c2) })) } : {}),
+      ...(Array.isArray(p.darts) ? { darts: p.darts.map((d) => Array.isArray(d) ? d.map(scalePt) : d) } : {}),
+      ...(Array.isArray(p.notches) ? { notches: p.notches.map(scalePt) } : {}),
+      ...(Array.isArray(p.grain) ? { grain: p.grain.map(scalePt) } : {}),
+    }
+  })
+  return {
+    ...basePayload,
+    mannequinSize: nextSize || basePayload.mannequinSize,
+    measurements: { ...nextMeas },
+    pieces: scaledPieces,
+  }
+}
+
 // Novice-first guided workflow (UI v2): Pieces → Sew → Try on.
 //
 // The previous flow blocked at every unanswered question and every unsewn
@@ -126,6 +173,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
   // the current avatar/pose combination has full support.
   const [poseWarning, setPoseWarning] = useState(null)
   const [garment, setGarment] = useState(null) // null = no finalized garment; never substituted with demo cloth
+  const [tryonTab, setTryonTab] = useState('fabric')
   // Per-category GLB avatar URLs from the bridge (root app's state.avatarGLB
   // dict) — keyed by category, not a single URL, because cloth-lab's own
   // Header category switcher is independent of the bridge: switching
@@ -239,6 +287,22 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     setMannequinSize(mq.size)
     setSkinToneId(null)
     setMeasurementsByCategory(prev => ({ ...prev, [category]: { ...mq.measurements } }))
+    const targetDesignId = (source?.designId || baseSourceRef.current?.designId || '__standalone__')
+    if (hostOriginRef.current) {
+      pendingSizeRescaleRef.current = targetDesignId
+      ;(embedded ? window : window.parent).postMessage(
+        { type: 'clothlab:mannequinSize', category, size: mq.size },
+        hostOriginRef.current,
+      )
+    }
+    const baseSrc = baseSourceRef.current || source
+    if (baseSrc?.pieces?.length) {
+      const scaled = scalePatternPayloadToMeasurements(baseSrc, mq.measurements, mq.size)
+      lastPatternSignatureRef.current = patternSignature(scaled)
+      setSource(scaled)
+      setGarment(null)
+      setGarmentVersion(v => v + 1)
+    }
   }
 
   function handleCategoryChange(nextCategory) {
@@ -261,9 +325,12 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
   // below, every language switch bumped garmentVersion (full Workspace
   // remount — seam-editor progress lost) and forced the user back to the
   // first step purely from switching languages.
+  const baseSourceRef = useRef(pattern)
+  const pendingSizeRescaleRef = useRef(null)
   const lastPatternSignatureRef = useRef(pattern ? patternSignature(pattern) : null)
   const lastMannequinIdRef = useRef(pattern?.mannequinId || null)
   function applyIncomingPattern(payload) {
+    baseSourceRef.current = payload
     if (payload.lang) setLang(payload.lang)
     if (payload.stitchConfig) setStitchConfig(normalizeStitchConfig(payload.stitchConfig))
     setCategory(payload.category)
@@ -294,21 +361,35 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     setMeasurementsByCategory(prev => ({ ...prev, [payload.category]: payload.measurements }))
     setFabricId(resolveDefaultPatternFabric(payload))
     setAvatarGLBByCategory(payload.avatarGLB || {})
-    if (payload.limbPose) setLimbPose(normalizeLimbPose(payload.limbPose))
     const signature = patternSignature(payload)
     if (signature === lastPatternSignatureRef.current) {
+      pendingSizeRescaleRef.current = null
+      if (payload.limbPose) setLimbPose(normalizeLimbPose(payload.limbPose))
       setSource(payload)
       return
     }
+    const isPendingSizeRescale = Boolean(
+      pendingSizeRescaleRef.current &&
+      pendingSizeRescaleRef.current === (payload.designId || '__standalone__'),
+    )
+    if (payload.limbPose && !isPendingSizeRescale) setLimbPose(normalizeLimbPose(payload.limbPose))
+    pendingSizeRescaleRef.current = null
     lastPatternSignatureRef.current = signature
     const saved = readSession(payload) || (payload.clothLabSetup?.design === signature ? payload.clothLabSetup : null)
     setSource(payload)
+    if (isPendingSizeRescale) {
+      setGarment(null)
+      setNotice(null)
+      setGarmentVersion(v => v + 1)
+      return
+    }
     setAnswers(saved?.answers || {})
     setSavedEditor(saved?.editor || null)
     setGarment(null)
     setNotice(null)
     setStep(bodyOnly ? 'tryon' : 'pieces')
     setView(bodyOnly ? 'off' : 'cloth')
+    setTryonTab('fabric')
     setGarmentVersion(v => v + 1)
   }
 
@@ -420,6 +501,7 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
         onAvatarGLBChange={handleAvatarGLBChange}
         onSimulate={(result) => setGarment(result)}
         isFullscreen={isFullscreen} stageOnly={stageOnly}
+        tab={tryonTab} onTabChange={setTryonTab}
         onToggleFullscreen={toggleFullscreen} onExitFullscreen={exitFullscreen} onToggleStageOnly={toggleStageOnly}
       />}
     </div>
@@ -447,7 +529,7 @@ const TABS = [
 // Try-on canvas — split out from App so the whole thing can be remounted
 // (via App's key={garmentVersion}) as a unit whenever a new garment import
 // needs a fresh seam-editor rather than picking up on top of a stale one.
-function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, limbPose, onLimbPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onAvatarGLBChange = null, onSimulate, isFullscreen = false, stageOnly = false, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
+function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChange, category, mannequinSize, mannequin, styling, onStylingChange, onMannequinSizeChange, dims, measurements, onMeasurementsChange, fabricId, onFabricChange, stitchConfig, onStitchConfigChange, qualityTier, onQualityTierChange, skinToneId, onSkinToneChange, poseId, onPoseChange, limbPose, onLimbPoseChange, poseWarning, onPoseWarning, garment, print = null, notice, onNotice, imported, restored, onEditorChange, avatarGLBUrl, onAvatarGLBChange = null, onSimulate, isFullscreen = false, stageOnly = false, tab: controlledTab = undefined, onTabChange = null, onToggleFullscreen, onExitFullscreen, onToggleStageOnly }) {
   const ar = lang === 'ar', text = (en, arabic) => ar ? arabic : en
   const rawPieces = imported ? imported.rawPieces : []
   const roles = imported ? imported.roles : {}
@@ -459,7 +541,9 @@ function Workspace({ bodyOnly, lang, step, onStep, onStepForce, view, onViewChan
   const [fitMapMode, setFitMapMode] = useState('none')
   const [turntable, setTurntable] = useState(false)
   const [restartVersion, setRestartVersion] = useState(0)
-  const [tab, setTab] = useState('fabric')
+  const [localTab, setLocalTab] = useState('fabric')
+  const tab = controlledTab ?? localTab
+  const setTab = onTabChange ?? setLocalTab
   const editorChangedRef = useRef(onEditorChange)
   editorChangedRef.current = onEditorChange
   const initialEditorRef = useRef(true)

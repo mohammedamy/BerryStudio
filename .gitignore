@@ -14,6 +14,7 @@
 # specifically so `!.claude/skills/` below can carve out just that one.
 .claude/*
 !.claude/skills/
+.worktrees/
 
 # Logs & temp
 *.log

@@ -227,7 +227,8 @@ export function computeHumanBodyDims(category, measurementsOrDims, landmarks, mo
   const thighCm = Number(m.thigh) || (kid ? 38.5 : female ? 52 : 55);
 
   const H = cm(heightCm);
-  const shoulderYFrac = landmarks ? landmarks.shoulderYFrac : (kid ? 0.805 : 0.822);
+  const kidMature = kid ? clamp((heightCm - 108) / 56, 0, 1) : 1;
+  const shoulderYFrac = landmarks ? landmarks.shoulderYFrac : (kid ? (0.810 + kidMature * 0.012) : 0.822);
   const { headH, headWidthScale, headDepthScale } = computeResponsiveHeadDims(category, {
     heightCm,
     shoulderCm,
@@ -244,7 +245,7 @@ export function computeHumanBodyDims(category, measurementsOrDims, landmarks, mo
   let waistR = radiusFromCirc(waistCm);
   let hipR = radiusFromCirc(hipsCm);
   let shoulderHalf = cm(shoulderCm) / 2;
-  const neckR = radiusFromCirc(neckCm) * 0.84;
+  const neckR = radiusFromCirc(neckCm) * 0.93;
 
   if (female) {
     waistR *= 0.87;
@@ -1085,8 +1086,8 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
     const bz = positions[backIdx * 3 + 2];
     const bArm = side > 0 ? BONE_IDX.armL : BONE_IDX.armR;
     // Rounded human acromion-to-deltoid cap curving smoothly without hard corner pinch at front/back seams
-    const outerAcromionX = (lm.shoulderPivotX + upperR * 0.50) * radCap;
-    const acromionTargetY = shoulderY - span * 0.016;
+    const outerAcromionX = Math.min(shoulderHalf * 0.96, lm.shoulderPivotX + upperR * 0.38) * radCap;
+    const acromionTargetY = shoulderY - span * (category === "men" ? 0.028 : 0.020);
     const saddle = [];
     for (let j = 1; j <= 13; j++) {
       const u = j / 14;
@@ -1589,15 +1590,15 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   // border rising to gonial jaw corner (-0.27) and occipital skull base (-0.13).
   const headWidthScale = d.headWidthScale ?? (kid ? 0.82 : (female ? 0.78 : 0.81));
   const headDepthScale = d.headDepthScale ?? 0.92;
-  const neckRxFrac = clamp((neckR * 0.89) / headH, 0.165, 0.255);
-  const neckRzFrac = clamp((neckR * 0.93) / headH, 0.175, 0.265);
+  const neckRxFrac = clamp((neckR * 0.94) / headH, 0.185, 0.275);
+  const neckRzFrac = clamp((neckR * 0.95) / headH, 0.185, 0.275);
 
   const headSlices = [
     // [yFrac, craniumFrac, sw]
-    [-0.485, 0.370, 0.24], // upper throat / hyoid junction
-    [-0.445, 0.382, 0.20], // smooth submental transition
-    [-0.425, 0.387, 0.18], // smoothed sub-chin pad blend
-    [-0.405, 0.390, 0.12], // chin (menton) rounded pad
+    [-0.485, 0.340, 0.24], // upper throat / hyoid junction
+    [-0.445, 0.356, 0.20], // smooth submental transition
+    [-0.425, 0.368, 0.18], // smoothed sub-chin pad blend
+    [-0.405, 0.378, 0.12], // chin (menton) rounded pad
     [-0.348, 0.396, 0.020], // mentolabial hollow & anterior jaw taper
     [-0.285, 0.400, 0.020], // lower lip cushion & gonial mandibular angle
     [-0.238, 0.403, 0.020], // oral rima / mouth corners
@@ -1615,7 +1616,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
   ];
 
   const jawSlopeRise = category === "men" ? 0.136 : (kid ? 0.132 : 0.148);
-  const ovalChinNarrow = category === "men" ? 0.16 : (kid ? 0.11 : 0.17);
+  const ovalChinNarrow = category === "men" ? 0.18 : (kid ? 0.16 : 0.21);
 
   for (const [yf, crFrac, sw] of headSlices) {
     const yLocal = yf * headH;
@@ -1669,6 +1670,7 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
         * (1 - smoothstep(-headH * 0.118, -headH * 0.172, yLocal));
       const noseAmp = headH * (category === "men" ? 0.046 : (kid ? 0.035 : 0.041));
       dz += noseAmp * noseProfile * superGauss(phi, 0, 0.165, 3.0);
+      dz += headH * 0.0045 * noseProfile * superGauss(phi, 0, 0.095, 2.2);
 
       // Rounded nasal tip globe, central columella bridge, & soft nostril wings (alae)
       const tipGlobe = headH * (category === "men" ? 0.010 : 0.008);
@@ -1678,20 +1680,21 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       dz += headH * 0.009 * bumpWindow(yLocal, -headH * 0.130, headH * 0.030) * alarLobe;
 
       // 4. Warm natural smiling lips, upturned oral rima & gentle corner dimples
-      const smileAmp = headH * (category === "men" ? 0.015 : 0.0195);
-      const smileRise = smileAmp * Math.pow(clamp(absPhi / 0.30, 0, 1), 1.55) * (1 - smoothstep(0.30, 0.46, absPhi));
-      dz += headH * 0.014 * bumpWindow(yLocal - smileRise * 0.72, -headH * 0.200, headH * 0.036) * superGauss(phi, 0, 0.285, 2.6);
-      dz -= headH * 0.0042 * bumpWindow(yLocal - smileRise, -headH * 0.238, headH * 0.020) * superGauss(phi, 0, 0.275, 2.4);
-      dz += headH * 0.013 * bumpWindow(yLocal - smileRise * 0.85, -headH * 0.276, headH * 0.036) * superGauss(phi, 0, 0.265, 2.6);
-      const cornerDimple = superGauss(phi, 0.28, 0.068, 2.2) + superGauss(phi, -0.28, 0.068, 2.2);
-      dz -= headH * 0.0038 * bumpWindow(yLocal, -headH * 0.225, headH * 0.024) * cornerDimple;
-      const smileCheekLift = superGauss(phi, 0.34, 0.14, 2.2) + superGauss(phi, -0.34, 0.14, 2.2);
-      dz += headH * 0.0052 * bumpWindow(yLocal, -headH * 0.145, headH * 0.055) * smileCheekLift;
+      const smileAmp = headH * (category === "men" ? 0.023 : 0.0285);
+      const smileRise = smileAmp * Math.pow(clamp(absPhi / 0.30, 0, 1), 1.48) * (1 - smoothstep(0.30, 0.48, absPhi));
+      dz += headH * 0.0155 * bumpWindow(yLocal - smileRise * 0.72, -headH * 0.200, headH * 0.038) * superGauss(phi, 0, 0.295, 2.5);
+      dz += headH * 0.0028 * bumpWindow(yLocal, -headH * 0.194, headH * 0.022) * superGauss(phi, 0, 0.085, 2.0);
+      dz -= headH * 0.0045 * bumpWindow(yLocal - smileRise, -headH * 0.238, headH * 0.020) * superGauss(phi, 0, 0.285, 2.4);
+      dz += headH * 0.0145 * bumpWindow(yLocal - smileRise * 0.85, -headH * 0.276, headH * 0.038) * superGauss(phi, 0, 0.275, 2.5);
+      const cornerDimple = superGauss(phi, 0.29, 0.068, 2.2) + superGauss(phi, -0.29, 0.068, 2.2);
+      dz -= headH * 0.0034 * bumpWindow(yLocal - smileAmp * 0.45, -headH * 0.220, headH * 0.024) * cornerDimple;
+      const smileCheekLift = superGauss(phi, 0.34, 0.15, 2.1) + superGauss(phi, -0.34, 0.15, 2.1);
+      dz += headH * 0.0085 * bumpWindow(yLocal, -headH * 0.130, headH * 0.060) * smileCheekLift;
 
       // 5. Mentolabial hollow & ultra-broad, smooth rounded human chin pad
       dz -= headH * 0.006 * bumpWindow(yLocal, -headH * 0.340, headH * 0.032) * superGauss(phi, 0, 0.34, 2.6);
       const chinAmp = headH * (category === "men" ? 0.016 : (kid ? 0.011 : 0.014));
-      const chinSigma = category === "men" ? 0.56 : 0.50;
+      const chinSigma = category === "men" ? 0.42 : 0.36;
       dz += chinAmp * bumpWindow(yLocal, -headH * 0.398, headH * 0.052) * superGauss(phi, 0, chinSigma, 3.0);
 
       // Subtle mandibular gonial definition below ears
@@ -1820,36 +1823,39 @@ export function buildWatertightBodyGeometry(THREE, category, d, rigLandmarks, op
       const phiF = Math.atan2(x, Math.max(0.01, zFront));
       const absPhiF = Math.abs(phiF);
       if (z > 0) {
-        // Warm rosy malar cheek blush + nose bridge/tip warmth
-        const cheek = bumpWindow(yHead, -headH * 0.048, headH * 0.115) * (bumpWindow(absPhiF, 0.52, 0.34));
-        const noseTip = bumpWindow(yHead, -headH * 0.115, headH * 0.065) * bumpWindow(absPhiF, 0, 0.22);
-        const warmFace = Math.min(1, cheek * (female || kid ? 0.88 : 0.50) + noseTip * 0.55);
-        cr += 0.032 * warmFace;
-        cg -= 0.038 * warmFace;
-        cb -= 0.046 * warmFace;
+        // Warm rosy malar cheek blush + subtle nasal bridge/tip highlight
+        const cheek = bumpWindow(yHead, -headH * 0.044, headH * 0.120) * bumpWindow(absPhiF, 0.50, 0.35);
+        const warmFace = cheek * (female || kid ? 0.82 : 0.50);
+        cr += 0.038 * warmFace;
+        cg -= 0.032 * warmFace;
+        cb -= 0.040 * warmFace;
+        const noseBridgeHi = bumpWindow(yHead, -headH * 0.055, headH * 0.095) * bumpWindow(absPhiF, 0, 0.095);
+        cr += 0.024 * noseBridgeHi;
+        cg += 0.020 * noseBridgeHi;
+        cb += 0.016 * noseBridgeHi;
 
         // Integrated natural smiling vermilion lip base tone blending smoothly into skin
-        const smileAmpV = headH * (category === "men" ? 0.015 : 0.0195);
-        const smileRiseV = smileAmpV * Math.pow(clamp(absPhiF / 0.30, 0, 1), 1.55) * (1 - smoothstep(0.30, 0.46, absPhiF));
-        const cupidsY = mouthYRel + smileRiseV * 0.85 + headH * 0.010 * bumpWindow(absPhiF, 0.10, 0.10);
-        const lipVert = bumpWindow(yHead, cupidsY, headH * 0.042);
-        const lipHoriz = bumpWindow(absPhiF, 0, 0.35);
-        const lipMask = lipVert * lipHoriz * smoothstep(0.02, 0.25, zFront / headH);
+        const smileAmpV = headH * (category === "men" ? 0.023 : 0.0285);
+        const smileRiseV = smileAmpV * Math.pow(clamp(absPhiF / 0.30, 0, 1), 1.48) * (1 - smoothstep(0.30, 0.48, absPhiF));
+        const cupidsY = mouthYRel + smileRiseV * 0.85 + headH * 0.011 * bumpWindow(absPhiF, 0.10, 0.10);
+        const lipVert = bumpWindow(yHead, cupidsY, headH * 0.044);
+        const lipHoriz = bumpWindow(absPhiF, 0, 0.36);
+        const lipMask = lipVert * lipHoriz * smoothstep(0.02, 0.24, zFront / headH);
         if (lipMask > 0.01) {
-          cr += 0.055 * lipMask * lipSaturation;
-          cg -= 0.125 * lipMask * lipSaturation;
-          cb -= 0.135 * lipMask * lipSaturation;
+          cr += 0.068 * lipMask * lipSaturation;
+          cg -= 0.132 * lipMask * lipSaturation;
+          cb -= 0.142 * lipMask * lipSaturation;
         }
         // Subtle upturned oral rima parting crease & gentle corner smile dimple
-        const rimaCrease = bumpWindow(yHead, mouthYRel + smileRiseV - headH * 0.002, headH * 0.011) * bumpWindow(absPhiF, 0, 0.30);
-        const cornerAO = bumpWindow(yHead, mouthYRel + smileAmpV * 0.90, headH * 0.018) * bumpWindow(absPhiF, 0.28, 0.065) * 0.018;
-        cr -= 0.022 * rimaCrease + cornerAO; cg -= 0.028 * rimaCrease + cornerAO; cb -= 0.028 * rimaCrease + cornerAO;
+        const rimaCrease = bumpWindow(yHead, mouthYRel + smileRiseV - headH * 0.002, headH * 0.012) * bumpWindow(absPhiF, 0, 0.31);
+        const cornerAO = bumpWindow(yHead, mouthYRel + smileAmpV * 0.88, headH * 0.018) * bumpWindow(absPhiF, 0.29, 0.068) * 0.020;
+        cr -= 0.024 * rimaCrease + cornerAO; cg -= 0.030 * rimaCrease + cornerAO; cb -= 0.030 * rimaCrease + cornerAO;
 
-        // Soft orbital socket + under-brow + subnasale AO depth
+        // Soft orbital socket + under-brow + delicate nostril-wing AO depth
         const orbitAO = bumpWindow(yHead, headH * 0.038, headH * 0.052) * bumpWindow(absPhiF, 0.37, 0.22);
-        const underNoseAO = bumpWindow(yHead, -headH * 0.162, headH * 0.028) * bumpWindow(absPhiF, 0, 0.18);
-        const aoDrop = Math.min(0.14, orbitAO * 0.085 + underNoseAO * 0.08);
-        cr -= aoDrop; cg -= aoDrop * 1.12; cb -= aoDrop * 1.15;
+        const underNoseAO = bumpWindow(yHead, -headH * 0.154, headH * 0.020) * bumpWindow(absPhiF, 0.11, 0.055);
+        const aoDrop = Math.min(0.08, orbitAO * 0.032 + underNoseAO * 0.042);
+        cr -= aoDrop; cg -= aoDrop * 1.08; cb -= aoDrop * 1.12;
       }
       // Submental jawline & neck-base ambient shadow
       const jawAO = bumpWindow(yHead, -headH * 0.46, headH * 0.11) * smoothstep(0.3, -0.05, z / headH);
@@ -1948,11 +1954,11 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   const defaultHairHex = deepSkinBlend > 0.45 ? 0x1b120e : (HUMAN_HAIR_PALETTE[category] || 0x241913);
   const hairColor = customHairColor != null ? customHairColor : defaultHairHex;
 
-  const scleraTint = new THREE.Color(0xf8f5f0).lerp(new THREE.Color(0xefe8e0), deepSkinBlend * 0.55);
+  const scleraTint = new THREE.Color(0xf2ede6).lerp(new THREE.Color(0xe0d6cc), deepSkinBlend * 0.60);
   const eyeWhiteMat = lowPower
     ? new THREE.MeshPhongMaterial({ color: scleraTint, shininess: 56, specular: 0x444444 })
     : new THREE.MeshStandardMaterial({ color: scleraTint, roughness: 0.20 });
-  const baseIrisHex = category === "women" ? 0x6b472b : (category === "girls" ? 0x765032 : (category === "boys" ? 0x583c26 : 0x4b3421));
+  const baseIrisHex = category === "women" ? 0x785032 : (category === "girls" ? 0x82593a : (category === "boys" ? 0x66462d : 0x5c3f28));
   const irisColor = new THREE.Color(baseIrisHex).lerp(new THREE.Color(0x2d1c12), deepSkinBlend * 0.55);
   const irisMat = lowPower
     ? new THREE.MeshPhongMaterial({ color: irisColor, shininess: 70, specular: 0x555555 })
@@ -1961,11 +1967,11 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
   // Natural mucosal lip tone blended harmoniously with the active skin tone across Porcelain -> Ebony
-  const lightLipHex = category === "women" ? 0xc06363 : (category === "girls" ? 0xc67474 : (category === "boys" ? 0xb57266 : 0xaa685d));
-  const deepLipHex = female ? 0x592b30 : 0x4b2728;
+  const lightLipHex = category === "women" ? 0xc65b61 : (category === "girls" ? 0xcc6b6f : (category === "boys" ? 0xb86d64 : 0xae655c));
+  const deepLipHex = female ? 0x5c272d : 0x4f2526;
   const targetLipPigment = new THREE.Color(lightLipHex).lerp(new THREE.Color(deepLipHex), deepSkinBlend);
   const lipDepthMult = Number.isFinite(styleOptions?.lipDepthScale) ? clamp(styleOptions.lipDepthScale, 0.5, 1.5) : 1.0;
-  const lipColor = baseSkin.clone().lerp(targetLipPigment, clamp((female ? 0.64 : 0.50) * lipDepthMult, 0, 0.88));
+  const lipColor = baseSkin.clone().lerp(targetLipPigment, clamp((female ? 0.78 : 0.64) * lipDepthMult, 0, 0.92));
   const lipMat = lowPower
     ? new THREE.MeshPhongMaterial({ color: lipColor, shininess: 32, specular: 0x332222, side: THREE.DoubleSide })
     : new THREE.MeshPhysicalMaterial({
@@ -2003,6 +2009,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   // Extract head triangles, cranial vertices, cylindrical torso-clearance bins (headwear),
   // and exact axis-separated back/front/shoulder surface heightfields (hair) from `bodyGeo`
   const frontHeadTris = [];
+  const cranialTris = [];
   const headVertsLocal = [];
   const TORSO_Y_BINS = 36;
   const TORSO_PHI_BINS = 36;
@@ -2216,12 +2223,18 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       const by = posAttr.getY(b) - headCenterY;
       const cy = posAttr.getY(c) - headCenterY;
       if (ay < minHeadY && by < minHeadY && cy < minHeadY) continue;
+      const ax = posAttr.getX(a), bx = posAttr.getX(b), cx = posAttr.getX(c);
       const az = posAttr.getZ(a), bz = posAttr.getZ(b), cz = posAttr.getZ(c);
+      const mx = (ax + bx + cx) / 3;
+      const my = (ay + by + cy) / 3;
+      const mz = (az + bz + cz) / 3;
+      const mLen = Math.hypot(mx, my, mz) || 1;
+      cranialTris.push([ax, ay, az, bx, by, bz, cx, cy, cz, mx / mLen, my / mLen, mz / mLen]);
       if (az > -headH * 0.05 || bz > -headH * 0.05 || cz > -headH * 0.05) {
         frontHeadTris.push([
-          posAttr.getX(a), ay, az,
-          posAttr.getX(b), by, bz,
-          posAttr.getX(c), cy, cz,
+          ax, ay, az,
+          bx, by, bz,
+          cx, cy, cz,
         ]);
       }
     }
@@ -2359,7 +2372,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
         const edgeArch = Math.cos((vSigned * Math.PI) * 0.5);
         const endTaper = Math.sin(Math.PI * uFrac);
         const zSkin = sampleHeadFrontZ(vx, vy);
-        const vz = zSkin + minOffset + domeOffset * edgeArch * (0.35 + 0.65 * endTaper);
+        const vz = zSkin + minOffset * (0.15 + 0.85 * edgeArch) + domeOffset * edgeArch * (0.35 + 0.65 * endTaper);
         rPos.push(vx, vy, vz);
         const [r, g, b] = radialColorFn(uFrac, vFrac, vSigned);
         rCol.push(r, g, b);
@@ -2387,9 +2400,9 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
   const eyeWMult = Number.isFinite(styleOptions?.eyeWidthScale) ? styleOptions.eyeWidthScale : 1.0;
   const eyeHMult = Number.isFinite(styleOptions?.eyeHeightScale) ? styleOptions.eyeHeightScale : 1.0;
   const browThickMult = Number.isFinite(styleOptions?.browThicknessScale) ? styleOptions.browThicknessScale : 1.0;
-  const ex = headH * (kid ? 0.136 : 0.140) * eyeXMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.90, 1.12);
-  const eyeHalfW = headH * (kid ? 0.071 : 0.068) * eyeWMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.92, 1.10);
-  const eyeHalfH = headH * (kid ? 0.0285 : 0.0265) * eyeHMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.94, 1.08);
+  const ex = headH * (kid ? 0.132 : 0.136) * eyeXMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.90, 1.10);
+  const eyeHalfW = headH * (kid ? 0.060 : 0.058) * eyeWMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.92, 1.08);
+  const eyeHalfH = headH * (kid ? 0.0282 : 0.0262) * eyeHMult * clamp(headWidthScale / (female ? 0.78 : 0.81), 0.94, 1.08);
 
   const scleraVertMat = lowPower
     ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 48, specular: 0x3a3a3a })
@@ -2404,8 +2417,8 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 16, side: THREE.DoubleSide })
     : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.56, side: THREE.DoubleSide });
   const lipRibbonMat = lowPower
-    ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 30, specular: 0x332222, side: THREE.DoubleSide })
-    : new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, clearcoat: 0.16, clearcoatRoughness: 0.42, sheen: 0.0, side: THREE.DoubleSide });
+    ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x221818, side: THREE.DoubleSide })
+    : new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.48, clearcoat: 0.06, clearcoatRoughness: 0.52, sheen: 0.0, side: THREE.DoubleSide });
 
   const caruncleCol = baseSkin.clone().lerp(new THREE.Color(0xc96f6b), 0.52);
   const caruncleMat = lowPower
@@ -2419,20 +2432,20 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const eyeCenterX = s * ex;
     // 1. Lifelike warm-ivory sclera (crisp medial/lateral corners with only subtle upper-lid shadow, never muddy brown circles)
     const scleraGeo = new THREE.SphereGeometry(eyeHalfW, 24, 16);
-    scleraGeo.scale(1.0, eyeHalfH / eyeHalfW, 0.12);
-    scleraGeo.translate(eyeCenterX, ey, 0);
-    projectGeoOntoFace(scleraGeo, headH * 0.0012, 0.18, -headH * 0.002);
+    scleraGeo.scale(1.0, (eyeHalfH * 0.74) / eyeHalfW, 0.10);
+    scleraGeo.translate(eyeCenterX, ey - eyeHalfH * 0.04, 0);
+    projectGeoOntoFace(scleraGeo, headH * 0.0022, 0.14, -headH * 0.002);
     const sp = scleraGeo.attributes.position;
     const sCols = new Float32Array(sp.count * 3);
     for (let i = 0; i < sp.count; i++) {
       const dxN = clamp((sp.getX(i) - eyeCenterX) / eyeHalfW, -1, 1);
       const dyN = clamp((sp.getY(i) - ey) / eyeHalfH, -1, 1);
       const upperShadow = 1 - 0.10 * smoothstep(0.24, 0.96, dyN);
-      const cornerShade = 1 - 0.06 * (dxN * dxN);
-      const rimBlend = smoothstep(0.86, 1.0, Math.hypot(dxN, dyN));
-      sCols[i * 3] = lerp(scleraTint.r * upperShadow * cornerShade, lidColor.r, rimBlend * 0.24);
-      sCols[i * 3 + 1] = lerp(scleraTint.g * upperShadow * cornerShade * 0.99, lidColor.g, rimBlend * 0.24);
-      sCols[i * 3 + 2] = lerp(scleraTint.b * upperShadow * cornerShade * 0.98, lidColor.b, rimBlend * 0.24);
+      const cornerShade = 1 - 0.18 * (dxN * dxN);
+      const rimBlend = smoothstep(0.68, 1.0, Math.hypot(dxN, dyN));
+      sCols[i * 3] = lerp(scleraTint.r * upperShadow * cornerShade, lidColor.r, rimBlend * 0.52);
+      sCols[i * 3 + 1] = lerp(scleraTint.g * upperShadow * cornerShade * 0.99, lidColor.g, rimBlend * 0.52);
+      sCols[i * 3 + 2] = lerp(scleraTint.b * upperShadow * cornerShade * 0.98, lidColor.b, rimBlend * 0.52);
     }
     scleraGeo.setAttribute("color", new THREE.Float32BufferAttribute(sCols, 3));
     const sclera = new THREE.Mesh(scleraGeo, scleraVertMat);
@@ -2448,14 +2461,14 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     caruncle.position.set(cxCar, cyCar, sampleHeadFrontZ(cxCar, cyCar) + headH * 0.0024);
     headBone.add(caruncle);
 
-    // 2. Lifelike radially shaded Iris tucked slightly under upper lid (calm, warm gaze — zero wide-eyed stare!)
-    const irisR = headH * (kid ? 0.0305 : 0.0295) * clamp((eyeWMult + eyeHMult) * 0.5, 0.96, 1.18);
-    const irisCx = eyeCenterX * 0.985;
-    const irisCy = ey + headH * 0.0022;
+    // 2. Lifelike radially shaded Iris tucked softly under upper lid (calm, warm gaze — zero wide-eyed stare!)
+    const irisR = headH * (kid ? 0.0315 : 0.0300) * clamp((eyeWMult + eyeHMult) * 0.5, 0.96, 1.14);
+    const irisCx = eyeCenterX;
+    const irisCy = ey + headH * 0.0004;
     const irisGeo = new THREE.SphereGeometry(irisR, 24, 16);
-    irisGeo.scale(0.97, 0.94, 0.14);
+    irisGeo.scale(0.98, 0.94, 0.14);
     irisGeo.translate(irisCx, irisCy, 0);
-    projectGeoOntoFace(irisGeo, headH * 0.0030, 0.22, -headH * 0.002);
+    projectGeoOntoFace(irisGeo, headH * 0.0034, 0.16, -headH * 0.002);
     const ip = irisGeo.attributes.position;
     const iCols = new Float32Array(ip.count * 3);
     for (let i = 0; i < ip.count; i++) {
@@ -2463,17 +2476,17 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       const dy = ip.getY(i) - irisCy;
       const rad = clamp(Math.hypot(dx, dy) / irisR, 0, 1);
       const ang = Math.atan2(dy, dx);
-      if (rad < 0.36) {
+      if (rad < 0.30) {
         iCols[i * 3] = 0.028; iCols[i * 3 + 1] = 0.026; iCols[i * 3 + 2] = 0.032;
-      } else if (rad > 0.78) {
-        const fLimb = smoothstep(0.78, 1.0, rad);
-        const m = 1 - 0.56 * fLimb;
+      } else if (rad > 0.76) {
+        const fLimb = smoothstep(0.76, 1.0, rad);
+        const m = 1 - 0.58 * fLimb;
         iCols[i * 3] = irisColor.r * m;
         iCols[i * 3 + 1] = irisColor.g * m;
         iCols[i * 3 + 2] = irisColor.b * m;
       } else {
         const radialStriation = 0.94 + 0.16 * Math.sin(ang * 14 + rad * 5);
-        const warmInner = 1 + 0.34 * (1 - smoothstep(0.36, 0.64, rad));
+        const warmInner = 1 + 0.34 * (1 - smoothstep(0.30, 0.62, rad));
         iCols[i * 3] = clamp(irisColor.r * radialStriation * warmInner, 0, 1);
         iCols[i * 3 + 1] = clamp(irisColor.g * radialStriation * warmInner, 0, 1);
         iCols[i * 3 + 2] = clamp(irisColor.b * radialStriation, 0, 1);
@@ -2485,56 +2498,72 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     iris.castShadow = false;
     headBone.add(iris);
 
-    // Explicit sharp pupil disc in front of iris center
-    const pupilR = irisR * 0.40;
+    // Explicit calm pupil disc in front of iris center
+    const pupilR = irisR * 0.33;
     const pupilGeo = new THREE.CircleGeometry(pupilR, 20);
     pupilGeo.translate(irisCx, irisCy, 0);
-    projectGeoOntoFace(pupilGeo, headH * 0.0046, 0.0, 0);
+    projectGeoOntoFace(pupilGeo, headH * 0.0048, 0.0, 0);
     const pupil = new THREE.Mesh(pupilGeo, pupilMat);
     pupil.name = `eyePupil_${s > 0 ? "L" : "R"}`;
     pupil.castShadow = false;
     headBone.add(pupil);
 
     // 3. Crisp cornea catchlights flush with anterior eye dome
-    const gx = irisCx + headH * 0.0056;
-    const gy = irisCy + headH * 0.0056;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0023, 8, 8), glintMat);
-    glint.position.set(gx, gy, sampleHeadFrontZ(gx, gy) + headH * 0.0058);
+    const gx = irisCx + headH * 0.0038;
+    const gy = irisCy + headH * 0.0038;
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0017, 8, 8), glintMat);
+    glint.position.set(gx, gy, sampleHeadFrontZ(gx, gy) + headH * 0.0062);
     headBone.add(glint);
-    const gx2 = irisCx - headH * 0.0042;
-    const gy2 = irisCy - headH * 0.0036;
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0012, 6, 6), glintMat);
-    glint2.position.set(gx2, gy2, sampleHeadFrontZ(gx2, gy2) + headH * 0.0056);
+    const gx2 = irisCx - headH * 0.0030;
+    const gy2 = irisCy - headH * 0.0028;
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headH * 0.0009, 6, 6), glintMat);
+    glint2.position.set(gx2, gy2, sampleHeadFrontZ(gx2, gy2) + headH * 0.0060);
     headBone.add(glint2);
 
-    // 4. Delicate flush upper lash line (no heavy floating caterpillar), soft lower lid, and upper lid fold
-    const lid0x = s * (ex - eyeHalfW * 1.00), lid0y = ey - eyeHalfH * 0.06;
-    const lid1x = s * (ex + eyeHalfW * 0.02), lid1y = ey + eyeHalfH * 0.82;
-    const lid2x = s * (ex + eyeHalfW * 1.04), lid2y = ey + (female ? eyeHalfH * 0.12 : eyeHalfH * 0.04);
-    const lashRibbonGeo = createConformedRibbonGeo(
-      [[lid0x, lid0y, 0], [lid1x, lid1y, 0], [lid2x, lid2y, 0]],
-      (u) => headH * (female ? 0.0036 : 0.0026) * Math.pow(Math.sin(Math.PI * u), 0.72),
-      (_u, v) => {
-        const edgeFade = 1 - 0.18 * v;
-        return [0.10 * edgeFade, 0.07 * edgeFade, 0.06 * edgeFade];
+    // 4. Anatomical upper eyelid skin hood (masks upper iris for warm human expression), lash line, and smiling lower lid
+    const lid0x = s * (ex - eyeHalfW * 1.02), lid0y = ey - eyeHalfH * 0.04;
+    const lid1x = s * (ex + eyeHalfW * 0.02), lid1y = ey + eyeHalfH * 0.72;
+    const lid2x = s * (ex + eyeHalfW * 1.05), lid2y = ey + (female ? eyeHalfH * 0.14 : eyeHalfH * 0.06);
+    const upperLidHoodGeo = createConformedRibbonGeo(
+      [[lid0x, lid0y + eyeHalfH * 0.18, 0], [lid1x, lid1y + eyeHalfH * 0.14, 0], [lid2x, lid2y + eyeHalfH * 0.14, 0]],
+      (u) => headH * 0.0052 * (0.45 + 0.55 * Math.sin(Math.PI * u)),
+      (_u, _v, vSigned) => {
+        const lidShade = lerp(0.95, 0.85, smoothstep(-1.0, 0.8, -vSigned));
+        return [lidColor.r * lidShade, lidColor.g * lidShade, lidColor.b * lidShade];
       },
       20,
       3,
-      headH * 0.0022,
-      headH * 0.0020
+      headH * 0.0054,
+      headH * 0.0018
+    );
+    const upperLidHood = new THREE.Mesh(upperLidHoodGeo, lashRibbonMat);
+    upperLidHood.castShadow = false;
+    headBone.add(upperLidHood);
+
+    const lashRibbonGeo = createConformedRibbonGeo(
+      [[lid0x, lid0y, 0], [lid1x, lid1y, 0], [lid2x, lid2y, 0]],
+      (u) => headH * (female ? 0.0042 : 0.0032) * Math.pow(Math.sin(Math.PI * u), 0.72),
+      (_u, v) => {
+        const edgeFade = 1 - 0.18 * v;
+        return [0.09 * edgeFade, 0.06 * edgeFade, 0.05 * edgeFade];
+      },
+      20,
+      3,
+      headH * 0.0058,
+      headH * 0.0016
     );
     const lash = new THREE.Mesh(lashRibbonGeo, lashRibbonMat);
     lash.castShadow = false;
     headBone.add(lash);
 
     const lowerLidGeo = createConformedRibbonGeo(
-      [[lid0x, lid0y, 0], [s * ex, ey - eyeHalfH * 0.84, 0], [lid2x, lid2y, 0]],
-      (u) => headH * 0.0018 * Math.sin(Math.PI * u),
-      () => [lidColor.r * 0.90, lidColor.g * 0.89, lidColor.b * 0.88],
+      [[lid0x, lid0y, 0], [s * ex, ey - eyeHalfH * 0.66, 0], [lid2x, lid2y + eyeHalfH * 0.04, 0]],
+      (u) => headH * 0.0028 * Math.sin(Math.PI * u),
+      () => [baseSkin.r * 0.94, baseSkin.g * 0.92, baseSkin.b * 0.91],
       16,
       2,
-      headH * 0.0016,
-      headH * 0.0010
+      headH * 0.0042,
+      headH * 0.0014
     );
     const lowerLid = new THREE.Mesh(lowerLidGeo, lashRibbonMat);
     lowerLid.castShadow = false;
@@ -2546,8 +2575,8 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       () => [lidColor.r * 0.93, lidColor.g * 0.91, lidColor.b * 0.90],
       16,
       2,
-      headH * 0.0005,
-      headH * 0.0010
+      headH * 0.0040,
+      headH * 0.0012
     );
     const crease = new THREE.Mesh(creaseRibbonGeo, lashRibbonMat);
     crease.castShadow = false;
@@ -2558,7 +2587,7 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
     const b0x = s * (ex - eyeHalfW * 0.96), b0y = browY;
     const b1x = s * (ex + eyeHalfW * 0.22), b1y = browY + headH * (female ? 0.014 : 0.008);
     const b2x = s * (ex + eyeHalfW * 1.16), b2y = browY - headH * 0.005;
-    const browMaxHalfW = headH * (category === "men" ? 0.0112 : (kid ? 0.0075 : 0.0080)) * browThickMult;
+    const browMaxHalfW = headH * (category === "men" ? 0.0130 : (kid ? 0.0092 : 0.0100)) * browThickMult;
     const browGeo = createConformedRibbonGeo(
       [[b0x, b0y, 0], [b1x, b1y, 0], [b2x, b2y, 0]],
       (u) => {
@@ -2569,15 +2598,16 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       (u, _v, vSigned) => {
         const featherV = 1 - 0.35 * Math.pow(Math.abs(vSigned), 1.4);
         const strandNoise = 0.92 + 0.10 * Math.sin(u * 42);
-        const rC = lerp(baseSkin.r, browBaseC.r * strandNoise, featherV * (1 - 0.28 * smoothstep(0.75, 1.0, u)));
-        const gC = lerp(baseSkin.g, browBaseC.g * strandNoise, featherV * (1 - 0.28 * smoothstep(0.75, 1.0, u)));
-        const bC = lerp(baseSkin.b, browBaseC.b * strandNoise, featherV * (1 - 0.28 * smoothstep(0.75, 1.0, u)));
+        const blend = 0.80 * featherV * (1 - 0.32 * smoothstep(0.72, 1.0, u));
+        const rC = lerp(baseSkin.r, browBaseC.r * strandNoise, blend);
+        const gC = lerp(baseSkin.g, browBaseC.g * strandNoise, blend);
+        const bC = lerp(baseSkin.b, browBaseC.b * strandNoise, blend);
         return [rC, gC, bC];
       },
       22,
       4,
-      headH * 0.0005,
-      headH * 0.0014
+      headH * 0.0048,
+      headH * 0.0020
     );
     const brow = new THREE.Mesh(browGeo, browRibbonMat);
     brow.castShadow = false;
@@ -2586,42 +2616,43 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
 
   // 6. Sculpted surface-conformed smiling Cupid's-bow lips + warm upturned corner accents
   const mouthY = Number.isFinite(styleOptions?.mouthYOverride) ? styleOptions.mouthYOverride : -headH * 0.238;
-  const mouthHalfW = headH * (kid ? 0.108 : (category === "men" ? 0.116 : 0.114));
-  const lipHalfH = headH * (female ? 0.0235 : 0.0205);
-  const cornerLift = headH * (category === "men" ? 0.015 : 0.0195);
+  const mouthHalfW = headH * (kid ? 0.122 : (category === "men" ? 0.130 : 0.128));
+  const lipHalfH = headH * (female ? 0.0225 : 0.0195);
+  const cornerLift = headH * (category === "men" ? 0.0165 : 0.0205);
+  const perioralSkin = baseSkin.clone().lerp(lipColor, 0.25).multiplyScalar(0.95);
   const lipCenterPts = [
     [-mouthHalfW, mouthY + cornerLift, 0],
-    [-mouthHalfW * 0.62, mouthY + cornerLift * 0.38, 0],
-    [-mouthHalfW * 0.28, mouthY + cornerLift * 0.02, 0],
-    [0, mouthY - headH * 0.0030, 0],
-    [mouthHalfW * 0.28, mouthY + cornerLift * 0.02, 0],
-    [mouthHalfW * 0.62, mouthY + cornerLift * 0.38, 0],
+    [-mouthHalfW * 0.62, mouthY + cornerLift * 0.42, 0],
+    [-mouthHalfW * 0.28, mouthY + cornerLift * 0.05, 0],
+    [0, mouthY - headH * 0.0032, 0],
+    [mouthHalfW * 0.28, mouthY + cornerLift * 0.05, 0],
+    [mouthHalfW * 0.62, mouthY + cornerLift * 0.42, 0],
     [mouthHalfW, mouthY + cornerLift, 0],
   ];
   const lipGeo = createConformedRibbonGeo(
     lipCenterPts,
     (u) => {
       const xRel = u * 2 - 1;
-      const bow = 1 + 0.18 * bumpWindow(Math.abs(xRel), 0.30, 0.26);
-      const cornerFullness = 1 - 0.14 * smoothstep(0.70, 1.0, Math.abs(xRel));
-      return lipHalfH * Math.pow(Math.max(0, 1 - xRel * xRel), 0.62) * bow * cornerFullness;
+      const bow = 1 + 0.20 * bumpWindow(Math.abs(xRel), 0.30, 0.26);
+      const cornerFullness = 1 - 0.16 * smoothstep(0.72, 1.0, Math.abs(xRel));
+      return lipHalfH * Math.pow(Math.max(0, 1 - xRel * xRel), 0.60) * bow * cornerFullness;
     },
     (u, _v, vSigned) => {
       const xRel = u * 2 - 1;
       const absX = Math.abs(xRel);
-      const borderBlend = 1 - Math.pow(Math.abs(vSigned), 1.8);
-      const cornerTint = 1 - 0.18 * Math.exp(-Math.pow((absX - 0.90) / 0.10, 2)) * Math.exp(-Math.pow(vSigned / 0.45, 2));
-      const rimaDark = (1 - 0.48 * Math.exp(-Math.pow((vSigned - 0.04) / 0.16, 2)) * (1 - 0.22 * absX)) * cornerTint;
-      const pillowHighlight = 1 + 0.09 * Math.exp(-Math.pow((vSigned + 0.44) / 0.28, 2));
-      const cR = lerp(baseSkin.r, lipColor.r * pillowHighlight, borderBlend) * rimaDark;
-      const cG = lerp(baseSkin.g, lipColor.g * pillowHighlight, borderBlend) * rimaDark;
-      const cB = lerp(baseSkin.b, lipColor.b * pillowHighlight, borderBlend) * rimaDark;
+      const borderBlend = 1 - Math.pow(Math.abs(vSigned), 1.85);
+      const cornerTint = 1 - 0.22 * Math.exp(-Math.pow((absX - 0.90) / 0.10, 2)) * Math.exp(-Math.pow(vSigned / 0.45, 2));
+      const rimaDark = (1 - 0.56 * Math.exp(-Math.pow((vSigned - 0.04) / 0.17, 2)) * (1 - 0.18 * absX)) * cornerTint;
+      const pillowHighlight = 1 + 0.07 * Math.exp(-Math.pow((vSigned + 0.36) / 0.26, 2)) * (1 - smoothstep(0.45, 0.85, Math.abs(vSigned)));
+      const cR = lerp(perioralSkin.r, lipColor.r * pillowHighlight, borderBlend) * rimaDark;
+      const cG = lerp(perioralSkin.g, lipColor.g * pillowHighlight, borderBlend) * rimaDark;
+      const cB = lerp(perioralSkin.b, lipColor.b * pillowHighlight, borderBlend) * rimaDark;
       return [clamp(cR, 0, 1), clamp(cG, 0, 1), clamp(cB, 0, 1)];
     },
     32,
     6,
-    headH * (styleOptions?.lipClearanceFrac ?? 0.0005),
-    headH * (styleOptions?.lipDomeFrac ?? 0.0018)
+    headH * (styleOptions?.lipClearanceFrac ?? 0.0008),
+    headH * (styleOptions?.lipDomeFrac ?? 0.0026)
   );
     const lipMesh = new THREE.Mesh(lipGeo, lipRibbonMat);
     lipMesh.name = "lipMesh";
@@ -2639,7 +2670,29 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       const hv = headVertsLocal[j];
       const hr = Math.hypot(hv[0], hv[1], hv[2]) || 1;
       const dot = (hv[0] * ux + hv[1] * uy + hv[2] * uz) / hr;
-      if (dot > 0.93 && hr > maxProj) maxProj = hr;
+      if (dot > 0.87 && hr > maxProj) maxProj = hr;
+    }
+    for (let i = 0; i < cranialTris.length; i++) {
+      const tri = cranialTris[i];
+      if (tri[9] * ux + tri[10] * uy + tri[11] * uz < 0.52) continue;
+      const ax = tri[0], ay = tri[1], az = tri[2];
+      const e1x = tri[3] - ax, e1y = tri[4] - ay, e1z = tri[5] - az;
+      const e2x = tri[6] - ax, e2y = tri[7] - ay, e2z = tri[8] - az;
+      const px = uy * e2z - uz * e2y;
+      const py = uz * e2x - ux * e2z;
+      const pz = ux * e2y - uy * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-8) continue;
+      const invDet = 1 / det;
+      const u = (-ax * px - ay * py - az * pz) * invDet;
+      if (u < -0.03 || u > 1.03) continue;
+      const qx = -ay * e1z + az * e1y;
+      const qy = -az * e1x + ax * e1z;
+      const qz = -ax * e1y + ay * e1x;
+      const v = (ux * qx + uy * qy + uz * qz) * invDet;
+      if (v < -0.03 || u + v > 1.03) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+      if (t > maxProj) maxProj = t;
     }
     return maxProj;
   }
@@ -7449,15 +7502,15 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
       headDepthScale: glbHeadDepthScale,
       eyeYOverride,
       mouthYOverride,
-      eyeXScale: hasNose ? (isMaleGLB ? 0.96 : 1.04) : 1.0,
+      eyeXScale: hasNose ? (isMaleGLB ? 0.96 : 1.03) : 1.0,
       eyeWidthScale: hasNose ? (isMaleGLB ? 0.98 : 1.05) : 1.0,
-      eyeHeightScale: hasNose ? (isMaleGLB ? 0.94 : 1.12) : 1.0,
+      eyeHeightScale: hasNose ? (isMaleGLB ? 0.90 : 1.04) : 1.0,
       browThicknessScale: hasNose ? (isMaleGLB ? 1.22 : 1.18) : 1.0,
-      lipDepthScale: isMaleGLB ? 1.06 : 1.18,
+      lipDepthScale: isMaleGLB ? 1.18 : 1.24,
       hairlineOffsetFrac,
-      skullLoftBoost: 0.016,
+      skullLoftBoost: 0.028,
       lipClearanceFrac: 0.0026,
-      lipDomeFrac: 0.0030,
+      lipDomeFrac: 0.0036,
       dims,
       skipFacialFeatures: options.skipFacialFeatures !== undefined ? Boolean(options.skipFacialFeatures) : !hasStudioSkin,
     }

@@ -402,9 +402,12 @@ export function computePatternMetrics3D(pieces = [], measurements = {}, category
   })();
   const hasCollar = hasExplicitCollar;
   const hasCuffs = visible.some((p) => p.role === "cuff" || p.role === "rib-cuff" || CUFF_NAME_RE.test(getPieceDisplayName(p)));
+  const titleText = `${patternMeta?.name?.en || ""} ${patternMeta?.name?.ar || ""} ${patternMeta?.cat || ""}`;
+  const isButtonedShirtOrTunicTitle = /\b(?:shirt|overshirt|shacket|polo|henley|blouse|tunic|djellaba|kaftan|kurta|thobe|kandura|guayabera)\b|قميص|جلابة|قفطان|ثوب/i.test(titleText)
+    && !/\b(?:open[-\s]*front|cardigan|bolero|bisht|kimono|coatigan)\b|مفتوح|كارديغان|بشت/i.test(titleText);
   const isOpenFront = lbSil.isOpenFront != null
     ? Boolean(lbSil.isOpenFront)
-    : /cardigan|blazer|\bjacket\b|\bcoat\b|kimono|bolero|open[-\s]*abaya|bisht|جاكيت|بليزر|معطف|كارديغان|عباية\s*مفتوحة|بشت/i.test(allText);
+    : (!isButtonedShirtOrTunicTitle && /cardigan|blazer|\bjacket\b|\bcoat\b|coatigan|kimono|bolero|open[-\s]*abaya|bisht|جاكيت|بليزر|معطف|كارديغان|عباية\s*مفتوحة|بشت/i.test(titleText));
 
   let neckline = lbSil.neckline || "crew";
   if (!lbSil.neckline) {
@@ -472,7 +475,15 @@ export function computePatternMetrics3D(pieces = [], measurements = {}, category
   else if (!hasSeparateSkirt && !hasSeparateTrousers) bodiceStyle = "robe";
 
   const collarStyle = lbSil.collarStyle
-    || (hasCollar ? (/thobe|kandura|kurta|mandarin|nehru|sherwani|jubba|bomber/i.test(allText) ? "mandarin" : (/sailor/i.test(allText) ? "sailor" : (/peter/i.test(allText) ? "peter-pan" : "pointed"))) : "none");
+    || (hasCollar
+      ? (/thobe|kandura|kurta|mandarin|nehru|sherwani|jubba|bomber|grandad|band[-\s]?collar|mock[-\s]?neck/i.test(allText)
+        ? "mandarin"
+        : (/camp|cuban|resort|open[-\s]?collar/i.test(allText)
+          ? "camp"
+          : (/sailor/i.test(allText)
+            ? "sailor"
+            : (/peter|round[-\s]?collar/i.test(allText) ? "peter-pan" : "pointed"))))
+      : "none");
   const lapelStyle = lbSil.lapelStyle
     || (/tuxedo|shawl/i.test(allText) ? "shawl" : (/blazer|trench|overcoat|peacoat|lapel/i.test(allText) ? "notched" : "none"));
   const hasHood = Boolean(lbSil.hasHood || visible.some((p) => p.role === "hood"));

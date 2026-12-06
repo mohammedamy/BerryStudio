@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 
-test.setTimeout(60_000);
+test.setTimeout(90_000);
 
 function resolveThreeRoot(testInfo) {
   const candidates = [

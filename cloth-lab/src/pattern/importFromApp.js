@@ -125,6 +125,20 @@ function isFoldPiece(outline) {
 // endpoints, which stay as single shared vertices) across X=0 and appends
 // them in reverse, producing one full closed polygon out of a half piece.
 // Assumes `outline` is already relocalized (fold edge at/near X=0).
+// Normalizes unsewn narrow upright collar bands (e.g. bomber rib bands) to ~96%
+// neck circumference before triangulation so segments wrap smoothly without chord cutting.
+function normalizeUnsewnCollarBandWidth(pts, schemaRole, edges, collarBoxH, neckTargetCm) {
+  if ((schemaRole !== 'collar-band' && schemaRole !== 'collar-stand') || (edges && edges.length) || collarBoxH > 10) {
+    return pts
+  }
+  const uBox = bbox(pts)
+  const uW = uBox.maxX - uBox.minX
+  if (!(uW > 2 && uW < neckTargetCm * 0.85)) return pts
+  const uCx = 0.5 * (uBox.minX + uBox.maxX)
+  const scaleX = (neckTargetCm * 0.96) / uW
+  return pts.map(([x, y]) => [uCx + (x - uCx) * scaleX, y])
+}
+
 function unfoldPiece(outline) {
   let src = outline
   if (
@@ -933,6 +947,56 @@ function insertSegmentSubdivisions(pts, edges, segStart, tList) {
 
 const ZONE_FLIP = { frontPanel: 'hipPanelFront', backPanel: 'hipPanelBack', hipPanelFront: 'frontPanel', hipPanelBack: 'backPanel' }
 
+function getGoreRingAngle(text) {
+  if (/\bback_0\b|\(back\)/i.test(text)) return -Math.PI
+  if (/\bright_0(?:_1)?\b|\(right_0\)/i.test(text)) return -0.75 * Math.PI
+  if (/\bright_1(?:_2)?\b|\(right_1\)/i.test(text)) return -0.50 * Math.PI
+  if (/\bright_2(?:_3)?\b|\(right_2\)/i.test(text)) return -0.25 * Math.PI
+  if (/\bfront_7\b|\(front\)/i.test(text)) return 0
+  if (/\bleft_2(?:_6)?\b|\(left_2\)/i.test(text)) return 0.25 * Math.PI
+  if (/\bleft_1(?:_5)?\b|\(left_1\)/i.test(text)) return 0.50 * Math.PI
+  if (/\bleft_0(?:_4)?\b|\(left_0\)/i.test(text)) return 0.75 * Math.PI
+  return null
+}
+
+function analyzeNonBilateralLegCrotch(outline, side) {
+  const { minX, maxX, minY, maxY } = bbox(outline)
+  const h = Math.max(1e-4, maxY - minY)
+  const midX = 0.5 * (minX + maxX)
+  let bestPt = null
+  let bestScore = -Infinity
+  for (const pt of outline) {
+    const fracY = (pt[1] - minY) / h
+    if (fracY < 0.12 || fracY > 0.85) continue
+    const score = Math.abs(pt[0] - midX) - 0.1 * Math.abs(fracY - 0.45) * h
+    if (score > bestScore) { bestScore = score; bestPt = pt }
+  }
+  if (!bestPt) return null
+  const sMedial = bestPt[0] >= midX ? 1 : -1
+  return {
+    crotchYCm: bestPt[1] - minY,
+    flipU: sMedial * side > 0,
+  }
+}
+
+function findShortVerticalBeltEnds(outline) {
+  const n = outline.length
+  if (n < 4) return null
+  const { minX, maxX, minY, maxY } = bbox(outline)
+  const h = maxY - minY
+  if (h <= 1e-4 || (maxX - minX) <= h * 1.5) return null
+  let rEdge = null, lEdge = null
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const a = outline[i], b = outline[j]
+    if (Math.abs(b[1] - a[1]) < h * 0.4) continue
+    const avgX = 0.5 * (a[0] + b[0])
+    if (avgX >= maxX - 1.0 && !rEdge) rEdge = { fromIdx: i, toIdx: j }
+    else if (avgX <= minX + 1.0 && !lEdge) lEdge = { fromIdx: i, toIdx: j }
+  }
+  return (rEdge && lEdge) ? { rEdge, lEdge } : null
+}
+
 function resolveEffectivePlacement(p, resolved, pairGoresAsHipPanels, hasUpperPanels = true) {
   const label = (p.label && p.label.en) || p.id || ''
   const bilingual = `${label} ${(p.label && p.label.ar) || ''} ${p.id || ''}`
@@ -943,6 +1007,9 @@ function resolveEffectivePlacement(p, resolved, pairGoresAsHipPanels, hasUpperPa
       ? 'hipPanelBack'
       : resolved.placement
   const cutOnFold = p.cutOnFold ?? resolved.cutOnFold
+  if (schemaRole === 'belt' && /back\s*belt|half[-\s]?belt|martingale|backbelt|حزام\s*خلفي/i.test(bilingual)) {
+    declared = 'attachWaistBack'
+  }
   if (!hasUpperPanels && (schemaRole === 'placket-facing' || schemaRole === 'facing' || schemaRole === 'lapel-facing')) {
     declared = 'attachWaistBack'
   }
@@ -1078,6 +1145,7 @@ export function convertAppPattern(payload) {
   const sleeves = []
   const twoPieceSleeves = { upper: [], under: [] }
   const openFrontPairs = []
+  const leoColorBlockYokes = { front: null, back: null }
   const layeredFronts = []
   const layeredBacks = []
   const vestFronts = []
@@ -1283,6 +1351,8 @@ export function convertAppPattern(payload) {
     Object.keys(foldBackCountBySeamId).filter((sid) => foldBackCountBySeamId[sid] >= (unmirroredFrontCountBySeamId[sid] || 0))
   )
 
+  const patternHasCollarStand = activePieces.some((ap) => resolveSchemaRole(ap.role)?.role === 'collar-stand')
+  const neckTargetCm = Number(payload?.measurements?.neck) || (payload?.category === 'men' ? 40 : (payload?.category === 'women' ? 37 : 31))
   const seamIdCounts = {}
   for (const ap of activePieces) {
     if (!Array.isArray(ap.edges)) continue
@@ -1343,6 +1413,39 @@ export function convertAppPattern(payload) {
 
     const placement = resolveEffectivePlacement(p, resolved, pairGoresAsHipPanels, hasUpperPanels)
 
+    const collarBox = bbox(local)
+    const collarBoxW = Math.max(1e-4, collarBox.maxX - collarBox.minX)
+    const collarBoxH = Math.max(1e-4, collarBox.maxY)
+    const isCollarRole = schemaRole === 'collar' || schemaRole === 'undercollar' || schemaRole === 'collar-stand' || schemaRole === 'collar-band'
+    const isShawlCollarShape = isCollarRole && (
+      schemaRole === 'undercollar' ||
+      (collarBoxH > collarBoxW * 1.15 && !(collarBoxW < neckTargetCm * 0.82 && collarBoxH <= 10)) ||
+      (local.length === 17 && local[local.length - 1][1] < collarBox.maxY - 1.5)
+    )
+    const canAutoUnfoldCollar = Boolean(
+      isCollarRole &&
+      !cutOnFold &&
+      p.bilateral == null &&
+      !(edges && edges.length) &&
+      local.length >= 4 &&
+      Math.abs(local[0][0]) < 1e-2 &&
+      Math.abs(local[local.length - 1][0]) < 1e-2 &&
+      !local.some((pt) => pt[0] < -1e-2) &&
+      (isShawlCollarShape ||
+        collarBoxW < neckTargetCm * 0.82 ||
+        (schemaRole === 'collar' && local.length === 9 && /sailor/i.test(label) && local[0][1] < local[local.length - 1][1] && local[local.length - 1][1] > local[local.length - 2][1] + 0.5))
+    )
+    const isVerticalSplitLapelFacing = Boolean(
+      schemaRole === 'lapel-facing' &&
+      !cutOnFold &&
+      p.bilateral == null &&
+      !(edges && edges.length) &&
+      collarBoxH > collarBoxW * 1.15 &&
+      collarBoxW < 22.0 &&
+      !/\bplacket\b|مرد/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
+    )
+    const effectiveBilateral = isVerticalSplitLapelFacing ? true : bilateral
+
     if (hasSleeveUnder && (schemaRole === 'sleeve-upper' || schemaRole === 'sleeve-under')) {
       const prepared = prepareTwoPieceSleevePanel(local, schemaRole)
       const rOutline = prepared.outline
@@ -1385,6 +1488,12 @@ export function convertAppPattern(payload) {
       for (const copy of copies) {
         rawPieces.push({ id: copy.id, label: p.label, outline: copy.outline, color: p.color, darts: p.darts })
         roles[copy.id] = internalRole
+        if (allGorePieces.length === 8) {
+          const goreAngle = getGoreRingAngle(`${p.key || ''} ${copy.id || ''} ${label}`)
+          if (goreAngle !== null) {
+            placementHints[copy.id] = { ...(placementHints[copy.id] || {}), goreAngle, goreSpan: Math.PI * 0.245 }
+          }
+        }
         const copyEdges = copy.id.endsWith('_l') && bilateral && !cutOnFold && goreEdges ? mirrorEdgeIndices(goreEdges, local.length) : goreEdges
         const tagged = bilateral && !cutOnFold ? copyEdges?.map(e => ({ ...e, seamId: e.seamId ? e.seamId + (copy.id.endsWith('_r') ? '_R' : '_L') : e.seamId })) : copyEdges
         pushSeamIdEdges(copy.id, tagged, copy.outline.length, { cutOnFold })
@@ -1477,7 +1586,13 @@ export function convertAppPattern(payload) {
         adjEdges = shSub.edges
       }
 
-      const outline = unfoldPiece(baseLocal)
+      const outline = normalizeUnsewnCollarBandWidth(
+        unfoldPiece(baseLocal),
+        schemaRole,
+        adjEdges,
+        collarBoxH,
+        neckTargetCm,
+      )
       rawPieces.push({ id: p.id, label: p.label, outline, color: p.color, darts: p.darts })
       roles[p.id] = placement
 
@@ -1690,7 +1805,25 @@ export function convertAppPattern(payload) {
             }
           }
         }
-        pushSeamIdEdges(p.id, adjEdges, outline.length, { cutOnFold: true })
+        const edgesForPush = (hasSleeves && placement === 'attachNeck' && schemaRole === 'yoke' && adjEdges?.some((e) => e?.seamId === 'leotardYokeSide'))
+          ? adjEdges.filter((e) => e?.seamId !== 'leotardYokeSide')
+          : adjEdges
+        pushSeamIdEdges(p.id, edgesForPush, outline.length, { cutOnFold: true })
+      }
+      if (placement === 'attachNeck' && schemaRole === 'yoke') {
+        const ysEdge = adjEdges?.find((e) => e?.seamId === 'leotardYokeSide')
+        if (ysEdge && outline.length >= 8) {
+          const isFrontYoke = !/back|خلف/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
+          leoColorBlockYokes[isFrontYoke ? 'front' : 'back'] = {
+            id: p.id,
+            armTop: ysEdge.fromIdx,
+            armBot: ysEdge.toIdx,
+            shInner: Math.max(0, ysEdge.fromIdx - 1),
+            midBot: Math.floor(outline.length / 2),
+            N: outline.length,
+          }
+          placementHints[p.id] = { ...(placementHints[p.id] || {}), isFrontYoke, isLeotardYoke: true }
+        }
       }
       if (hasBriefPanels && placement === 'attachCrotch') {
         const N = outline.length
@@ -1713,7 +1846,13 @@ export function convertAppPattern(payload) {
         placementHints[p.id] = { ...(placementHints[p.id] || {}), foldAtBack: true }
       }
       if (placement === 'attachNeck') {
-        placementHints[p.id] = { ...(placementHints[p.id] || {}), neckKind: schemaRole }
+        const yokeTxt = `${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`
+        const isFrontYokeName = schemaRole === 'yoke' && /\bfront\b|أمام|مقدمة|صدر/i.test(yokeTxt) && !/back|خلف/i.test(yokeTxt)
+        placementHints[p.id] = {
+          ...(placementHints[p.id] || {}),
+          neckKind: schemaRole,
+          ...(isFrontYokeName && !placementHints[p.id]?.isLeotardYoke ? { isFrontYoke: true } : {}),
+        }
       }
       if (schemaRole === 'tier') {
         const tierIds = activePieces.filter((ap) => resolveSchemaRole(ap.role)?.role === 'tier').map((ap) => ap.id)
@@ -1732,7 +1871,7 @@ export function convertAppPattern(payload) {
       continue
     }
 
-    if (bilateral) {
+    if (effectiveBilateral) {
       const rId = p.id + '_r', lId = p.id + '_l'
       const isBriefLegElastic = hasBriefPanels && placement === 'attachHem' && !edges?.length && local.length === 4 &&
         /leg\s*elastic|leg\s*opening|أستك.*ساق|legelastic|thigh\s*hem/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
@@ -1896,6 +2035,8 @@ export function convertAppPattern(payload) {
             lArmEdge: hasSleeveUnder && armMid > shIdx ? 'leftArmholeUpper' : 'leftArmhole',
             lArmLowerEdge: hasSleeveUnder && armMid > shIdx ? 'leftArmholeLower' : null,
           }
+          placementHints[rId] = { ...(placementHints[rId] || {}), splitSide: 1 }
+          placementHints[lId] = { ...(placementHints[lId] || {}), splitSide: -1 }
         }
       }
       recognized.push({ id: rId, label: label + ' (R)' })
@@ -1908,13 +2049,37 @@ export function convertAppPattern(payload) {
     if (isJacketSideOpenFront) {
       const rId = p.id + '_r', lId = p.id + '_l'
       const n = local.length
-      rawPieces.push({ id: rId, label: p.label, outline: local, color: p.color, darts: p.darts })
-      rawPieces.push({ id: lId, label: p.label, outline: mirrorOutline(local), color: p.color, darts: (p.darts || []).map((d) => d.map(([x, y]) => [-x, y])) })
+      const nEdge = edges.find((e) => e?.seamId && /Neck/i.test(e.seamId) && e.fromIdx === 0)
+      const sEdge = edges.find((e) => e?.seamId && e.seamId === 'jacketSide')
+      const isVestFrontPiece = /\bvest\b|waistcoat|صديري/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
+      const coatTitleText = `${payload.patternId || ''} ${payload.designId || ''} ${payload.designName || ''} ${label}`
+      const isClosedCoatOrJacket =
+        /\b(?:coat|overcoat|trench|blazer|pea\s*coat|safari|tuxedo|suit\s*jacket|dinner\s*jacket|double[-\s]?breasted|single[-\s]?breasted|bomber|anorak|windbreaker|trucker)\b|معطف|بالطو|بليزر|ترنش|توكسيدو|بدلة/i.test(coatTitleText) &&
+        !/\b(?:open|open[-\s]?front|cardigan|kimono|bolero|shrug|cape|bisht|abaya|robe)\b|مفتوح|كارديجان|كيمونو|بوليرو|كيب|بشت|عباية|روب/i.test(coatTitleText)
+      const hasStandCollarOnly = activePieces.some((ap) => ['collar-band', 'collar-stand'].includes(resolveSchemaRole(ap.role)?.role)) &&
+        !activePieces.some((ap) => ['lapel-facing', 'undercollar', 'collar'].includes(resolveSchemaRole(ap.role)?.role))
+      const zipToTop = Boolean(sEdge && sEdge.toIdx === n - 3 && hasStandCollarOnly)
+      let workFrontLocal = local
+      if (zipToTop && nEdge && nEdge.toIdx >= 2 && local[nEdge.toIdx][1] > local[0][1] + 2.0) {
+        const K = nEdge.toIdx
+        const shX = local[K][0], shY = local[K][1]
+        const cfX = Math.min(shX * 0.45, Math.max(0, local[n - 1][0]))
+        const neckDropY = Math.max(1.6, shY - 1.0)
+        workFrontLocal = local.map((pt, idx) => {
+          if (idx > K) return pt
+          const t = idx / K
+          return [
+            cfX + (shX - cfX) * t,
+            neckDropY + (shY - neckDropY) * (t * t),
+          ]
+        })
+      }
+      rawPieces.push({ id: rId, label: p.label, outline: workFrontLocal, color: p.color, darts: p.darts })
+      rawPieces.push({ id: lId, label: p.label, outline: mirrorOutline(workFrontLocal), color: p.color, darts: (p.darts || []).map((d) => d.map(([x, y]) => [-x, y])) })
       roles[rId] = placement
       roles[lId] = placement
       placementHints[rId] = { splitSide: 1 }
       placementHints[lId] = { splitSide: -1 }
-      const isVestFrontPiece = /\bvest\b|waistcoat|صديري/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
       layeredFronts.push({ ids: [rId, lId], layerRank: isVestFrontPiece ? 1 : 2 })
       const mirrored = mirrorEdgeIndices(edges, n)
       const rEdges = edges.map((e) => (e?.seamId && !foldSeamIds.has(e.seamId)) ? { ...e, seamId: e.seamId + '_R' } : e)
@@ -1922,11 +2087,9 @@ export function convertAppPattern(payload) {
       pushSeamIdEdges(rId, rEdges, n, { cutOnFold: false })
       pushSeamIdEdges(lId, lEdges, n, { cutOnFold: false })
 
-      const nEdge = edges.find((e) => e?.seamId && /Neck/i.test(e.seamId) && e.fromIdx === 0)
-      const sEdge = edges.find((e) => e?.seamId && e.seamId === 'jacketSide')
       const isSleevelessJacketFront = isVestFrontPiece || (!hasSleeves && !jacketOuterFront)
       if (isSleevelessJacketFront && nEdge && sEdge && sEdge.fromIdx > nEdge.toIdx) {
-        const shIdx = pickArcSplitIndex(local, nEdge.toIdx, sEdge.fromIdx, 0.48, 1)
+        const shIdx = pickArcSplitIndex(workFrontLocal, nEdge.toIdx, sEdge.fromIdx, 0.48, 1)
         if (!hasInteriorOverlap(rId, n, nEdge.toIdx, shIdx)) {
           const shM = mirrorEdgeIndices([{ name: 'leftTop', fromIdx: nEdge.toIdx, toIdx: shIdx }], n)[0]
           pushClaimedEdge(rId, 'rightTop', nEdge.toIdx, shIdx, n)
@@ -1936,11 +2099,12 @@ export function convertAppPattern(payload) {
       }
       if (sEdge && (sEdge.toIdx === n - 2 || sEdge.toIdx === n - 3) &&
         (isVestFrontPiece ||
+          isClosedCoatOrJacket ||
           /^(?:wf06)$/i.test(payload.patternId || payload.designId || '') ||
           /peplum\s*blazer|فستان\s*بليزر/i.test(payload.designName || '') ||
           hasPeplumPieces)) {
         const cfFrom = sEdge.toIdx === n - 3 ? n - 2 : n - 1
-        const cfTo = sEdge.toIdx === n - 3 ? n - 1 : 0
+        const cfTo = (sEdge.toIdx === n - 3 && !zipToTop) ? n - 1 : 0
         const cfM = mirrorEdgeIndices([{ name: 'centerFront', fromIdx: cfFrom, toIdx: cfTo }], n)[0]
         if (!hasInteriorOverlap(rId, n, cfFrom, cfTo)) {
           pushClaimedEdge(rId, 'centerFront', cfFrom, cfTo, n)
@@ -1949,8 +2113,8 @@ export function convertAppPattern(payload) {
         }
       }
       if (hasSleeves && !isVestFrontPiece && !jacketOuterFront && nEdge && sEdge && sEdge.fromIdx - nEdge.toIdx >= 3) {
-        const shIdx = pickArcSplitIndex(local, nEdge.toIdx, sEdge.fromIdx, 0.50, hasSleeveUnder ? 2 : 1)
-        const armMid = (hasSleeveUnder && sEdge.fromIdx - shIdx >= 2) ? pickArcSplitIndex(local, shIdx, sEdge.fromIdx, 0.65, 1) : shIdx
+        const shIdx = pickArcSplitIndex(workFrontLocal, nEdge.toIdx, sEdge.fromIdx, 0.50, hasSleeveUnder ? 2 : 1)
+        const armMid = (hasSleeveUnder && sEdge.fromIdx - shIdx >= 2) ? pickArcSplitIndex(workFrontLocal, shIdx, sEdge.fromIdx, 0.65, 1) : shIdx
         const defs = [{ name: 'rightTop', fromIdx: nEdge.toIdx, toIdx: shIdx }]
         if (hasSleeveUnder && armMid > shIdx) {
           defs.push(
@@ -2092,10 +2256,16 @@ export function convertAppPattern(payload) {
     // Plain single piece — front-panel/back-panel/hip-panel-* not on fold, or attach-only role.
     const isUpperSingle = placement === 'frontPanel' || placement === 'backPanel'
     const isWrapFrontSingle = isUpperSingle && schemaRole !== 'lining' && Boolean(edges?.some((e) => e?.seamId === 'wrapCoatSide'))
-    let singleOutline = local
     let effEdges = schemaRole === 'lining' && edges?.length
       ? edges.filter((e) => !e?.seamId || !nonLiningSeamIds.has(e.seamId))
       : edges
+    let singleOutline = normalizeUnsewnCollarBandWidth(
+      canAutoUnfoldCollar ? unfoldPiece(local) : local,
+      schemaRole,
+      effEdges,
+      collarBoxH,
+      neckTargetCm,
+    )
     let wrapFrontSub = 0
     if (isWrapFrontSingle && hasSleeves && effEdges?.[0]?.fromIdx === 1) {
       const sub = insertSegmentSubdivisions(singleOutline, effEdges, 0, hasSleeveUnder ? [0.24, 0.56, 0.84] : [0.24, 0.58])
@@ -2209,6 +2379,16 @@ export function convertAppPattern(payload) {
       }
     }
     pushSeamIdEdges(p.id, effEdges, singleOutline.length, { cutOnFold: false })
+    if (placement === 'legFront' || placement === 'legBack') {
+      const idText = `${p.key || ''} ${p.id || ''} ${label} ${(p.label && p.label.ar) || ''} ${(effEdges || []).map((e) => e?.seamId || '').join(' ')}`
+      const legSide = /\b(?:lfront|lback)\b|\((?:lfront|lback|l)\)|_l\b|\bleft\b|أيسر|شمال/i.test(idText) ? -1 : 1
+      const crotchMeta = analyzeNonBilateralLegCrotch(singleOutline, legSide)
+      placementHints[p.id] = {
+        ...(placementHints[p.id] || {}),
+        side: legSide,
+        ...(crotchMeta || {}),
+      }
+    }
     if (schemaRole === 'tier') {
       const tierIds = activePieces.filter((ap) => resolveSchemaRole(ap.role)?.role === 'tier').map((ap) => ap.id)
       const tierIdx = Math.max(0, tierIds.indexOf(p.id))
@@ -2221,7 +2401,11 @@ export function convertAppPattern(payload) {
       }
     }
     if (placement === 'attachNeck') {
-      placementHints[p.id] = { ...(placementHints[p.id] || {}), neckKind: schemaRole }
+      placementHints[p.id] = {
+        ...(placementHints[p.id] || {}),
+        neckKind: schemaRole,
+        ...(isShawlCollarShape ? { isUnfoldedShawlCollar: true } : {}),
+      }
     }
     if (hasBriefPanels && placement === 'attachWaist') {
       placementHints[p.id] = {
@@ -2315,7 +2499,8 @@ export function convertAppPattern(payload) {
   for (const [frontKey, backKey, includeTop] of [['frontPanel', 'backPanel', true], ['hipPanelFront', 'hipPanelBack', false]]) {
     if (bySlot[frontKey].length === 1 && bySlot[backKey].length === 1) {
       const f = bySlot[frontKey][0].id, b = bySlot[backKey][0].id
-      if (includeTop && [f, b].every((id) => hasEdge(id, 'rightTop') && hasEdge(id, 'leftTop'))) {
+      const skipTopForYoke = frontKey === 'frontPanel' && leoColorBlockYokes.front && leoColorBlockYokes.back
+      if (includeTop && !skipTopForYoke && [f, b].every((id) => hasEdge(id, 'rightTop') && hasEdge(id, 'leftTop'))) {
         const fSpan = getEdgeSpanX(f, 'rightTop'), bSpan = getEdgeSpanX(b, 'rightTop')
         const spanRatio = Math.max(fSpan, bSpan) / Math.max(1e-6, Math.min(fSpan, bSpan))
         if (spanRatio <= 2.2) {
@@ -2510,6 +2695,61 @@ export function convertAppPattern(payload) {
     return { upper: uName, lower: lName }
   }
 
+  // Color-block / diagonal yoked leotards (`gy*`): connect Front/Back Yoke shoulders &
+  // yoke-to-body split seams, and route sleeve armholes onto the yokes when sleeved.
+  let leoYokeArmTargets = null
+  if (leoColorBlockYokes.front && leoColorBlockYokes.back) {
+    const fy = leoColorBlockYokes.front
+    const by = leoColorBlockYokes.back
+    if (!hasInteriorOverlap(fy.id, fy.N, fy.shInner, fy.armTop) &&
+        !hasInteriorOverlap(by.id, by.N, by.shInner, by.armTop)) {
+      pushClaimedEdge(fy.id, 'yokeShoulder_R', fy.shInner, fy.armTop, fy.N)
+      pushClaimedEdge(by.id, 'yokeShoulder_R', by.shInner, by.armTop, by.N)
+      addOrientedSeam('leoYokeShoulder_R', fy.id, 'yokeShoulder_R', by.id, 'yokeShoulder_R', false, true)
+      const fyLFrom = (fy.N - fy.armTop) % fy.N, fyLTo = (fy.N - fy.shInner) % fy.N
+      const byLFrom = (by.N - by.armTop) % by.N, byLTo = (by.N - by.shInner) % by.N
+      if (!hasInteriorOverlap(fy.id, fy.N, fyLFrom, fyLTo) && !hasInteriorOverlap(by.id, by.N, byLFrom, byLTo)) {
+        pushClaimedEdge(fy.id, 'yokeShoulder_L', fyLFrom, fyLTo, fy.N)
+        pushClaimedEdge(by.id, 'yokeShoulder_L', byLFrom, byLTo, by.N)
+        addOrientedSeam('leoYokeShoulder_L', fy.id, 'yokeShoulder_L', by.id, 'yokeShoulder_L', false, true)
+      }
+    }
+    for (const [yk, bodyId, tag] of [
+      [fy, bySlot.frontPanel[0]?.id, 'Front'],
+      [by, bySlot.backPanel[0]?.id, 'Back'],
+    ]) {
+      if (!yk || !bodyId) continue
+      if (yk.midBot > yk.armBot && yk.midBot < yk.N && !hasInteriorOverlap(yk.id, yk.N, yk.armBot, yk.midBot) && hasEdge(bodyId, 'rightTop')) {
+        pushClaimedEdge(yk.id, 'yokeSplit_R', yk.armBot, yk.midBot, yk.N)
+        addOrientedSeam(`leoYokeSplit${tag}_R`, yk.id, 'yokeSplit_R', bodyId, 'rightTop', null, true)
+      }
+      const lBotFrom = yk.midBot, lBotTo = (yk.N - yk.armBot) % yk.N
+      if (lBotTo > lBotFrom && !hasInteriorOverlap(yk.id, yk.N, lBotFrom, lBotTo) && hasEdge(bodyId, 'leftTop')) {
+        pushClaimedEdge(yk.id, 'yokeSplit_L', lBotFrom, lBotTo, yk.N)
+        addOrientedSeam(`leoYokeSplit${tag}_L`, yk.id, 'yokeSplit_L', bodyId, 'leftTop', null, true)
+      }
+    }
+    if (hasSleeves) {
+      let claimedBoth = 0
+      for (const yk of [fy, by]) {
+        const lArmFrom = (yk.N - yk.armBot) % yk.N, lArmTo = (yk.N - yk.armTop) % yk.N
+        if (!hasInteriorOverlap(yk.id, yk.N, yk.armTop, yk.armBot) && !hasInteriorOverlap(yk.id, yk.N, lArmFrom, lArmTo)) {
+          pushClaimedEdge(yk.id, 'rightArmhole', yk.armTop, yk.armBot, yk.N)
+          pushClaimedEdge(yk.id, 'leftArmhole', lArmFrom, lArmTo, yk.N)
+          claimedBoth++
+        }
+      }
+      if (claimedBoth === 2) {
+        leoYokeArmTargets = {
+          rightFront: { piece: fy.id, edge: 'rightArmhole' },
+          rightBack: { piece: by.id, edge: 'rightArmhole' },
+          leftFront: { piece: fy.id, edge: 'leftArmhole' },
+          leftBack: { piece: by.id, edge: 'leftArmhole' },
+        }
+      }
+    }
+  }
+
   // Automatic Sleeve Cap -> Front & Back Bodice / Jacket Armhole seams (1-piece AND 2-piece sleeves!)
   if (sleevePairs.length >= 1 || twoPieceCount >= 1) {
     let armTargets = null
@@ -2537,6 +2777,8 @@ export function convertAppPattern(payload) {
         leftFront: { piece: wrapCoatFrontL.pieceId, edge: wrapCoatFrontL.armEdge, lowerEdge: wrapCoatFrontL.armLowerEdge },
         leftBack: { piece: wrapCoatBack.pieceId, edge: wrapCoatBack.lArmEdge, lowerEdge: wrapCoatBack.lArmLowerEdge },
       }
+    } else if (leoYokeArmTargets) {
+      armTargets = leoYokeArmTargets
     } else if (bySlot.frontPanel.length === 1 && bySlot.backPanel.length === 1) {
       const f = bySlot.frontPanel[0].id, b = bySlot.backPanel[0].id
       if (hasEdge(f, 'rightArmhole') && hasEdge(b, 'rightArmhole')) {
@@ -3045,6 +3287,7 @@ export function convertAppPattern(payload) {
   }
 
   for (const [seamId, contributors] of Object.entries(seamIdEdges)) {
+    if (seamId === 'leotardYokeSide' && hasSleeves && leoColorBlockYokes.front && leoColorBlockYokes.back) continue
     if (/^jacket(?:Front|Back)Neck(?:_[RL])?$/.test(seamId)) {
       if (contributors.every((c) => roles[c.pieceId] === 'frontPanel') || contributors.every((c) => roles[c.pieceId] === 'backPanel')) continue
     }
@@ -3168,7 +3411,8 @@ export function convertAppPattern(payload) {
   }
   const hasLeotardPieces = hasLegOpenBinding || (hasCrotchGussetPiece && bySlot.frontPanel.length > 0 && bySlot.backPanel.length > 0)
   const garmentText = `${designText} ${visiblePieceTexts.join(' ')}`
-  const isLooseDesign = /abaya|thobe|kaftan|robe|kimono|cape|poncho|palazzo|flared|tiered|circle|bisht|tunic|batwing|hoodie|relaxed|wide|oversized|عباية|ثوب|قفطان|روب|كيمونو|كيب|كلوش|بشت|فضفاض|تونيك|هودي/i.test(garmentText)
+  const isLooseDesign = /abaya|thobe|kaftan|robe|kimono|cape|poncho|palazzo|flared|tiered|circle|bisht|tunic|batwing|hoodie|relaxed|\bwide[-\s]?(?:leg|sleeve|cut|fit|abaya|robe|dress|pant|trouser)s?\b|oversized|عباية|ثوب|قفطان|روب|كيمونو|كيب|كلوش|بشت|فضفاض|تونيك|هودي/i.test(garmentText)
+  const isOuterDesign = /\b(?:coat|overcoat|trench|jacket|blazer|parka|cape|anorak)\b|معطف|بالطو|جاكيت|بليزر|ترنش/i.test(designText)
   const isSecondSkinDesign = hasLeotardPieces || /leotard|swimsuit|bikini|bodysuit|unitard|catsuit|bodycon|legging|leggings|tights|shapewear|compression|brief|trunk|boxer|\bbra\b|bralette|bandeau|مايوه|بكيني|ليوتارد|بودي\s*كون|ليجنز|كيلوت|بوكسر|حمالة/i.test(garmentText)
   const isLeotardGarment = hasLeotardPieces || /leotard|swimsuit|bodysuit|unitard|ليوتارد|مايوه/i.test(garmentText)
   const isStretchFittedDesign = !isSecondSkinDesign && !isLooseDesign && /corset|bustier|mermaid|pencil|fitted|slim|skinny|jogger|tank\s*top|vest\s*top|cropped?\s*top|polo|crew-neck\s*tee|ribbed|sheath|كورسيه|بنسل|ضيق|سليم/i.test(garmentText)
@@ -3196,6 +3440,7 @@ export function convertAppPattern(payload) {
   }
   const bodyDimsForHem = payload.measurements ? computeBodyDims(payload.measurements, payload.category || 'women') : null
   const waistWorldYEst = bodyDimsForHem ? (bodyDimsForHem.hipY + bodyDimsForHem.span * 0.44) : 0.96
+  const waistCircCm = payload.measurements?.waist || 72
   const shoulderWorldYEst = bodyDimsForHem ? (bodyDimsForHem.shoulderY + bodyDimsForHem.span * 0.024) : 1.38
   const targetHemWorldY = maxLowerDropCm > 20
     ? Math.max(0.045, waistWorldYEst - maxLowerDropCm * 0.01)
@@ -3217,9 +3462,29 @@ export function convertAppPattern(payload) {
       /ballet\s*skirt|tutu|flounce|ruffle|train|trumpet|godet|peplum|تنورة\s*باليه/i.test(nameText)
     const isPencilPiece = /pencil|بنسل/i.test(nameText)
     const isElasticTrim = schemaRole === 'elastic-band' || schemaRole === 'rib-cuff' || schemaRole === 'hem-band' || schemaRole === 'strap' || (schemaRole === 'band' && !(p.cutOnFold ?? false)) || (schemaRole === 'waistband' && (isSecondSkinDesign || isJoggerDesign))
-    const isStructuredOuter = /collar|lapel|facing|yoke|blazer|jacket|waistcoat|trench|ياقة|طية|جاكيت|بليزر|صديري/i.test(nameText)
+    const isBeltTrim = !isElasticTrim && schemaRole !== 'waistband' && schemaRole !== 'elastic-band' && (
+      schemaRole === 'belt' ||
+      schemaRole === 'sash' ||
+      (/\bbelt\b|\bsash\b|tie[-\s]?belt/i.test(nameText) && !/waistband|elastic|مطاط|أستك/i.test(nameText))
+    )
+    const isStructuredOuter = /collar|lapel|facing|yoke|blazer|jacket|waistcoat|trench|epaulette|ياقة|طية|جاكيت|بليزر|صديري/i.test(nameText)
     const isInSeamPocket = schemaRole === 'pocket' && /in-seam|pocket\s*bag|مخفي|كيس\s*الجيب/i.test(nameText)
     const isHemFacingBand = schemaRole === 'hem-band'
+    if (roles[p.id] === 'attachWaist' && isBeltTrim && !p.edges?.length && !edgeInstructions.some((e) => e.pieceId === p.id)) {
+      const rp = rawPieces.find((r) => r.id === p.id)
+      if (rp?.outline?.length >= 4) {
+        const { minX: bMinX, maxX: bMaxX } = bbox(rp.outline)
+        if ((bMaxX - bMinX) >= waistCircCm * 0.72) {
+          const ends = findShortVerticalBeltEnds(rp.outline)
+          if (ends && !hasInteriorOverlap(p.id, rp.outline.length, ends.rEdge.fromIdx, ends.rEdge.toIdx) &&
+              !hasInteriorOverlap(p.id, rp.outline.length, ends.lEdge.fromIdx, ends.lEdge.toIdx)) {
+            pushClaimedEdge(p.id, 'beltEndR', ends.rEdge.fromIdx, ends.rEdge.toIdx, rp.outline.length)
+            pushClaimedEdge(p.id, 'beltEndL', ends.lEdge.fromIdx, ends.lEdge.toIdx, rp.outline.length)
+            addOrientedSeam(`${p.id}_beltClose`, p.id, 'beltEndR', p.id, 'beltEndL', null, false)
+          }
+        }
+      }
+    }
     for (const pid of [p.id, p.id + '_r', p.id + '_l']) {
       if (!roles[pid]) continue
       const existing = placementHints[pid]
@@ -3236,11 +3501,30 @@ export function convertAppPattern(payload) {
       const stretchFittedPiece = isStretchFittedDesign && !isFlowingSubPiece && !isNonFittedSkirtInGown
       const tailoredBodicePiece = isTailoredBodiceDesign && (pieceRole === 'frontPanel' || pieceRole === 'backPanel')
       const loosePiece = isLooseDesign || (isSecondSkinDesign && isFlowingSubPiece)
-      if (!needSchema && !isElasticTrim && !isSport && !secondSkinPiece && !isLeotardBody && !stretchFittedPiece && !tailoredBodicePiece && !isStructuredOuter && !loosePiece && !isInSeamPocket && !isHemFacingBand) {
+      const outerGarmentPiece = isOuterDesign && pieceRole !== 'attachNeck' && !isBeltTrim
+      const isCollarOrStandPiece = schemaRole === 'collar' || schemaRole === 'undercollar' || schemaRole === 'collar-stand' || schemaRole === 'collar-band'
+      // Garment-level collar & sleeve context so torso necklines can rise to meet the collar
+      // stand and wrist cuffs of short-sleeve designs sit at the sleeve hem instead of the wrist.
+      const garmentCollarPieces = activePieces.filter((ap) => ['collar', 'undercollar', 'collar-stand', 'collar-band'].includes(resolveSchemaRole(ap.role)?.role))
+      if (garmentCollarPieces.length && (pieceRole === 'frontPanel' || pieceRole === 'backPanel')) {
+        const gcTxt = `${payload.designName || ''} ${garmentCollarPieces.map((ap) => `${ap.id || ''} ${(ap.label && ap.label.en) || ''}`).join(' ')}`
+        const gcStyle = /peter[-\s]?pan|round[-\s]?collar|بيتر\s*بان/i.test(gcTxt) ? 'peter-pan'
+          : (/camp|cuban|resort|كامب/i.test(gcTxt) ? 'camp' : (/sailor|بحار/i.test(gcTxt) ? 'sailor' : 'pointed'))
+        const gh = (placementHints[pid] ||= {})
+        gh.hasCollarInGarment = true
+        gh.garmentCollarStyle = gcStyle
+      }
+      if (pieceRole === 'attachWrist') {
+        const sleeveH = (o) => (Array.isArray(o) && o.length ? Math.max(...o.map((q) => q[1])) - Math.min(...o.map((q) => q[1])) : 0)
+        const sl = sleeves[0] ? sleeveH(sleeves[0].outline) : (twoPieceSleeves.upper[0]?.heightCm || 0)
+        if (sl > 5) (placementHints[pid] ||= {}).sleeveLengthCm = sl
+      }
+      if (!needSchema && !isBeltTrim && !isElasticTrim && !isSport && !secondSkinPiece && !isLeotardBody && !stretchFittedPiece && !tailoredBodicePiece && !isStructuredOuter && !loosePiece && !outerGarmentPiece && !isInSeamPocket && !isHemFacingBand && !isCollarOrStandPiece) {
         continue
       }
       const h = (placementHints[pid] ||= {})
       if (needSchema) h.schemaRole = schemaRole
+      if (isBeltTrim) h.isBeltTrim = true
       if (isElasticTrim) h.isElasticTrim = true
       if (isSport) h.isSportBra = true
       if (secondSkinPiece) h.isFittedIntimate = true
@@ -3249,11 +3533,75 @@ export function convertAppPattern(payload) {
       if (tailoredBodicePiece) h.isTailoredBodice = true
       if (isStructuredOuter) h.isStructuredOuter = true
       if (loosePiece) h.isLooseGarment = true
+      if (outerGarmentPiece) h.isOuterGarment = true
       if (isInSeamPocket) h.isInSeamPocket = true
+      if (isCollarOrStandPiece && pieceRole === 'attachNeck') {
+        const hasNeckSeams = Boolean(p.edges?.some((e) => e?.seamId))
+        if (hasNeckSeams) h.hasNeckSeams = true
+        if (schemaRole === 'collar' || schemaRole === 'undercollar') {
+          if (patternHasCollarStand) h.hasCollarStand = true
+          if (schemaRole === 'undercollar') h.isUnfoldedShawlCollar = true
+          const colTxt = `${nameText} ${payload.designName || ''}`
+          h.collarStyleHint = /peter[-\s]?pan|round[-\s]?collar|ياقة\s*دائرية|بيتر\s*بان/i.test(colTxt)
+            ? 'peter-pan'
+            : (/camp|cuban|open[-\s]?collar|resort|كامب/i.test(colTxt)
+              ? 'camp'
+              : (/sailor|بحار/i.test(colTxt) ? 'sailor' : 'pointed'))
+        } else if ((schemaRole === 'collar-stand' || schemaRole === 'collar-band') && hasNeckSeams && Array.isArray(p.outline) && p.outline.length >= 3) {
+          const { minY: oMinY, maxY: oMaxY } = bbox(p.outline)
+          const midY = 0.5 * (oMinY + oMaxY)
+          const neckEdge = p.edges.find((e) => e?.seamId && /Neck/i.test(e.seamId) && p.outline[e.fromIdx] && p.outline[e.toIdx])
+          if (neckEdge) {
+            const avgY = 0.5 * (p.outline[neckEdge.fromIdx][1] + p.outline[neckEdge.toIdx][1])
+            if (avgY <= midY) h.neckAtMinY = true
+          }
+        }
+      }
       if (isHemFacingBand) {
         if (targetHemWorldY != null) h.targetHemWorldY = targetHemWorldY
         if (/facing|horsehair|تقوية|شعر\s*الخيل/i.test(nameText)) h.isHorsehairFacing = true
         if (allGorePieces.length > 0 || isLooseDesign) h.isFlaredSkirtHem = true
+      }
+    }
+  }
+
+  // Emit exact 2D shoulder seam inner/outer X bounds & open-lapel gorge flags onto torso panels
+  // so placeTorsoPanel aligns sewn front/back shoulder endpoints cleanly outside the anatomical neck.
+  const hasLapelOrShawlCollar = activePieces.some((ap) => ['lapel-facing', 'undercollar'].includes(resolveSchemaRole(ap.role)?.role)) ||
+    Object.values(placementHints).some((h) => h?.isUnfoldedShawlCollar)
+  for (const rp of rawPieces) {
+    const role = roles[rp.id]
+    if (role !== 'frontPanel' && role !== 'backPanel') continue
+    const existingHint = placementHints[rp.id]
+    const splitS = existingHint?.splitSide || 0
+    if (splitS !== 0 && hasLapelOrShawlCollar) {
+      (placementHints[rp.id] ||= {}).hasOpenLapelGorge = true
+    }
+    const wantOrder = splitS > 0 ? ['rightTop', 'shoulder', 'leftTop'] : (splitS < 0 ? ['leftTop', 'shoulder', 'rightTop'] : ['rightTop', 'leftTop', 'shoulder'])
+    const sewnSet = new Set(
+      seamInstructions.flatMap((s) => [
+        s.a.piece === rp.id ? s.a.edge : null,
+        s.b.piece === rp.id ? s.b.edge : null,
+      ]).filter(Boolean),
+    )
+    let shEdge = null
+    for (const en of wantOrder) {
+      shEdge = edgeInstructions.find((e) => e.pieceId === rp.id && e.edgeName === en && sewnSet.has(en))
+      if (shEdge) break
+    }
+    if (shEdge && rp.outline?.[shEdge.fromIdx] && rp.outline?.[shEdge.toIdx]) {
+      const { minX, maxX } = bbox(rp.outline)
+      const cxP = splitS > 0
+        ? minX
+        : (splitS < 0 ? maxX : (minX < -1e-2 && maxX > 1e-2 && Math.abs(minX + maxX) < (maxX - minX) * 0.25 ? 0 : 0.5 * (minX + maxX)))
+      const dA = Math.abs(rp.outline[shEdge.fromIdx][0] - cxP)
+      const dB = Math.abs(rp.outline[shEdge.toIdx][0] - cxP)
+      const innerX = Math.min(dA, dB)
+      const outerX = Math.max(dA, dB)
+      if (innerX > 0.25 && outerX > innerX + 0.4) {
+        const h = (placementHints[rp.id] ||= {})
+        h.shoulderInnerXCm = innerX
+        h.shoulderOuterXCm = outerX
       }
     }
   }

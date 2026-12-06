@@ -19,7 +19,8 @@ export function computeBodyDims(measurements, category, morph = null) {
   const kid = category === 'girls' || category === 'boys'
 
   const H = cm(m.height)
-  const shoulderYFrac = kid ? 0.80 : 0.82
+  const kidMature = kid ? Math.max(0, Math.min(1, ((m.height || 135) - 108) / 56)) : 1
+  const shoulderYFrac = kid ? (0.810 + kidMature * 0.012) : 0.822
   const { headH, headWidthScale, headDepthScale } = computeResponsiveHeadDims(category, {
     heightCm: m.height,
     shoulderCm: m.shoulder,
@@ -36,7 +37,7 @@ export function computeBodyDims(measurements, category, morph = null) {
   let waistR = radiusFromCirc(m.waist)
   let hipR = radiusFromCirc(m.hips)
   let shoulderHalf = cm(m.shoulder) / 2
-  const neckR = radiusFromCirc(m.neck) * 0.85
+  const neckR = radiusFromCirc(m.neck) * 0.93
 
   if (female) {
     waistR *= 0.86

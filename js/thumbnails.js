@@ -400,6 +400,34 @@ export const PATTERN_SPECIFIC_THUMBS = {
   'ref_b_tee': 'ref_b_tee.jpg',
   'ref_b_shorts': 'ref_b_shorts.jpg',
   'ref_b_shirt': 'ref_b_shirt.jpg',
+
+  // Parametric GarmentCode Couture Collection — 4K (3840x3840) studio lookbook photographs (54)
+  'zc_001': 'zc_001.jpg', 'zc_002': 'zc_002.jpg', 'zc_003': 'zc_003.jpg', 'zc_004': 'zc_004.jpg',
+  'zc_005': 'zc_005.jpg', 'zc_006': 'zc_006.jpg', 'zc_007': 'zc_007.jpg', 'zc_008': 'zc_008.jpg',
+  'zc_009': 'zc_009.jpg', 'zc_010': 'zc_010.jpg', 'zc_011': 'zc_011.jpg', 'zc_012': 'zc_012.jpg',
+  'zc_013': 'zc_013.jpg', 'zc_014': 'zc_014.jpg', 'zc_015': 'zc_015.jpg', 'zc_016': 'zc_016.jpg',
+  'zc_017': 'zc_017.jpg', 'zc_018': 'zc_018.jpg', 'zc_019': 'zc_019.jpg', 'zc_020': 'zc_020.jpg',
+  'zc_021': 'zc_021.jpg', 'zc_022': 'zc_022.jpg', 'zc_023': 'zc_023.jpg', 'zc_024': 'zc_024.jpg',
+  'zc_025': 'zc_025.jpg', 'zc_026': 'zc_026.jpg', 'zc_027': 'zc_027.jpg', 'zc_028': 'zc_028.jpg',
+  'zc_029': 'zc_029.jpg', 'zc_030': 'zc_030.jpg', 'zc_031': 'zc_031.jpg', 'zc_032': 'zc_032.jpg',
+  'zc_033': 'zc_033.jpg', 'zc_034': 'zc_034.jpg', 'zc_035': 'zc_035.jpg', 'zc_036': 'zc_036.jpg',
+  'zc_037': 'zc_037.jpg', 'zc_038': 'zc_038.jpg', 'zc_039': 'zc_039.jpg', 'zc_040': 'zc_040.jpg',
+  'zc_041': 'zc_041.jpg', 'zc_042': 'zc_042.jpg', 'zc_043': 'zc_043.jpg', 'zc_044': 'zc_044.jpg',
+  'zc_045': 'zc_045.jpg', 'zc_046': 'zc_046.jpg', 'zc_047': 'zc_047.jpg', 'zc_048': 'zc_048.jpg',
+  'zc_049': 'zc_049.jpg', 'zc_050': 'zc_050.jpg', 'zc_051': 'zc_051.jpg', 'zc_052': 'zc_052.jpg',
+  'zc_053': 'zc_053.jpg', 'zc_054': 'zc_054.jpg',
+
+  // Curated Varieties — 4K (3840x3840) studio lookbook photographs (44 generated so far)
+  'wc01': 'wc01.jpg', 'wc02': 'wc02.jpg', 'wc03': 'wc03.jpg', 'wc04': 'wc04.jpg', 'wc05': 'wc05.jpg',
+  'wc06': 'wc06.jpg', 'wc07': 'wc07.jpg', 'wc08': 'wc08.jpg', 'wc09': 'wc09.jpg', 'wc10': 'wc10.jpg',
+  'wc11': 'wc11.jpg', 'wc12': 'wc12.jpg', 'wc13': 'wc13.jpg', 'wc14': 'wc14.jpg', 'wc15': 'wc15.jpg',
+  'wc16': 'wc16.jpg', 'wc17': 'wc17.jpg', 'wc18': 'wc18.jpg', 'wc19': 'wc19.jpg', 'wc20': 'wc20.jpg',
+  'wc21': 'wc21.jpg', 'wc22': 'wc22.jpg', 'wc23': 'wc23.jpg', 'wc24': 'wc24.jpg', 'wc25': 'wc25.jpg',
+  'mc01': 'mc01.jpg', 'mc02': 'mc02.jpg', 'mc03': 'mc03.jpg', 'mc04': 'mc04.jpg', 'mc05': 'mc05.jpg',
+  'mc06': 'mc06.jpg', 'mc07': 'mc07.jpg', 'mc08': 'mc08.jpg', 'mc09': 'mc09.jpg', 'mc10': 'mc10.jpg',
+  'mc11': 'mc11.jpg', 'mc12': 'mc12.jpg', 'mc13': 'mc13.jpg', 'mc14': 'mc14.jpg', 'mc15': 'mc15.jpg',
+  'mc17': 'mc17.jpg', 'mc18': 'mc18.jpg', 'mc20': 'mc20.jpg',
+  'gc02': 'gc02.jpg',
 };
 
 

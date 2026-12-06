@@ -402,13 +402,16 @@ vec3 collideBodyEnvelope(vec3 p, vec3 prevP, float friction, float skinOffset) {
 }
 
 vec3 collideAllBody(vec3 p, vec3 prevP, float friction, float skinOffset) {
-  for (int i = 0; i < ${MAX_COLLISION_CAPSULES}; i++) {
-    if (i >= uCapsuleCount) break;
-    vec3 cp = uCapParams[i];
-    p = collideCapsule(i, p, prevP, uCapA[i], uCapB[i], cp.x, cp.y, cp.z, friction, skinOffset);
-  }
-  if (uEnvEnabled > 0.5) {
-    p = collideBodyEnvelope(p, prevP, friction, skinOffset);
+  for (int pass = 0; pass < 2; pass++) {
+    float passFric = pass == 0 ? friction : 0.0;
+    for (int i = 0; i < ${MAX_COLLISION_CAPSULES}; i++) {
+      if (i >= uCapsuleCount) break;
+      vec3 cp = uCapParams[i];
+      p = collideCapsule(i, p, prevP, uCapA[i], uCapB[i], cp.x, cp.y, cp.z, passFric, skinOffset);
+    }
+    if (uEnvEnabled > 0.5) {
+      p = collideBodyEnvelope(p, prevP, passFric, skinOffset);
+    }
   }
   return p;
 }
@@ -877,8 +880,8 @@ vec4 edgeMidpointBodyPush(vec3 predicted, float idx, float skinOffset) {
   vec3 npos = texture2D(texturePosition, nuv).xyz;
   vec3 bestDiff = vec3(0.0);
   float bestLen = 0.0;
-  for (int k = 0; k < 3; k++) {
-    float frac = k == 0 ? 0.34 : (k == 1 ? 0.50 : 0.66);
+  for (int k = 0; k < 5; k++) {
+    float frac = k == 0 ? 0.18 : (k == 1 ? 0.34 : (k == 2 ? 0.50 : (k == 3 ? 0.66 : 0.82)));
     vec3 samplePt = mix(predicted, npos, frac);
     vec3 pushed = collideAllBody(samplePt, samplePt, 0.0, skinOffset);
     vec3 diff = pushed - samplePt;
@@ -934,12 +937,12 @@ void main() {
   if (pinned > 0.5) {
     vec3 pinTarget = pos;
     if (uPinMatrixActive > 0.5) {
-      if (abs(myRestPos.x) > uPinWristMinX && myRestPos.y < uPinSplitY + 0.04) {
-        if (myRestPos.x >= 0.0) {
-          pinTarget = (uForearmLPinMat * vec4(myRestPos, 1.0)).xyz;
-        } else {
-          pinTarget = (uForearmRPinMat * vec4(myRestPos, 1.0)).xyz;
-        }
+      if (pinned > 2.5 && pinned < 3.5) {
+        pinTarget = (uForearmLPinMat * vec4(myRestPos, 1.0)).xyz;
+      } else if (pinned > 3.5) {
+        pinTarget = (uForearmRPinMat * vec4(myRestPos, 1.0)).xyz;
+      } else if (pinned > 1.5) {
+        pinTarget = (uPelvisPinMat * vec4(myRestPos, 1.0)).xyz;
       } else {
         float wChest = smoothstep(uPinSplitY - 0.08, uPinSplitY + 0.08, myRestPos.y);
         vec3 pPelv = (uPelvisPinMat * vec4(myRestPos, 1.0)).xyz;
@@ -1089,12 +1092,15 @@ ${highQuality ? DIHEDRAL_BEND_MAIN_GLSL : DEFAULT_BEND_MAIN_GLSL}
   postStrainAcc += strainLimitCorrection(predicted, sB.w, srB.w, invMassSelf, effMaxStrain);
   if (postStrainAcc.w > 0.5) {
     predicted -= postStrainAcc.xyz / postStrainAcc.w;
-    predicted = collideAllBody(predicted, prevPos, effFriction, skinOff);
   }
 
   vec3 netStep = predicted - pos;
   float netLen = length(netStep);
   if (netLen > 0.032) predicted = pos + netStep * (0.032 / netLen);
+
+  // Final unconditional hard projection after velocity clamp & strain pass so
+  // no garment vertex can ever finish a substep inside the body collider.
+  predicted = collideAllBody(predicted, prevPos, effFriction, skinOff);
 
   if (predicted.y < uFloorY) predicted.y = uFloorY;
 
@@ -1942,6 +1948,10 @@ export class ClothSimulation {
   // Read-only snapshot for SolverHUD.jsx — never mutates controller state.
   getStats() {
     return { substeps: this.substeps, emaMs: this.budget.emaMs, lastCostMs: this.lastCostMs ?? 0 }
+  }
+
+  getRenderRig() {
+    return this._curRig
   }
 
   getPositionTexture() {
