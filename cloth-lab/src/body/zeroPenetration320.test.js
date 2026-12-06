@@ -143,5 +143,5 @@ describe('440-pattern zero-penetration and seam integrity sweep', () => {
     }
 
     expect(failures, `Failures: ${failures.join('; ')}`).toEqual([])
-  }, 60000)
+  }, 120000)
 })

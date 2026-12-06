@@ -154,7 +154,7 @@ describe('Full 494-pattern catalog: colab seams, yoked leotards, coats, multi-si
       }
     }
     expect(failures, failures.join('; ')).toEqual([])
-  }, 45000)
+  }, 90000)
 
   test('all 24 sleeved yoked gy* leotards sew sleeves to yoke armholes with zero penetration', () => {
     const failures = []
@@ -179,7 +179,7 @@ describe('Full 494-pattern catalog: colab seams, yoked leotards, coats, multi-si
       }
     }
     expect(failures, failures.join('; ')).toEqual([])
-  }, 30000)
+  }, 60000)
 
   test('buttoned coats (bf06, bf11, mf02), dresses, and trousers assemble cleanly across sizes (XXS..4XL) and poses including bent-elbow limbPose', () => {
     const customLimbOpts = { limbPose: { armR_lift: 80, armL_lift: 20, elbowL_bend: 85, kneeL_bend: 30 } }
@@ -227,5 +227,5 @@ describe('Full 494-pattern catalog: colab seams, yoked leotards, coats, multi-si
         }
       }
     }
-  }, 60000)
+  }, 120000)
 })

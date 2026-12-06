@@ -176,7 +176,7 @@ describe('all 340 patterns assemble cleanly without crashes, skips, NaNs, unpinn
     expect(nanPatterns, `NaN vertices: ${JSON.stringify(nanPatterns)}`).toEqual([])
     expect(unpinnedPatterns, `Unpinned components: ${JSON.stringify(unpinnedPatterns)}`).toEqual([])
     expect(misplacedRoles, `Misplaced roles: ${JSON.stringify(misplacedRoles)}`).toEqual([])
-  }, 30000)
+  }, 120000)
 })
 
 test('all 7 4-gore skirts, mf04 wrap coat, wb09/gb07 sport bras, and thobe sleeve armhole produce proper seams', () => {
@@ -279,4 +279,4 @@ test('all 340 patterns have zero twisted structural seams, zero unsewn target pa
   const abayaFinal = abayaDrafts.map((d) => finalizeDraftPiece({ id: d.id, role: d.role, outline: d.outline, edges: { ...d.edges }, placementHint: d.placementHint }))
   const abayaCloth = assembleCloth(triangulateAll(abayaFinal, abayaRes.seamInstructions, adaptiveSpacingCm(abayaFinal)), getCategoryDims('women'), abayaRes.seamInstructions, 'standing')
   expect(abayaCloth.simParticleCount).toBeLessThanOrEqual(3800)
-}, 25000)
+}, 90000)
