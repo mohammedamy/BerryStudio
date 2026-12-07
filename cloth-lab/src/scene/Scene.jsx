@@ -129,7 +129,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
         {debugView === 'pieces' && <StaticPiecesDebug dims={dims} pose={poseId} limbPose={limbPose} pieces={garment?.pieces} seams={garment?.seams} />}
         {debugView === 'weld' && <WeldDebugView dims={dims} pose={poseId} limbPose={limbPose} pieces={garment?.pieces} seams={garment?.seams} />}
         {debugView === 'cloth' && (
-          <ClothMesh paused={paused} dims={dims} pose={poseId} limbPose={limbPose} glbRigVersion={glbRigVersion} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} print={print} stitchConfig={stitchConfig} onDragStateChange={setDragging} pieces={garment?.pieces} seams={garment?.seams} statsRef={statsRef} meshFitRigRef={meshFitRigRef} bodyColliderRef={bodyColliderRef} />
+          <ClothMesh paused={paused} dims={dims} pose={poseId} limbPose={limbPose} avatarGLBUrl={avatarGLBUrl || ''} glbRigVersion={glbRigVersion} fabricId={fabricId} qualityTier={qualityTier} fitMapMode={fitMapMode} print={print} stitchConfig={stitchConfig} onDragStateChange={setDragging} pieces={garment?.pieces} seams={garment?.seams} statsRef={statsRef} meshFitRigRef={meshFitRigRef} bodyColliderRef={bodyColliderRef} />
         )}
         {debugView === 'seams' && <SeamEditorScene editor={seamEditor} />}
         </group>

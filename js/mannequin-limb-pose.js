@@ -519,32 +519,7 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
 
   let applied = false;
 
-  // 1. Axial Spine / Chest / Neck / Head (distal head -> neck -> chest -> spine)
-  if (head) {
-    rotateBoneAroundWorldAxis(THREE, head, worldUp, lp.head_yaw * 0.65 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, head, lateralPlus.clone().negate(), lp.head_pitch * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, head, forward, -lp.head_roll * 0.65 * DEG2RAD);
-    applied = true;
-  }
-  if (neck) {
-    rotateBoneAroundWorldAxis(THREE, neck, worldUp, lp.head_yaw * 0.35 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, neck, forward, -lp.head_roll * 0.35 * DEG2RAD);
-    applied = true;
-  }
-  if (chest) {
-    rotateBoneAroundWorldAxis(THREE, chest, worldUp, lp.torso_twist * 0.55 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, chest, lateralPlus, lp.torso_bend * 0.55 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, chest, forward, -lp.torso_tilt * 0.55 * DEG2RAD);
-    applied = true;
-  }
-  if (spine) {
-    rotateBoneAroundWorldAxis(THREE, spine, worldUp, lp.torso_twist * 0.45 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, spine, lateralPlus, lp.torso_bend * 0.45 * DEG2RAD);
-    rotateBoneAroundWorldAxis(THREE, spine, forward, -lp.torso_tilt * 0.45 * DEG2RAD);
-    applied = true;
-  }
-
-  // 2. Arms: distal-to-proximal (`Hand -> ForeArm -> Arm -> Shoulder`) with scapulo-humeral rhythm
+  // 1. Arms: distal-to-proximal (`Hand -> ForeArm -> Arm -> Shoulder`) with extrinsic Z->Y->X matching Euler XYZ
   const applyArmSide = (armBone, foreBone, handBone, sideKey, fallbackSign, shoulderBone = null) => {
     if (!armBone) return false;
     const sideSign = sideSignOf(armBone, foreBone, fallbackSign);
@@ -554,15 +529,6 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
     const elb = Math.max(0, lp[`elbow${sideKey}_bend`]);
     const wBend = lp[`wrist${sideKey}_bend`];
     const wTilt = lp[`wrist${sideKey}_tilt`];
-
-    // Measure current standing bone axis for shoulder twist and arm orientation
-    const twistAxis = new THREE.Vector3(0, -1, 0);
-    if (foreBone) {
-      armBone.getWorldPosition(tmpA);
-      foreBone.getWorldPosition(tmpB);
-      const d = tmpB.sub(tmpA);
-      if (d.lengthSq() > 1e-8) twistAxis.copy(d).normalize();
-    }
 
     // Current flexion plane axis (`-lateralPlus` rotated by any pre-existing shoulder abduction/lift)
     const swingAxis = lateralPlus.clone().negate();
@@ -592,27 +558,21 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
 
     const clavLiftFrac = shoulderBone ? 0.16 : 0;
     const clavSwingFrac = shoulderBone ? 0.12 : 0;
+    if (lift) rotateBoneAroundWorldAxis(THREE, armBone, forward, sideSign * (lift * (1 - clavLiftFrac)) * DEG2RAD);
+    if (twist) rotateBoneAroundWorldAxis(THREE, armBone, worldUp, sideSign * twist * DEG2RAD);
+    if (swing) rotateBoneAroundWorldAxis(THREE, armBone, swingAxis, (swing * (1 - clavSwingFrac)) * DEG2RAD);
+
     if (shoulderBone) {
       if (lift) rotateBoneAroundWorldAxis(THREE, shoulderBone, forward, sideSign * (lift * clavLiftFrac) * DEG2RAD);
       if (swing) rotateBoneAroundWorldAxis(THREE, shoulderBone, swingAxis, (swing * clavSwingFrac) * DEG2RAD);
-      if (foreBone) {
-        armBone.getWorldPosition(tmpA);
-        foreBone.getWorldPosition(tmpB);
-        const d = tmpB.sub(tmpA);
-        if (d.lengthSq() > 1e-8) twistAxis.copy(d).normalize();
-      }
     }
-
-    if (twist) rotateBoneAroundWorldAxis(THREE, armBone, twistAxis, sideSign * twist * DEG2RAD);
-    if (lift) rotateBoneAroundWorldAxis(THREE, armBone, forward, sideSign * (lift * (1 - clavLiftFrac)) * DEG2RAD);
-    if (swing) rotateBoneAroundWorldAxis(THREE, armBone, swingAxis, (swing * (1 - clavSwingFrac)) * DEG2RAD);
     return true;
   };
 
   if (applyArmSide(leftArm, leftFore, leftHand, "L", -1, leftShoulder)) applied = true;
   if (applyArmSide(rightArm, rightFore, rightHand, "R", 1, rightShoulder)) applied = true;
 
-  // 3. Legs: distal-to-proximal (`Foot -> LowLeg -> UpLeg`) so knee bends carry naturally with hip swings
+  // 2. Legs: distal-to-proximal (`Foot -> LowLeg -> UpLeg`) with extrinsic Z->Y->X matching Euler XYZ
   const applyLegSide = (upBone, lowBone, footBone, sideKey, fallbackSign) => {
     if (!upBone) return false;
     const sideSign = sideSignOf(upBone, lowBone, fallbackSign);
@@ -625,28 +585,45 @@ export function applyLimbPoseToGLBScene(THREE, scene, limbPose, vrmBoneNames = n
     const swingAxis = lateralPlus.clone().negate();
     const kneeAxis = lateralPlus.clone(); // positive rotation sends hanging (-Y) calf toward (-Z) backward!
 
-    const twistAxis = new THREE.Vector3(0, -1, 0);
-    if (lowBone) {
-      upBone.getWorldPosition(tmpA);
-      lowBone.getWorldPosition(tmpB);
-      const d = tmpB.sub(tmpA);
-      if (d.lengthSq() > 1e-8) twistAxis.copy(d).normalize();
-    }
-
     if (footBone && ankle) {
       rotateBoneAroundWorldAxis(THREE, footBone, kneeAxis, ankle * DEG2RAD);
     }
     if (lowBone && knee > 0) {
       rotateBoneAroundWorldAxis(THREE, lowBone, kneeAxis, knee * DEG2RAD);
     }
-    if (twist) rotateBoneAroundWorldAxis(THREE, upBone, twistAxis, sideSign * twist * DEG2RAD);
     if (spread) rotateBoneAroundWorldAxis(THREE, upBone, forward, sideSign * spread * DEG2RAD);
+    if (twist) rotateBoneAroundWorldAxis(THREE, upBone, worldUp, sideSign * twist * DEG2RAD);
     if (swing) rotateBoneAroundWorldAxis(THREE, upBone, swingAxis, swing * DEG2RAD);
     return true;
   };
 
   if (applyLegSide(leftUp, leftLow, leftFoot, "L", -1)) applied = true;
   if (applyLegSide(rightUp, rightLow, rightFoot, "R", 1)) applied = true;
+
+  // 3. Axial Spine / Chest / Neck / Head applied after limbs so trunk rotation carries posed arms cleanly
+  if (head) {
+    rotateBoneAroundWorldAxis(THREE, head, worldUp, lp.head_yaw * 0.65 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, head, lateralPlus.clone().negate(), lp.head_pitch * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, head, forward, -lp.head_roll * 0.65 * DEG2RAD);
+    applied = true;
+  }
+  if (neck) {
+    rotateBoneAroundWorldAxis(THREE, neck, worldUp, lp.head_yaw * 0.35 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, neck, forward, -lp.head_roll * 0.35 * DEG2RAD);
+    applied = true;
+  }
+  if (chest) {
+    rotateBoneAroundWorldAxis(THREE, chest, worldUp, lp.torso_twist * 0.55 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, chest, lateralPlus, lp.torso_bend * 0.55 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, chest, forward, -lp.torso_tilt * 0.55 * DEG2RAD);
+    applied = true;
+  }
+  if (spine) {
+    rotateBoneAroundWorldAxis(THREE, spine, worldUp, lp.torso_twist * 0.45 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, spine, lateralPlus, lp.torso_bend * 0.45 * DEG2RAD);
+    rotateBoneAroundWorldAxis(THREE, spine, forward, -lp.torso_tilt * 0.45 * DEG2RAD);
+    applied = true;
+  }
 
   if (applied && reground) {
     groundGLBToFloor(THREE, scene, 0);

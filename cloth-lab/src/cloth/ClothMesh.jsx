@@ -30,7 +30,7 @@ const LIMB_POSE_BODY_KEYS = [
   'kneeL_bend', 'kneeR_bend', 'ankleL_bend', 'ankleR_bend',
 ]
 
-export default function ClothMesh({ paused = false, dims, pose = 'standing', limbPose = null, glbRigVersion = 0, fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
+export default function ClothMesh({ paused = false, dims, pose = 'standing', limbPose = null, avatarGLBUrl = '', glbRigVersion = 0, fabricId = DEFAULT_FABRIC, qualityTier = QUALITY_TIER_DEFAULT, fitMapMode = 'none', print = null, stitchConfig = null, onDragStateChange, pieces = TSHIRT_PIECES, seams = TSHIRT_SEAMS, statsRef, meshFitRigRef, bodyColliderRef }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
   const latestLimbPoseRef = useRef(limbPose)
@@ -84,7 +84,7 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
       }
       : null
     const baseTrunkJoints = computeMannequinPoseJoints(dims, restPose, trunkNeutralLimbPose, { reground: false })
-    const glbRig = meshFitRigRef?.current
+    const glbRig = avatarGLBUrl ? meshFitRigRef?.current : null
     const poseJoints = glbRig
       ? extractPoseJointsFromCollisionRig(dims, glbRig, baseTrunkJoints, { unshiftY: glbRig.pinOffset?.[1] || 0 })
       : baseTrunkJoints
@@ -103,10 +103,10 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
       stitchChains,
       trunkNeutralLimbPose,
       poseJoints,
-      initialPinTransforms: baseTrunkJoints.pinTransforms || null,
+      initialPinTransforms: glbRig ? null : (baseTrunkJoints.pinTransforms || null),
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion, settledLimbPose.key])
+  }, [dims, pieces, seams, pose, qualityTier, avatarGLBUrl, glbRigVersion, settledLimbPose.key])
 
   const normalizedStitch = useMemo(() => normalizeStitchConfig(stitchConfig), [stitchConfig])
   const stitchPartUniform = useRef({ value: [1, 1, 1, 1, 1, 1] })
@@ -576,7 +576,7 @@ vec3 sampleHeatRamp(float t) {
     // WP-8.3: prefer a real, currently-loaded GLB's own mesh-fit collision
     // rig (written by BodyAvatar/GLBAvatar into meshFitRigRef — see
     // Scene.jsx's header comment) over the procedural avatar's exact rig.
-    const glbRig = meshFitRigRef?.current
+    const glbRig = avatarGLBUrl ? meshFitRigRef?.current : null
     const procCollider = glbRig ? null : bodyColliderRef?.current
     const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
     const glbUnshiftY = glbRig?.pinOffset?.[1] || 0
@@ -624,7 +624,7 @@ vec3 sampleHeatRamp(float t) {
     // (see ClothSimulation's constructor) — unlike fabricId below, it can't
     // be live-swapped, so it's a dependency here (full sim rebuild) rather
     // than in the setFabric effect.
-  }, [gl, assembled, dims, pose, qualityTier, meshFitRigRef, bodyColliderRef])
+  }, [gl, assembled, dims, pose, qualityTier, avatarGLBUrl, meshFitRigRef, bodyColliderRef])
 
   useEffect(() => {
     simRef.current?.setFabric(FABRIC_PRESETS[fabricId] || FABRIC_PRESETS[DEFAULT_FABRIC])
@@ -633,7 +633,7 @@ vec3 sampleHeatRamp(float t) {
   useFrame((_, delta) => {
     const sim = simRef.current
     if (!sim) return
-    const glbRig = meshFitRigRef?.current
+    const glbRig = avatarGLBUrl ? meshFitRigRef?.current : null
     const liveCollider = glbRig ? null : bodyColliderRef?.current
     if (glbRig) {
       sim.updateBodyCollider(glbRig, glbRig.envelopeFrames || null, glbRig.pinOffset || null, null)

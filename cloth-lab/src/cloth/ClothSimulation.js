@@ -839,6 +839,8 @@ uniform mat4 uChestPinMat;
 uniform mat4 uPelvisPinMat;
 uniform mat4 uForearmLPinMat;
 uniform mat4 uForearmRPinMat;
+uniform mat4 uUpperArmLPinMat;
+uniform mat4 uUpperArmRPinMat;
 uniform float uPinSplitY;
 uniform float uPinWristMinX;
 uniform float uDt;
@@ -937,7 +939,11 @@ void main() {
   if (pinned > 0.5) {
     vec3 pinTarget = pos;
     if (uPinMatrixActive > 0.5) {
-      if (pinned > 2.5 && pinned < 3.5) {
+      if (pinned > 4.5 && pinned < 5.5) {
+        pinTarget = (uUpperArmLPinMat * vec4(myRestPos, 1.0)).xyz;
+      } else if (pinned > 5.5) {
+        pinTarget = (uUpperArmRPinMat * vec4(myRestPos, 1.0)).xyz;
+      } else if (pinned > 2.5 && pinned < 3.5) {
         pinTarget = (uForearmLPinMat * vec4(myRestPos, 1.0)).xyz;
       } else if (pinned > 3.5) {
         pinTarget = (uForearmRPinMat * vec4(myRestPos, 1.0)).xyz;
@@ -1437,8 +1443,8 @@ export class ClothSimulation {
     const areaTex = gpuCompute.createTexture()
     for (let i = 0; i < cloth.simParticleCount; i++) {
       areaTex.image.data[i * 4] = cloth.simAreaShare[i]
-      // pinned flag — shoulder/waist tacks & unsewn trims; .b = physClass; .a = flowWeight.
-      areaTex.image.data[i * 4 + 1] = pinnedMask && pinnedMask[i] ? 1 : 0
+      // pinned flag — 1=chest, 2=pelvis, 3=forearmL, 4=forearmR, 5=upperArmL, 6=upperArmR; .b = physClass; .a = flowWeight.
+      areaTex.image.data[i * 4 + 1] = pinnedMask ? (pinnedMask[i] || 0) : 0
       areaTex.image.data[i * 4 + 2] = cloth.simPhysClass ? cloth.simPhysClass[i] : 0
       areaTex.image.data[i * 4 + 3] = cloth.simFlowWeight ? cloth.simFlowWeight[i] : 0
     }
@@ -1476,6 +1482,8 @@ export class ClothSimulation {
       uPelvisPinMat: { value: new THREE.Matrix4() },
       uForearmLPinMat: { value: new THREE.Matrix4() },
       uForearmRPinMat: { value: new THREE.Matrix4() },
+      uUpperArmLPinMat: { value: new THREE.Matrix4() },
+      uUpperArmRPinMat: { value: new THREE.Matrix4() },
       uPinSplitY: { value: 1.1 },
       uPinWristMinX: { value: 0.19 },
       uDt: { value: (1 / 60) / SUBSTEPS_START },
@@ -1576,6 +1584,8 @@ export class ClothSimulation {
     this._basePelvisInv = initialPinTransforms?.pelvisMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.pelvisMatrix).invert() : null
     this._baseForearmLInv = initialPinTransforms?.forearmLMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.forearmLMatrix).invert() : null
     this._baseForearmRInv = initialPinTransforms?.forearmRMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.forearmRMatrix).invert() : null
+    this._baseUpperArmLInv = initialPinTransforms?.upperArmLMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.upperArmLMatrix).invert() : null
+    this._baseUpperArmRInv = initialPinTransforms?.upperArmRMatrix ? new THREE.Matrix4().fromArray(initialPinTransforms.upperArmRMatrix).invert() : null
     const idElems = new THREE.Matrix4().elements.slice()
     const initSplitY = initialPinTransforms?.splitY ?? 1.1
     const initWristMinX = initialPinTransforms?.wristMinX ?? 0.19
@@ -1585,6 +1595,8 @@ export class ClothSimulation {
       pelvis: idElems.slice(),
       forearmL: idElems.slice(),
       forearmR: idElems.slice(),
+      upperArmL: idElems.slice(),
+      upperArmR: idElems.slice(),
       splitY: initSplitY,
       wristMinX: initWristMinX,
     }
@@ -1594,6 +1606,8 @@ export class ClothSimulation {
       pelvis: idElems.slice(),
       forearmL: idElems.slice(),
       forearmR: idElems.slice(),
+      upperArmL: idElems.slice(),
+      upperArmR: idElems.slice(),
       splitY: initSplitY,
       wristMinX: initWristMinX,
     }
@@ -1797,7 +1811,7 @@ export class ClothSimulation {
     const doff = Math.hypot(to[0] - co[0], to[1] - co[1], to[2] - co[2])
     if (doff > maxD) maxD = doff
     if (this._curPinMats.active || this._targetPinMats.active) {
-      for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR']) {
+      for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR', 'upperArmL', 'upperArmR']) {
         const cm = this._curPinMats[k], tm = this._targetPinMats[k]
         for (let idx = 0; idx < 16; idx++) {
           const scale = idx >= 12 && idx <= 14 ? 1.0 : 0.35
@@ -1840,6 +1854,8 @@ export class ClothSimulation {
       u.uPelvisPinMat.value.fromArray(this._curPinMats.pelvis)
       u.uForearmLPinMat.value.fromArray(this._curPinMats.forearmL)
       u.uForearmRPinMat.value.fromArray(this._curPinMats.forearmR)
+      u.uUpperArmLPinMat.value.fromArray(this._curPinMats.upperArmL)
+      u.uUpperArmRPinMat.value.fromArray(this._curPinMats.upperArmR)
       u.uPinSplitY.value = this._curPinMats.splitY
       u.uPinWristMinX.value = this._curPinMats.wristMinX
     } else {
@@ -1892,7 +1908,7 @@ export class ClothSimulation {
       ? this._targetPinOffset.active
       : ((this._curPinOffset.active || this._targetPinOffset.active) ? 1 : 0)
 
-    for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR']) {
+    for (const k of ['chest', 'pelvis', 'forearmL', 'forearmR', 'upperArmL', 'upperArmR']) {
       const cm = this._curPinMats[k], tm = this._targetPinMats[k]
       for (let idx = 0; idx < 16; idx++) {
         cm[idx] += (tm[idx] - cm[idx]) * alpha
@@ -1945,6 +1961,12 @@ export class ClothSimulation {
         forearmR: pinTransforms.forearmRMatrix
           ? relMat(pinTransforms.forearmRMatrix, this._baseForearmRInv || this._baseChestInv)
           : relMat(pinTransforms.chestMatrix, this._baseChestInv),
+        upperArmL: pinTransforms.upperArmLMatrix
+          ? relMat(pinTransforms.upperArmLMatrix, this._baseUpperArmLInv || this._baseChestInv)
+          : relMat(pinTransforms.chestMatrix, this._baseChestInv),
+        upperArmR: pinTransforms.upperArmRMatrix
+          ? relMat(pinTransforms.upperArmRMatrix, this._baseUpperArmRInv || this._baseChestInv)
+          : relMat(pinTransforms.chestMatrix, this._baseChestInv),
         splitY: pinTransforms.splitY ?? 1.1,
         wristMinX: pinTransforms.wristMinX ?? 0.19,
       }
@@ -1956,6 +1978,8 @@ export class ClothSimulation {
         pelvis: idElems.slice(),
         forearmL: idElems.slice(),
         forearmR: idElems.slice(),
+        upperArmL: idElems.slice(),
+        upperArmR: idElems.slice(),
         splitY: this._targetPinMats.splitY,
         wristMinX: this._targetPinMats.wristMinX,
       }

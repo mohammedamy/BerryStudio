@@ -264,6 +264,12 @@ export default function App({ embedded = false, pattern = null, onReady, bodyOnl
     if ((poseId === 'walk' || poseId === 'catwalk') && hasActiveLimbPose(norm)) {
       setPoseId('standing')
     }
+    if (hostOriginRef.current) {
+      ;(embedded ? window : window.parent).postMessage(
+        { type: 'clothlab:limbPose', limbPose: norm },
+        hostOriginRef.current,
+      )
+    }
   }
 
   function handleAvatarGLBChange(nextUrl) {

@@ -4,12 +4,22 @@ import { computeBodyDims } from './computeBodyDims.js'
 import { DEFAULT_MEASUREMENTS } from '../state/measurements.js'
 import { applyMannequinPose, buildHumanMannequin } from '../../../js/human-mannequin.js'
 import { applyLimbPoseToGLB, updateMeshFitLimbsFromGLB } from './reposeGLB.js'
-import { computeMannequinPoseJoints, deriveCollisionRigFromLimbs, extractPoseJointsFromLimbs, MAX_COLLISION_CAPSULES } from './collisionRig.js'
+import { computeMannequinPoseJoints, deriveCollisionRigFromLimbs, deriveGarmentPinMask, extractPoseJointsFromLimbs, MAX_COLLISION_CAPSULES } from './collisionRig.js'
 import { computeEnvelopeFramesFromLimbs } from './bodyEnvelope.js'
 import { placeSleeve } from '../pattern/placement.js'
 import { assembleCloth } from '../cloth/assemble.js'
 import { TSHIRT_PIECES, TSHIRT_SEAMS } from '../pattern/tshirt.js'
-import { triangulateAll } from '../pattern/triangulate.js'
+import { triangulateAll, adaptiveSpacingCm } from '../pattern/triangulate.js'
+import { convertAppPattern } from '../pattern/importFromApp.js'
+import { createDraftPiece, addEdge, finalizeDraftPiece } from '../pattern/seamAuthoring.js'
+import { ClothSimulation } from '../cloth/ClothSimulation.js'
+import { FABRIC_PRESETS, DEFAULT_FABRIC } from '../cloth/fabricPresets.js'
+import '../../../js/library.js'
+import '../../../js/fancy-patterns.js'
+import '../../../js/colab-patterns.js'
+import '../../../js/curated-varieties.js'
+import { PATTERNS } from '../../../js/data.js'
+import { getMannequinFor } from '../../../js/mannequin-catalog.js'
 import { STRINGS } from '../i18n.js'
 import { resolveAvatarAssetUrl } from './BodyAvatar.jsx'
 
@@ -82,7 +92,8 @@ describe('Cloth Lab limbPose support across procedural avatars & GLB skeletons',
 
     expect(foreAfter.y).toBeGreaterThan(foreBefore.y + 0.15)
     expect(Math.sign(foreAfter.x)).toBe(Math.sign(sideSign))
-    expect(handAfter.z).toBeGreaterThan(handBefore.z + 0.10)
+    expect(handAfter.z).toBeGreaterThan(handBefore.z + 0.05)
+    expect(handAfter.z).toBeGreaterThan(foreAfter.z + 0.18)
     expect(footAfter.z).toBeLessThan(footBefore.z - 0.15)
   })
 
@@ -243,6 +254,171 @@ describe('Cloth Lab limbPose support across procedural avatars & GLB skeletons',
     expect(glbRig[17].b[1]).toBeGreaterThan(baseRig[17].b[1] + 0.12)
     expect(glbRig[20].b[0]).toBeGreaterThan(0.15)
     expect(glbRig[20].b[1]).toBeGreaterThan(baseRig[20].b[1] + 0.12)
+  })
+
+  it('matches procedural applyMannequinPose and GLB applyLimbPoseToGLB within 5 mm across combined twist, swing, lift, and bends', () => {
+    const dims = computeBodyDims(DEFAULT_MEASUREMENTS.women, 'women')
+    const lp = {
+      armR_lift: 85,
+      armL_lift: 55,
+      armL_swing: -50,
+      armL_twist: -60,
+      elbowL_bend: 105,
+      legL_swing: 35,
+      legL_spread: 20,
+      legL_twist: -30,
+      kneeL_bend: 60,
+      torso_twist: 20,
+    }
+    const mProc = buildHumanMannequin(THREE, 'women', dims, { pose: 'standing', bakeStatic: false })
+    mProc.group.matrixWorld.identity()
+    applyMannequinPose(mProc.limbs, 'standing', dims, lp)
+    mProc.limbs.pelvis.updateMatrixWorld(true)
+
+    const mGlb = buildHumanMannequin(THREE, 'women', dims, { pose: 'standing', bakeStatic: false })
+    mGlb.limbs.pelvis.name = 'Hips'
+    mGlb.limbs.spine.name = 'Spine'
+    mGlb.limbs.chest.name = 'Chest'
+    mGlb.limbs.neck.name = 'Neck'
+    mGlb.limbs.head.name = 'Head'
+    mGlb.limbs.arm1.name = 'LeftArm'
+    mGlb.limbs.elbow1.name = 'LeftForeArm'
+    mGlb.limbs.hand1.name = 'LeftHand'
+    mGlb.limbs['arm-1'].name = 'RightArm'
+    mGlb.limbs['elbow-1'].name = 'RightForeArm'
+    mGlb.limbs['hand-1'].name = 'RightHand'
+    mGlb.limbs.leg1.name = 'LeftUpLeg'
+    mGlb.limbs.knee1.name = 'LeftLeg'
+    mGlb.limbs.foot1.name = 'LeftFoot'
+    mGlb.limbs['leg-1'].name = 'RightUpLeg'
+    mGlb.limbs['knee-1'].name = 'RightLeg'
+    mGlb.limbs['foot-1'].name = 'RightFoot'
+    mGlb.group.matrixWorld.identity()
+    applyMannequinPose(mGlb.limbs, 'standing', dims, null)
+    mGlb.limbs.pelvis.updateMatrixWorld(true)
+    applyLimbPoseToGLB(mGlb.group, lp, null, { reground: false })
+    mGlb.limbs.pelvis.updateMatrixWorld(true)
+
+    const pos = (b) => b.getWorldPosition(new THREE.Vector3())
+    // Note: without torso regrounding on mGlb vs reground on mProc, compare offsets relative to pelvis Y
+    const pelvProcY = pos(mProc.limbs.pelvis).y
+    const pelvGlbY = pos(mGlb.limbs.pelvis).y
+    const distRel = (bA, bB) => {
+      const a = pos(bA); const b = pos(bB)
+      return Math.hypot(a.x - b.x, (a.y - pelvProcY) - (b.y - pelvGlbY), a.z - b.z)
+    }
+    for (const k of ['elbow1', 'hand1', 'elbow-1', 'hand-1', 'knee1', 'foot1', 'knee-1', 'foot-1']) {
+      expect(distRel(mProc.limbs[k], mGlb.limbs[k])).toBeLessThan(0.006)
+    }
+  })
+
+  it('keeps lifted sleeves free, cuffs deterministically pinned to forearm/upper-arm codes, and ClothSimulation pin groups 1..6 intact', () => {
+    const mockRenderer = {
+      capabilities: { isWebGL2: true, maxTextures: 16 },
+      extensions: { has: () => true, get: () => ({}) },
+      xr: { enabled: false },
+      shadowMap: { autoUpdate: false },
+      getRenderTarget: () => null,
+      setRenderTarget: () => {},
+      render: () => {},
+      clear: () => {},
+    }
+    const nbr = { idx: new Int32Array(48).fill(-1), rest: new Float32Array(48) }
+    const sim = new ClothSimulation(mockRenderer, {
+      simParticleCount: 6,
+      simRestPositions: new Float32Array([0, 1, 0, 0.2, 1, 0, -0.2, 1, 0, 0, 0.8, 0, 0.1, 1.1, 0, -0.1, 1.1, 0]),
+      simAreaShare: new Float32Array(6).fill(0.01),
+    }, { structural: nbr, bend: nbr, maxNeighbors: 8 }, FABRIC_PRESETS[DEFAULT_FABRIC], {
+      pinnedMask: new Uint8Array([1, 2, 3, 4, 5, 6]),
+    })
+    const areaData = sim.posVar.material.uniforms.uAreaShare.value.image.data
+    expect([0, 1, 2, 3, 4, 5].map((i) => areaData[i * 4 + 1])).toEqual([1, 2, 3, 4, 5, 6])
+    sim.dispose()
+
+    const assembleForMask = (id, cat, lp) => {
+      const mq = getMannequinFor(cat, 'XL')
+      const dims = computeBodyDims(mq.measurements, cat, mq.morph || null)
+      const pj = computeMannequinPoseJoints(dims, 'standing', lp, { reground: false })
+      const raw = PATTERNS[id].pieces(mq.measurements)
+      const conv = convertAppPattern({
+        pieces: raw.map((p, i) => ({
+          id: `${p.key || 'p'}_${i}`,
+          key: p.key,
+          visible: p.visible !== false,
+          label: p.name || { en: 'P' },
+          outline: p.outline,
+          curves: p.curves || p.outline?.curves,
+          role: p.role,
+          cutOnFold: p.cutOnFold,
+          foldEdgeIndex: p.foldEdgeIndex,
+          bilateral: p.bilateral,
+          edges: p.edges,
+          bodyZone: p.bodyZone,
+          color: p.color,
+        })),
+        measurements: mq.measurements,
+        category: cat,
+        patternId: id,
+        designId: id,
+        designName: PATTERNS[id].name?.en,
+        avatarGLB: {},
+      })
+      const drafts = conv.rawPieces.map((rp) => createDraftPiece(rp, conv.roles[rp.id], conv.placementHints[rp.id]))
+      const byId = Object.fromEntries(drafts.map((d) => [d.id, d]))
+      for (const e of conv.edgeInstructions) if (byId[e.pieceId]) addEdge(byId[e.pieceId], e.edgeName, e.fromIdx, e.toIdx)
+      const finalPieces = drafts.map((d) => finalizeDraftPiece({ id: d.id, role: d.role, outline: d.outline, edges: { ...d.edges }, placementHint: d.placementHint }))
+      const tri = triangulateAll(finalPieces, conv.seamInstructions, adaptiveSpacingCm(finalPieces))
+      const cloth = assembleCloth(tri, dims, conv.seamInstructions, 'standing', { limbPose: lp, poseJoints: pj })
+      const mask = deriveGarmentPinMask(cloth, tri, dims)
+      return { tri, cloth, mask }
+    }
+
+    const lp = { armR_lift: 85, armL_lift: 55, armL_swing: -50, armL_twist: -60, elbowL_bend: 105 }
+    const b02 = assembleForMask('b02', 'boys', lp)
+    for (const tp of b02.tri) {
+      const off = b02.cloth.pieceOffset[tp.pieceId]
+      const codes = new Set()
+      let pinned = 0
+      for (let k = 0; k < tp.positions2D.length; k++) {
+        const m = b02.mask[b02.cloth.renderVertexToSimParticle[off + k]]
+        if (m) { pinned++; codes.add(m) }
+      }
+      if (tp.role === 'sleeve') {
+        expect(pinned).toBeLessThan(12)
+      } else if (tp.role === 'attachWrist') {
+        const expected = (tp.pieceId.endsWith('_r') || tp.pieceId.endsWith('R')) ? 3 : 4
+        expect([...codes]).toEqual([expected])
+      }
+    }
+
+    const bf11 = assembleForMask('bf11', 'boys', lp)
+    const frontR = bf11.tri.find((p) => p.role === 'frontPanel')
+    const frontOff = bf11.cloth.pieceOffset[frontR.pieceId]
+    let frontPins = 0
+    for (let k = 0; k < frontR.positions2D.length; k++) {
+      if (bf11.mask[bf11.cloth.renderVertexToSimParticle[frontOff + k]]) frontPins++
+    }
+    expect(frontPins).toBeGreaterThanOrEqual(8)
+    for (const tp of bf11.tri.filter((p) => p.role === 'sleeve')) {
+      const off = bf11.cloth.pieceOffset[tp.pieceId]
+      let sleevePins = 0
+      for (let k = 0; k < tp.positions2D.length; k++) {
+        if (bf11.mask[bf11.cloth.renderVertexToSimParticle[off + k]]) sleevePins++
+      }
+      expect(sleevePins).toBeLessThan(12)
+    }
+
+    const gc18 = assembleForMask('gc18', 'girls', lp)
+    for (const tp of gc18.tri.filter((p) => p.role === 'attachWrist')) {
+      const off = gc18.cloth.pieceOffset[tp.pieceId]
+      const codes = new Set()
+      for (let k = 0; k < tp.positions2D.length; k++) {
+        const m = gc18.mask[gc18.cloth.renderVertexToSimParticle[off + k]]
+        if (m) codes.add(m)
+      }
+      const expected = (tp.pieceId.endsWith('_r') || tp.pieceId.endsWith('R')) ? 5 : 6
+      expect([...codes]).toEqual([expected])
+    }
   })
 })
 

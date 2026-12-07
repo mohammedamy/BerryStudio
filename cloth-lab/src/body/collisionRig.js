@@ -380,6 +380,8 @@ export function computeMannequinPoseJoints(dims, pose = 'standing', limbPose = n
       pelvisMatrix: relMat(mats.pelvis, restMats.pelvis),
       forearmLMatrix: relMat(mats.elbowL, restMats.elbowL),
       forearmRMatrix: relMat(mats.elbowR, restMats.elbowR),
+      upperArmLMatrix: relMat(mats.armL, restMats.armL),
+      upperArmRMatrix: relMat(mats.armR, restMats.armR),
       splitY: hipY + span * 0.50,
       wristMinX: shoulderHalf * 0.80,
     }
@@ -1035,12 +1037,12 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
   const shoulderMask = deriveShoulderPinMask(simRestPositions, simParticleCount, dims)
   const waistbandMask = deriveWaistbandPinMask(simRestPositions, simParticleCount, dims)
   const mask = new Uint8Array(simParticleCount)
+  const sleeveSimParticles = new Uint8Array(simParticleCount)
 
   // Apply shoulder pins only to torso/bodice/strap pieces (never freezing interior
   // vertices of `sleeve` caps in mid-air; sewn sleeves hang naturally from their
   // welded armhole seams while unsewn sleeve components fall back to Stage 3).
   if (Array.isArray(triangulatedPieces) && triangulatedPieces.length > 0 && pieceOffset && renderVertexToSimParticle) {
-    const sleeveSimParticles = new Uint8Array(simParticleCount)
     for (const tp of triangulatedPieces) {
       if (tp.role !== 'sleeve') continue
       const sOff = pieceOffset[tp.pieceId]
@@ -1256,7 +1258,7 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
             const isCFCorner = tp.placementHint.splitSide > 0 ? xCm <= fMinX + 3.5 : xCm >= fMaxX - 3.5
             if (isCFCorner) mask[renderVertexToSimParticle[offset + localIdx]] = 1
           }
-        } else if (!tp.placementHint?.isLooseGarment && (tp.placementHint?.isStructuredOuter || fMaxY - fMinY <= 92)) {
+        } else if (!tp.placementHint?.isLooseGarment && (tp.placementHint?.isStructuredOuter || tp.placementHint?.isOuterGarment || fMaxY - fMinY <= 92)) {
           const H = fMaxY - fMinY
           const btnMinY = fMinY + H * 0.44
           const btnMaxY = fMinY + H * 0.62
@@ -1303,6 +1305,25 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
           mask[renderVertexToSimParticle[offset + localIdx]] = 1
         }
         continue
+      }
+
+      let cuffSide = 0
+      if (role === 'attachWrist') {
+        const pid = String(tp.pieceId || tp.id || '')
+        const sideHint = tp.placementHint?.side
+        if (sideHint) {
+          cuffSide = sideHint > 0 ? 1 : -1
+        } else if (pid.endsWith('L') || pid.endsWith('_l')) {
+          cuffSide = -1
+        } else if (pid.endsWith('R') || pid.endsWith('_r')) {
+          cuffSide = 1
+        } else {
+          let sumX = 0
+          for (let k = 0; k < pts.length; k++) {
+            sumX += simRestPositions[renderVertexToSimParticle[offset + k] * 3]
+          }
+          cuffSide = (sumX / pts.length) >= 0 ? 1 : -1
+        }
       }
 
       for (let localIdx = 0; localIdx < pts.length; localIdx++) {
@@ -1365,9 +1386,8 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
             const topRim = yCm <= minY + Math.max(1.4, heightCm * 0.22)
             const botRim = heightCm <= 12 && yCm >= maxY - Math.max(1.4, heightCm * 0.22)
             if (topRim || botRim) {
-              const sideHint = tp.placementHint?.side
-              const onUpperArm = tp.placementHint?.sleeveLengthCm && tp.placementHint.sleeveLengthCm < 0.78 * (dims.armLen ? dims.armLen * 100 : 60)
-              mask[sp] = onUpperArm ? 1 : (sideHint ? (sideHint > 0 ? 3 : 4) : (simRestPositions[sp * 3] >= 0 ? 3 : 4))
+              const onUpperArm = Boolean(tp.placementHint?.sleeveLengthCm && tp.placementHint.sleeveLengthCm < 0.78 * (dims.armLen ? dims.armLen * 100 : 60))
+              mask[sp] = onUpperArm ? (cuffSide > 0 ? 5 : 6) : (cuffSide > 0 ? 3 : 4)
             }
           } else {
             const topBand = yCm <= minY + Math.max(2.0, heightCm * 0.22)
@@ -1428,8 +1448,10 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
     }
 
     for (const comp of components.values()) {
+      const hasNonSleeve = comp.some((sp) => !sleeveSimParticles[sp])
       let minY = Infinity, maxY = -Infinity
       for (const sp of comp) {
+        if (hasNonSleeve && sleeveSimParticles[sp]) continue
         const py = simRestPositions[sp * 3 + 1]
         if (py < minY) minY = py
         if (py > maxY) maxY = py
@@ -1439,6 +1461,7 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       let topMinX = Infinity, topMaxX = -Infinity
       let pinnedCount = 0, pinnedMinX = Infinity, pinnedMaxX = -Infinity
       for (const sp of comp) {
+        if (hasNonSleeve && sleeveSimParticles[sp]) continue
         const px = simRestPositions[sp * 3]
         const py = simRestPositions[sp * 3 + 1]
         if (py >= topProbeY) {
@@ -1453,11 +1476,15 @@ export function deriveGarmentPinMask(cloth, triangulatedPieces = [], dims) {
       }
       const topSpanX = Math.max(0, topMaxX - topMinX)
       const pinnedSpanX = pinnedCount > 1 ? (pinnedMaxX - pinnedMinX) : 0
+      if (hasNonSleeve && pinnedCount >= 6 && pinnedSpanX >= Math.min(topSpanX * 0.35, (dims?.shoulderHalf ?? 0.18) * 0.85)) {
+        continue
+      }
       if (pinnedCount < 3 || (topSpanX > 0.04 && pinnedSpanX < topSpanX * 0.35)) {
         const pinBandY = maxY - Math.max(0.025, spanY * 0.14)
         const waistSplitY = (dims?.hipY ?? 0.85) + (dims?.span ?? 0.36) * 0.48
         const wristThresholdX = Math.max(0.18, (dims?.shoulderHalf ?? 0.18) + (dims?.upperR ?? 0.04) * 1.1)
         for (const sp of comp) {
+          if (hasNonSleeve && sleeveSimParticles[sp]) continue
           const sy = simRestPositions[sp * 3 + 1]
           if (sy >= pinBandY) {
             const sx = simRestPositions[sp * 3]

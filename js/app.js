@@ -366,7 +366,7 @@ import {
   // one is already open updates it live, without the user having to click
   // away and back. Cloth Lab's own tab is re-synced the same way if it's
   // the active view.
-  function refreshGatedUI(){
+  function refreshGatedUI() {
     renderLibraryPane(); renderAIPane(); renderBuilderPane(); renderExportPane();
     if (!gateAllowed()) teardownClothLab();
     if (state.view === "clothlab") setView("clothlab");
@@ -3659,7 +3659,9 @@ import {
       { icon: IC.pdf, label: T("savePDF"), run: () => exportAs("PDF") },
       { icon: IC.folder, label: T("saveProject"), run: () => exportAs("JSON") },
       "sep",
-      { icon: IC.question, label: T("openOnlineHelp"), run: openHelp },
+      { icon: IC.pdf, label: T("dlGuideAr"), run: () => downloadGuidePdf("ar") },
+      { icon: IC.pdf, label: T("dlGuideEn"), run: () => downloadGuidePdf("en") },
+      { icon: IC.question, label: T("openOnlineHelp"), run: () => window.open("docs/user-guide.html", "_blank", "noopener") },
       { icon: IC.download, label: T("constructionEvidenceExport"), run: exportConstructionEvidence },
       { icon: IC.cube, label: T("scorecardTitle"), run: openQualityScorecardModal },
       { icon: IC.printer, label: T("patternSummary"), run: exportSummary },
@@ -5081,17 +5083,10 @@ import {
       };
     });
   }
-  function loadPattern(id, { preserveCustom = false } = {}) {
+  function loadPattern(id) {
     state.loaded = id; const p = PATTERNS[id];
-    // switch category to match (clearing stale custom measurements from a previous category)
-    if (p.category && p.category !== state.category) {
-      if (!preserveCustom && selectedMeasurementProfile()?.category !== p.category) {
-        state.custom = {};
-        state.kids = null;
-        detachMeasurementProfile();
-      }
-      state.category = p.category; syncCategoryUI();
-    }
+    // switch category to match
+    if (p.category && p.category !== state.category) { state.category = p.category; syncCategoryUI(); }
     if (!state.avatarCategoryExplicit) {
       state.avatarCategory = p.category || state.category;
       const sel = $("#v3dModelSelect");
@@ -5119,8 +5114,7 @@ import {
   }
   function afterLoad(name, resetPrints = false) {
     syncCanvasPieceMeta(); refreshNestedCanvasOverlay();
-    hideEmpty(); updateGradeLbl(); updateStageChips();
-    renderLayersPane(); renderSizePane(); renderMeasurePane(); renderAIPane();
+    hideEmpty(); renderLayersPane(); renderSizePane(); renderAIPane();
     toast(T("patternLoaded") + " · " + name);
     if (is3DActive()) build3D(null, { resetPrints });
     if (state.view === "clothlab") syncClothLab();
@@ -5917,7 +5911,7 @@ import {
     const g = document.getElementById("clothLabGate");
     if (g) g.remove();
   }
-  function loadClothLab(){
+  function loadClothLab() {
     if (!gateAllowed()) { teardownClothLab(); renderClothLabGate(); return; }
     hideClothLabGate();
     if (clothLabActiveEngine !== state.clothLabEngine) teardownClothLab();
@@ -6004,7 +5998,7 @@ import {
   // .claude/launch.json) rather than re-deriving isLocal independently, so
   // this can never drift out of sync with whatever loadClothLab() actually
   // pointed the iframe at.
-  function clothLabOrigin(){
+  function clothLabOrigin() {
     const frame = $("#clothLabFrame");
     return frame && frame.src ? new URL(frame.src).origin : location.origin;
   }
@@ -6183,12 +6177,6 @@ import {
   function syncCategoryUI() { $$("#catSeg button").forEach(b => { const on = b.dataset.cat === state.category; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on); }); }
   const DEFAULT_PATTERN_BY_CATEGORY = { women: "womens_dress", men: "mens_shirt", girls: "girls_dress", boys: "boys_trousers" };
   function setCategory(cat) {
-    const prevCat = state.category;
-    if (cat !== prevCat && selectedMeasurementProfile()?.category !== cat) {
-      state.custom = {};
-      state.kids = null;
-      detachMeasurementProfile();
-    }
     state.category = cat; syncCategoryUI();
     state.avatarCategoryExplicit = false;
     state.avatarCategory = cat;
@@ -8146,6 +8134,18 @@ import {
       lastClothLabPayloadJSON = JSON.stringify(buildClothLabPayload());
       save();
     });
+    window.addEventListener("message", e => {
+      if (e.data?.type !== "clothlab:limbPose" || !gateAllowed()) return;
+      const embedded = state.clothLabEngine === "embedded";
+      const frame = $("#clothLabFrame");
+      if (embedded ? (e.source !== window || e.origin !== location.origin) : (!frame || e.source !== frame.contentWindow || e.origin !== clothLabOrigin())) return;
+      if (!e.data.limbPose || typeof e.data.limbPose !== "object" || Array.isArray(e.data.limbPose)) return;
+      state.limbPose = normalizeLimbPose(e.data.limbPose);
+      View3D.setLimbPose?.(state.limbPose);
+      if (activeMannequinPanelMode === "limbs") renderMannequinLimbsPanel();
+      lastClothLabPayloadJSON = JSON.stringify(buildClothLabPayload());
+      save();
+    });
   }
   function updateUnitsPill() { $("#unitsPill .u").textContent = state.unitsCm ? "cm" : "inch"; }
 
@@ -8240,7 +8240,7 @@ import {
           View3D.setAvatarURL(handoff.category, state.avatarGLB[handoff.category]);
         }
         state.custom = { ...handoff.measurements };
-        loadPattern(DEFAULT_PATTERN_BY_CATEGORY[handoff.category] || "womens_dress", { preserveCustom: true });
+        loadPattern(DEFAULT_PATTERN_BY_CATEGORY[handoff.category] || "womens_dress");
         grade(); renderSizePane(); renderMeasurePane();
         setView("clothlab");
       } else if (state.projects.length) {

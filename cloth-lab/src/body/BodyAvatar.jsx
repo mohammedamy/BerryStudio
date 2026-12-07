@@ -97,8 +97,11 @@ export default function BodyAvatar({
     if (resolvedUrl && bodyColliderRef) bodyColliderRef.current = null
   }
   useEffect(() => {
-    if (!resolvedUrl && onPoseWarning) onPoseWarning(null)
-  }, [resolvedUrl, onPoseWarning])
+    if (!resolvedUrl) {
+      if (onPoseWarning) onPoseWarning(null)
+      onRigReady?.()
+    }
+  }, [resolvedUrl, onPoseWarning, onRigReady])
   const avatarNode = (
     <Avatar
       dims={dims}
