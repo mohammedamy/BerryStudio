@@ -7,6 +7,7 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
+  workers: process.env.CI ? 1 : 2,
   // The suite has a handful of tests that flake under CI resource
   // contention (settings-modal timing, Cloth Lab embed load, notch
   // selection) — confirmed unrelated to actual app bugs by rerunning the

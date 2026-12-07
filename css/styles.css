@@ -1909,6 +1909,7 @@ body.clothlab-fullscreen-active #viewClothLab.show {
 /* ============ DROPDOWN MENU ============ */
 .menu {
   position: fixed; z-index: 200; min-width: 220px;
+  max-height: calc(100vh - 64px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--r-md); box-shadow: var(--shadow-3); padding: 6px;
   opacity: 0; transform: translateY(-6px);

@@ -11,6 +11,7 @@
   const NAV = [
     { grp: { en: "Get started", ar: "البداية" } },
     { href: "index.html", en: "Quick start", ar: "البداية السريعة" },
+    { href: "user-guide.html", en: "Complete user & plotter guide", ar: "الدليل الشامل والبلوتر" },
     { grp: { en: "Reference", ar: "المرجع" } },
     { href: "tools.html", en: "Tool reference", ar: "دليل الأدوات" },
     { href: "shortcuts.html", en: "Keyboard shortcuts", ar: "اختصارات لوحة المفاتيح" },
@@ -63,7 +64,38 @@
       const active = item.href === hereFull;
       html += `<a href="${up}${item.href}"${active ? ' class="current" aria-current="page"' : ""}>${item[lang]}</a>`;
     });
+    html += `
+      <div class="docs-pdf-box">
+        <div class="grp">${lang === "ar" ? "كتالوج PDF المصوّر" : "Illustrated PDF Guides"}</div>
+        <a class="docs-dl-btn" href="${up}BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">
+          <span>${lang === "ar" ? "الدليل العربي الكامل" : "Arabic PDF Guide"}</span><span>⬇ PDF</span>
+        </a>
+        <a class="docs-dl-btn" href="${up}BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">
+          <span>${lang === "ar" ? "الدليل الإنجليزي الكامل" : "English PDF Guide"}</span><span>⬇ PDF</span>
+        </a>
+      </div>`;
     mount.innerHTML = html;
+  }
+
+  function renderTopDownloads(lang) {
+    const bar = document.querySelector(".docs-topbar");
+    if (!bar) return;
+    bar.querySelectorAll(".docs-top-dl").forEach((el) => el.remove());
+    const up = depth() === 1 ? "../" : "";
+    const arLink = document.createElement("a");
+    arLink.className = "docs-top-dl";
+    arLink.href = `${up}BerryStudio-Arabic-Guide.pdf`;
+    arLink.download = "BerryStudio-Arabic-Guide.pdf";
+    arLink.textContent = lang === "ar" ? "⬇ تحميل الكتالوج العربي PDF" : "⬇ Arabic Guide PDF";
+
+    const enLink = document.createElement("a");
+    enLink.className = "docs-top-dl";
+    enLink.href = `${up}BerryStudio-English-Guide.pdf`;
+    enLink.download = "BerryStudio-English-Guide.pdf";
+    enLink.textContent = lang === "ar" ? "⬇ الدليل الإنجليزي PDF" : "⬇ English Guide PDF";
+
+    bar.insertBefore(enLink, bar.firstChild);
+    bar.insertBefore(arLink, bar.firstChild);
   }
 
   function apply(lang) {
@@ -74,6 +106,7 @@
     const btn = document.getElementById("docsLangBtn");
     if (btn) btn.textContent = lang === "ar" ? "English" : "العربية";
     renderNav(lang);
+    renderTopDownloads(lang);
   }
 
   function toggle() {

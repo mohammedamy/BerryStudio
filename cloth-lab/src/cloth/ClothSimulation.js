@@ -1365,6 +1365,22 @@ function orthonormalizeRigidMatElems(e) {
   e[15] = 1
 }
 
+function isSoftwareWebGL(renderer) {
+  try {
+    const ctx = renderer?.getContext?.()
+    if (!ctx || typeof ctx.getParameter !== 'function') return false
+    const dbg = ctx.getExtension?.('WEBGL_debug_renderer_info')
+    const r = String(
+      (dbg ? ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '') ||
+      ctx.getParameter(ctx.RENDERER) ||
+      ''
+    )
+    return /swiftshader|llvmpipe|software|softpipe|lavapipe/i.test(r)
+  } catch {
+    return false
+  }
+}
+
 export class ClothSimulation {
   constructor(renderer, cloth, neighbors, fabric, { floorY = 0, collisionRig = [], bodyEnvelope = null, envelopeFrames = null, selfCollision = DEFAULT_SELF_COLLISION, pinnedMask = null, qualityTier = QUALITY_TIER_DEFAULT, initialPinTransforms = null, initialPinOffset = null } = {}) {
     this.frameCount = 0
@@ -1372,8 +1388,11 @@ export class ClothSimulation {
     this._simRestPositions = cloth.simRestPositions
     this._activeDragParticle = -1
     this.texDim = textureDimFor(cloth.simParticleCount)
-    this.substeps = SUBSTEPS_START
-    this.budget = new FrameBudgetController({ min: SUBSTEPS_MIN, max: SUBSTEPS_MAX, start: SUBSTEPS_START, targetMs: SUBSTEP_TARGET_MS })
+    this.isSoftwareRenderer = isSoftwareWebGL(renderer)
+    this.substeps = this.isSoftwareRenderer ? 2 : SUBSTEPS_START
+    this.budget = this.isSoftwareRenderer
+      ? new FrameBudgetController({ min: 2, max: 4, start: 2, targetMs: SUBSTEP_TARGET_MS })
+      : new FrameBudgetController({ min: SUBSTEPS_MIN, max: SUBSTEPS_MAX, start: SUBSTEPS_START, targetMs: SUBSTEP_TARGET_MS })
     // WP-35: only 'high' with real hinge data actually turns the tier on —
     // a caller that asks for 'high' against neighbors from an older/other
     // deriveNeighbors call (no bendHinge field) falls back to 'default'
@@ -1621,16 +1640,17 @@ export class ClothSimulation {
     u.uVelocityScale.value = 0.25
 
     let sweepGuard = 0
-    while (this.hasPendingColliderSweep() && sweepGuard < 96) {
+    const maxSweep = this.isSoftwareRenderer ? 18 : 96
+    while (this.hasPendingColliderSweep() && sweepGuard < maxSweep) {
       this._advanceColliderStep(COLLIDER_SWEEP_MAX_STEP_M)
       u.uApplySelfCollision.value = 0
       this.gpuCompute.compute()
       sweepGuard++
     }
 
-    const totalSteps = heavyMesh ? Math.min(steps, 26) : steps
+    const totalSteps = this.isSoftwareRenderer ? Math.min(steps, 12) : (heavyMesh ? Math.min(steps, 26) : steps)
     for (let i = 0; i < totalSteps; i++) {
-      const isSelfCollisionStep = !heavyMesh && i === totalSteps - 1
+      const isSelfCollisionStep = !this.isSoftwareRenderer && !heavyMesh && i === totalSteps - 1
       u.uApplySelfCollision.value = isSelfCollisionStep ? 1 : 0
       if (isSelfCollisionStep && this.spatialSort) {
         u.uSortedBuffer.value = this.spatialSort.compute(this.getPositionTexture())
@@ -1705,8 +1725,9 @@ export class ClothSimulation {
     const previousDt = u.uDt.value
 
     const isSweeping = this.hasPendingColliderSweep()
+    const maxSweepSubsteps = this.isSoftwareRenderer ? 8 : 28
     const runSubsteps = isSweeping
-      ? Math.min(28, Math.max(this.substeps, Math.ceil(this.maxColliderDelta() / COLLIDER_SWEEP_MAX_STEP_M)))
+      ? Math.min(maxSweepSubsteps, Math.max(this.substeps, Math.ceil(this.maxColliderDelta() / COLLIDER_SWEEP_MAX_STEP_M)))
       : this.substeps
     u.uDt.value = (1 / 60) / runSubsteps
     // Verlet stores displacement over the PREVIOUS substep, not velocity.
@@ -1731,7 +1752,7 @@ export class ClothSimulation {
       // comment). Running it on the LAST substep means it sees the frame's
       // fully-relaxed, post-body-collision positions rather than an
       // intermediate one.
-      const isSelfCollisionSubstep = i === runSubsteps - 1
+      const isSelfCollisionSubstep = !this.isSoftwareRenderer && i === runSubsteps - 1
       u.uApplySelfCollision.value = isSelfCollisionSubstep ? 1 : 0
       // WP-35b: (re)build the sorted spatial-hash buffer from the CURRENT
       // texturePosition snapshot right before the one substep that reads

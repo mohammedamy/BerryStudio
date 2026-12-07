@@ -139,6 +139,34 @@ function normalizeUnsewnCollarBandWidth(pts, schemaRole, edges, collarBoxH, neck
   return pts.map(([x, y]) => [uCx + (x - uCx) * scaleX, y])
 }
 
+function normalizeUnsewnBeltOutline(pts, schemaRole, placement, edges, beltTargetCm) {
+  if (schemaRole !== 'belt' || placement !== 'attachWaist' || (edges && edges.length) || pts.length < 4 || pts.length > 6) {
+    return pts
+  }
+  const b = bbox(pts)
+  const w = b.maxX - b.minX
+  const h = b.maxY - b.minY
+  if (!(w > 2 && w < beltTargetCm * 0.85 && h > 0.5 && h <= 14)) return pts
+  const shifted = pts.map(([x, y]) => {
+    const lx = x - b.minX
+    const nx = lx >= w * 0.5 ? (beltTargetCm - Math.min(2.0, b.maxX - x)) : Math.min(2.0, lx)
+    return [nx, y - b.minY]
+  })
+  const out = []
+  const SUBDIV = 12
+  for (let i = 0; i < shifted.length; i++) {
+    const a = shifted[i], c = shifted[(i + 1) % shifted.length]
+    out.push(a)
+    if (Math.abs(c[1] - a[1]) <= h * 0.35 && Math.abs(c[0] - a[0]) >= beltTargetCm * 0.35) {
+      for (let k = 1; k < SUBDIV; k++) {
+        const t = k / SUBDIV
+        out.push([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t])
+      }
+    }
+  }
+  return out
+}
+
 function unfoldPiece(outline) {
   let src = outline
   if (
@@ -991,15 +1019,16 @@ function findShortVerticalBeltEnds(outline) {
     const a = outline[i], b = outline[j]
     if (Math.abs(b[1] - a[1]) < h * 0.4) continue
     const avgX = 0.5 * (a[0] + b[0])
-    if (avgX >= maxX - 1.0 && !rEdge) rEdge = { fromIdx: i, toIdx: j }
-    else if (avgX <= minX + 1.0 && !lEdge) lEdge = { fromIdx: i, toIdx: j }
+    if (avgX >= maxX - 1.5 && !rEdge) rEdge = { fromIdx: i, toIdx: j }
+    else if (avgX <= minX + 1.5 && !lEdge) lEdge = { fromIdx: i, toIdx: j }
   }
   return (rEdge && lEdge) ? { rEdge, lEdge } : null
 }
 
 function resolveEffectivePlacement(p, resolved, pairGoresAsHipPanels, hasUpperPanels = true) {
   const label = (p.label && p.label.en) || p.id || ''
-  const bilingual = `${label} ${(p.label && p.label.ar) || ''} ${p.id || ''}`
+  const bilingualLabel = `${label} ${(p.label && p.label.ar) || ''}`
+  const bilingual = `${bilingualLabel} ${p.id || ''}`
   const schemaRole = resolved.role
   let declared = pairGoresAsHipPanels && schemaRole === 'skirt-front-gore'
     ? 'hipPanelFront'
@@ -1007,7 +1036,10 @@ function resolveEffectivePlacement(p, resolved, pairGoresAsHipPanels, hasUpperPa
       ? 'hipPanelBack'
       : resolved.placement
   const cutOnFold = p.cutOnFold ?? resolved.cutOnFold
-  if (schemaRole === 'belt' && /back\s*belt|half[-\s]?belt|martingale|backbelt|حزام\s*خلفي/i.test(bilingual)) {
+  if (schemaRole === 'belt' && (
+    /\bhalf[-\s]*belt\b|\bback[-\s]*belt\b|back\s*belt|martingale|نصف\s*حزام|حزام\s*خلفي/i.test(bilingualLabel) ||
+    (/backbelt/i.test(p.id || '') && !/tie\s*belt|waist\s*belt/i.test(bilingualLabel))
+  )) {
     declared = 'attachWaistBack'
   }
   if (!hasUpperPanels && (schemaRole === 'placket-facing' || schemaRole === 'facing' || schemaRole === 'lapel-facing')) {
@@ -1353,6 +1385,17 @@ export function convertAppPattern(payload) {
 
   const patternHasCollarStand = activePieces.some((ap) => resolveSchemaRole(ap.role)?.role === 'collar-stand')
   const neckTargetCm = Number(payload?.measurements?.neck) || (payload?.category === 'men' ? 40 : (payload?.category === 'women' ? 37 : 31))
+  const beltTargetCm = (Number(payload?.measurements?.waist) || 72) * 1.08
+  const singleHipPocketIds = new Set()
+  {
+    const nonChestPockets = activePieces.filter((ap) => {
+      if (resolveSchemaRole(ap.role)?.role !== 'pocket') return false
+      if (ap.cutOnFold || ap.bilateral != null || (ap.edges && ap.edges.length)) return false
+      const nm = `${ap.id || ''} ${ap.key || ''} ${(ap.label && ap.label.en) || ''} ${(ap.label && ap.label.ar) || ''}`
+      return !/\bchest\b|\bbreast\b|kangaroo|left|right|أيسر|أيمن|صدر|كنغر|front_?pocket|back_?pocket|in-seam|pocket\s*bag|inseam|مخفي/i.test(nm)
+    })
+    if (nonChestPockets.length === 1) singleHipPocketIds.add(nonChestPockets[0].id)
+  }
   const seamIdCounts = {}
   for (const ap of activePieces) {
     if (!Array.isArray(ap.edges)) continue
@@ -1444,7 +1487,7 @@ export function convertAppPattern(payload) {
       collarBoxW < 22.0 &&
       !/\bplacket\b|مرد/i.test(`${p.id || ''} ${label} ${(p.label && p.label.ar) || ''}`)
     )
-    const effectiveBilateral = isVerticalSplitLapelFacing ? true : bilateral
+    const effectiveBilateral = (isVerticalSplitLapelFacing || (placement === 'attachBody' && singleHipPocketIds.has(p.id))) ? true : bilateral
 
     if (hasSleeveUnder && (schemaRole === 'sleeve-upper' || schemaRole === 'sleeve-under')) {
       const prepared = prepareTwoPieceSleevePanel(local, schemaRole)
@@ -2259,12 +2302,18 @@ export function convertAppPattern(payload) {
     let effEdges = schemaRole === 'lining' && edges?.length
       ? edges.filter((e) => !e?.seamId || !nonLiningSeamIds.has(e.seamId))
       : edges
-    let singleOutline = normalizeUnsewnCollarBandWidth(
-      canAutoUnfoldCollar ? unfoldPiece(local) : local,
+    let singleOutline = normalizeUnsewnBeltOutline(
+      normalizeUnsewnCollarBandWidth(
+        canAutoUnfoldCollar ? unfoldPiece(local) : local,
+        schemaRole,
+        effEdges,
+        collarBoxH,
+        neckTargetCm,
+      ),
       schemaRole,
+      placement,
       effEdges,
-      collarBoxH,
-      neckTargetCm,
+      beltTargetCm,
     )
     let wrapFrontSub = 0
     if (isWrapFrontSingle && hasSleeves && effEdges?.[0]?.fromIdx === 1) {
@@ -2750,6 +2799,74 @@ export function convertAppPattern(payload) {
     }
   }
 
+  // Merge multi-layer sibling hints BEFORE lazy 3D untwisting so placed layers reflect their offset.
+  for (const members of Object.values(bySlot)) {
+    if (members.length > 1) {
+      members.forEach((m, i) => { placementHints[m.id] = { ...(placementHints[m.id] || {}), index: i, count: members.length } })
+    }
+  }
+  for (const group of [layeredFronts, layeredBacks]) {
+    if (group.length > 1) {
+      group.sort((a, b) => (a.layerRank ?? 2) - (b.layerRank ?? 2))
+      group.forEach((entry, i) => {
+        for (const id of entry.ids) placementHints[id] = { ...(placementHints[id] || {}), index: i, count: group.length }
+      })
+    }
+  }
+
+  // Lazy memoized 3D endpoint orienter for ambiguous 2-contributor body/vertical seams
+  let placedCache = null
+  const getPlaced3D = (pieceId) => {
+    if (!payload.measurements) return null
+    if (!placedCache) placedCache = new Map()
+    if (placedCache.has(pieceId)) return placedCache.get(pieceId)
+    const piece = rawPieces.find((rp) => rp.id === pieceId)
+    const role = roles[pieceId]
+    if (!piece?.outline?.length || !role) { placedCache.set(pieceId, null); return null }
+    const dims = computeBodyDims(payload.measurements, payload.category || 'women')
+    const placed = placePiece({ pieceId, role, positions2D: piece.outline, placementHint: placementHints[pieceId] }, dims, 'standing')
+    placedCache.set(pieceId, placed)
+    return placed
+  }
+  const dist3 = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+  const sampleEdge3D = (p3, n, edge, t) => {
+    const step = (edge.toIdx - edge.fromIdx + n) % n
+    if (step === 0) return p3[edge.fromIdx]
+    const f = t * step
+    const i0 = Math.min(step - 1, Math.floor(f))
+    const a = f - i0
+    const u = p3[(edge.fromIdx + i0) % n]
+    const v = p3[(edge.fromIdx + i0 + 1) % n]
+    if (!u || !v) return p3[edge.fromIdx]
+    return [u[0] + (v[0] - u[0]) * a, u[1] + (v[1] - u[1]) * a, u[2] + (v[2] - u[2]) * a]
+  }
+  const push3DOrientedSeam = (id, pAId, edgeA, pBId, edgeB, defaultRev = false) => {
+    const eA = edgeInstructions.find((e) => e.pieceId === pAId && e.edgeName === edgeA)
+    const eB = edgeInstructions.find((e) => e.pieceId === pBId && e.edgeName === edgeB)
+    if (!eA || !eB) return
+    let rev = defaultRev
+    const p3A = getPlaced3D(pAId), p3B = getPlaced3D(pBId)
+    const aPc = rawPieces.find((p) => p.id === pAId), bPc = rawPieces.find((p) => p.id === pBId)
+    if (p3A && p3B && aPc?.outline?.length && bPc?.outline?.length) {
+      let dSame = 0, dRev = 0
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        const qA = sampleEdge3D(p3A, aPc.outline.length, eA, t)
+        const qBSame = sampleEdge3D(p3B, bPc.outline.length, eB, t)
+        const qBRev = sampleEdge3D(p3B, bPc.outline.length, eB, 1 - t)
+        if (qA && qBSame && qBRev) {
+          dSame += dist3(qA, qBSame)
+          dRev += dist3(qA, qBRev)
+        }
+      }
+      if (Math.abs(dSame - dRev) > 1e-3) rev = dRev < dSame
+    } else if (aPc && bPc) {
+      const dyA = aPc.outline[eA.toIdx][1] - aPc.outline[eA.fromIdx][1]
+      const dyB = bPc.outline[eB.toIdx][1] - bPc.outline[eB.fromIdx][1]
+      if (Math.abs(dyA) > 0.2 && Math.abs(dyB) > 0.2) rev = dyA * dyB < 0
+    }
+    seamInstructions.push({ id, a: { piece: pAId, edge: edgeA }, b: { piece: pBId, edge: edgeB }, reverse: rev })
+  }
+
   // Automatic Sleeve Cap -> Front & Back Bodice / Jacket Armhole seams (1-piece AND 2-piece sleeves!)
   if (sleevePairs.length >= 1 || twoPieceCount >= 1) {
     let armTargets = null
@@ -2833,74 +2950,7 @@ export function convertAppPattern(payload) {
   }
 
   resolveGoreSeamTargets(goreByRole, edgeInstructions, seamInstructions, pushClaimedEdge, pairGoresAsHipPanels, placementHints)
-
-  // Merge multi-layer sibling hints BEFORE lazy 3D untwisting so placed layers reflect their offset.
-  for (const members of Object.values(bySlot)) {
-    if (members.length > 1) {
-      members.forEach((m, i) => { placementHints[m.id] = { ...(placementHints[m.id] || {}), index: i, count: members.length } })
-    }
-  }
-  for (const group of [layeredFronts, layeredBacks]) {
-    if (group.length > 1) {
-      group.sort((a, b) => (a.layerRank ?? 2) - (b.layerRank ?? 2))
-      group.forEach((entry, i) => {
-        for (const id of entry.ids) placementHints[id] = { ...(placementHints[id] || {}), index: i, count: group.length }
-      })
-    }
-  }
-
-  // Lazy memoized 3D endpoint orienter for ambiguous 2-contributor body/vertical seams
-  let placedCache = null
-  const getPlaced3D = (pieceId) => {
-    if (!payload.measurements) return null
-    if (!placedCache) placedCache = new Map()
-    if (placedCache.has(pieceId)) return placedCache.get(pieceId)
-    const piece = rawPieces.find((rp) => rp.id === pieceId)
-    const role = roles[pieceId]
-    if (!piece?.outline?.length || !role) { placedCache.set(pieceId, null); return null }
-    const dims = computeBodyDims(payload.measurements, payload.category || 'women')
-    const placed = placePiece({ pieceId, role, positions2D: piece.outline, placementHint: placementHints[pieceId] }, dims, 'standing')
-    placedCache.set(pieceId, placed)
-    return placed
-  }
-  const dist3 = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
-  const sampleEdge3D = (p3, n, edge, t) => {
-    const step = (edge.toIdx - edge.fromIdx + n) % n
-    if (step === 0) return p3[edge.fromIdx]
-    const f = t * step
-    const i0 = Math.min(step - 1, Math.floor(f))
-    const a = f - i0
-    const u = p3[(edge.fromIdx + i0) % n]
-    const v = p3[(edge.fromIdx + i0 + 1) % n]
-    if (!u || !v) return p3[edge.fromIdx]
-    return [u[0] + (v[0] - u[0]) * a, u[1] + (v[1] - u[1]) * a, u[2] + (v[2] - u[2]) * a]
-  }
-  const push3DOrientedSeam = (id, pAId, edgeA, pBId, edgeB, defaultRev = false) => {
-    const eA = edgeInstructions.find((e) => e.pieceId === pAId && e.edgeName === edgeA)
-    const eB = edgeInstructions.find((e) => e.pieceId === pBId && e.edgeName === edgeB)
-    if (!eA || !eB) return
-    let rev = defaultRev
-    const p3A = getPlaced3D(pAId), p3B = getPlaced3D(pBId)
-    const aPc = rawPieces.find((p) => p.id === pAId), bPc = rawPieces.find((p) => p.id === pBId)
-    if (p3A && p3B && aPc?.outline?.length && bPc?.outline?.length) {
-      let dSame = 0, dRev = 0
-      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-        const qA = sampleEdge3D(p3A, aPc.outline.length, eA, t)
-        const qBSame = sampleEdge3D(p3B, bPc.outline.length, eB, t)
-        const qBRev = sampleEdge3D(p3B, bPc.outline.length, eB, 1 - t)
-        if (qA && qBSame && qBRev) {
-          dSame += dist3(qA, qBSame)
-          dRev += dist3(qA, qBRev)
-        }
-      }
-      if (Math.abs(dSame - dRev) > 1e-3) rev = dRev < dSame
-    } else if (aPc && bPc) {
-      const dyA = aPc.outline[eA.toIdx][1] - aPc.outline[eA.fromIdx][1]
-      const dyB = bPc.outline[eB.toIdx][1] - bPc.outline[eB.fromIdx][1]
-      if (Math.abs(dyA) > 0.2 && Math.abs(dyB) > 0.2) rev = dyA * dyB < 0
-    }
-    seamInstructions.push({ id, a: { piece: pAId, edge: edgeA }, b: { piece: pBId, edge: edgeB }, reverse: rev })
-  }
+  if (placedCache) placedCache.clear()
 
   // Princess-seamed gown waist join: stitch all 6 bodice waist edges (FC, FS_R/L, BC, BS_R/L)
   // directly to the gored skirt waist when no separate waistband piece exists.
@@ -3481,6 +3531,7 @@ export function convertAppPattern(payload) {
             pushClaimedEdge(p.id, 'beltEndR', ends.rEdge.fromIdx, ends.rEdge.toIdx, rp.outline.length)
             pushClaimedEdge(p.id, 'beltEndL', ends.lEdge.fromIdx, ends.lEdge.toIdx, rp.outline.length)
             addOrientedSeam(`${p.id}_beltClose`, p.id, 'beltEndR', p.id, 'beltEndL', null, false)
+            placementHints[p.id] = { ...(placementHints[p.id] || {}), sewnBeltClose: true }
           }
         }
       }

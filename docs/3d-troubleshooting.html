@@ -37,7 +37,7 @@
       </ul>
 
       <h2>Pose looks off</h2>
-      <p>Seated/A-pose/T-pose/Contrapposto/Walk all work on the built-in procedural avatar. On a loaded GLB, <strong>Seated</strong>'s knee-bend direction is derived from the character's own hip bones, which is ambiguous by 180° for some third-party rigs — an unlucky rig can end up seated facing backward. <strong>Walk</strong> only animates a GLB that ships its own embedded walk/idle clip; the procedural avatar has no skeleton to animate and stays standing. Whichever pose is shown, simulated cloth still collides against the standing arms-down body — a seated garment's drape isn't re-simulated for that pose.</p>
+      <p>Standing/A-pose/T-pose/Contrapposto/Editorial/Showcase/Arms Raised/Seated/Walk/Catwalk plus custom per-limb sliders (arms, elbows, wrists, hips, knees, ankles, torso twist/bend, head yaw/pitch/roll) work across both 3D Preview and 3D Cloth Lab on all 44 Classic Studio and 9 rigged Blender 5.2 GLB studio mannequins (external VRM and Ready Player Me GLBs are supported/probed similarly, with automatic simulation re-draping when posing limbs and pressing <strong>Restart drape</strong> in Cloth Lab).</p>
 
       <h2>Cloth looks stiff, or a seam "pops" on the very first frame</h2>
       <p>The solver uses a distance-based hinge/fold spring for bend resistance (not a true dihedral-angle constraint) and brute-force self-collision — deliberate trade-offs matched to this app's particle counts, tuned as "feel" sliders rather than lab-calibrated fabric values. Seams weld at mesh-build time without a gradual sewing ramp-in, so a garment can show a brief pop right after a pattern change — this settles within the first second and isn't visible during normal wear/draping afterward.</p>
@@ -66,7 +66,7 @@
       </ul>
 
       <h2>الوضعية (Pose) تبدو غير صحيحة</h2>
-      <p>كل من الجلوس/A-pose/T-pose/Contrapposto/المشي يعمل على الصورة الرمزية الإجرائية المدمجة. مع نموذج GLB محمّل، يُشتق اتجاه انحناء الركبة في <strong>الجلوس</strong> من عظام الورك الخاصة بالشخصية نفسها، وهذا غامض بمقدار 180° لبعض الهياكل العظمية الخارجية — قد ينتهي هيكل غير محظوظ جالسًا مواجهًا للخلف. <strong>المشي</strong> يحرّك فقط نموذج GLB يشحن مقطع مشي/خمول مدمجًا خاصًا به؛ الصورة الرمزية الإجرائية ليس لها هيكل عظمي لتحريكه وتبقى واقفة. أيًّا كانت الوضعية المعروضة، يظل القماش المحاكى يصطدم بالجسم الواقف بذراعين للأسفل — تدلي قطعة جالسة لا يُعاد محاكاته لتلك الوضعية.</p>
+      <p>تدعم المعاينة 3D ومعمل القماش 3D وضعيات Standing/A-pose/T-pose/Contrapposto/Editorial/Showcase/رفع الذراعين/الجلوس/المشي/الكاتووك إضافة إلى منزلقات تحريك كل طرف ومفصل على حدة عبر الـ44 مانيكان كلاسيك و9 مجسمات Blender 5.2 GLB الواقعية (مع إعادة تدلي القماش حول الأذرع والساقين المرفوعة عند الضغط على <strong>إعادة المعاينة / Restart drape</strong> في معمل القماش).</p>
 
       <h2>القماش يبدو صلبًا، أو تظهر "قفزة" في خط الخياطة في الإطار الأول</h2>
       <p>يستخدم المحلل نابضًا للطيّ/الانحناء قائمًا على المسافة (وليس قيدًا حقيقيًا بزاوية ثنائية السطح) وتصادمًا ذاتيًا بالقوة الغاشمة — تنازلات متعمّدة تناسب أعداد الجسيمات في هذا التطبيق، مضبوطة كمنزلقات "إحساس" وليس قيمًا معايرة مخبريًا. تُلحَم الخياطات وقت بناء الشبكة دون تدرّج خياطة تدريجي، لذا قد تظهر قفزة قصيرة فور تغيير الباترون — تستقر خلال الثانية الأولى ولا تظهر أثناء الارتداء/التدلي العادي بعدها.</p>

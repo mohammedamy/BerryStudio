@@ -135,7 +135,11 @@ test('Interactive per-limb controls work in 3D Preview and 3D Cloth Lab without 
   const simCanvas = root.locator('.cl-canvas canvas').first();
   await expect(simCanvas).toBeVisible({ timeout: 20000 });
 
-  await root.getByRole('tab', { name: 'Look' }).click();
+  const lookTab = root.getByRole('tab', { name: 'Look' });
+  await expect(async () => {
+    await lookTab.click();
+    await expect(lookTab).toHaveAttribute('aria-selected', 'true');
+  }).toPass({ timeout: 15000 });
   const armSlider = root.locator('[data-testid="cl-limb-armL_lift"]');
   await expect(armSlider).toBeVisible({ timeout: 10000 });
   await expect(armSlider).toHaveValue('55');

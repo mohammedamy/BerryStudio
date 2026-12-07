@@ -2629,7 +2629,7 @@ export let FancyGen;
     "Iconic honey camel cotton gabardine double-breasted trench coat for boys featuring an asymmetrical storm flap, buckled waist belt, shoulder epaulettes, and buckled cuff straps.",
     "معطف ترنش بريطاني أيقوني للأولاد من غابردين القطن العسلي بصفين من الأزرار وغطاء عاصفة واقٍ، وحزام خصر بإبزيم، وكتافيات أزرار، وأشرطة أسورة بإبزيم.",
     (m) => {
-      const len = m.backLen*1.4;
+      const len = m.backLen*1.78;
       const jb = jacketFrontBack(m, len, { hemFlareF:1.0, closureX:q(m.chest)*0.22 });
       const neckArc = jb.frontNeckLen + jb.backNeckLen;
       const sl = sleeve2pc(m.bicep, m.sleeve+1);

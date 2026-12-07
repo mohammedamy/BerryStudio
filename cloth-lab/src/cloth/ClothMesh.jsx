@@ -49,7 +49,7 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
     }
     const timer = setTimeout(() => {
       setSettledLimbPose({ key: limbPoseKey, pose: latestLimbPoseRef.current })
-    }, 140)
+    }, 250)
     return () => clearTimeout(timer)
   }, [limbPoseKey, settledLimbPose.key])
   // Keep the current texture bound across first compile and fabric-map recompiles.
@@ -150,7 +150,7 @@ uniform vec3 uRenderCapA[${MAX_COLLISION_CAPSULES}];
 uniform vec3 uRenderCapB[${MAX_COLLISION_CAPSULES}];
 uniform vec3 uRenderCapParams[${MAX_COLLISION_CAPSULES}];
 vec3 guardRenderBodyCapsules(vec3 p, float extraOff) {
-  float guardOff = -0.0014 + extraOff;
+  float guardOff = 0.0006 + extraOff;
   for (int pass = 0; pass < 2; pass++) {
     for (int i = 0; i < ${MAX_COLLISION_CAPSULES}; i++) {
       if (i >= uRenderCapCount) break;

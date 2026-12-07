@@ -3658,6 +3658,8 @@ import {
       { icon: IC.download, label: T("exportDXF"), run: () => exportAs("DXF") },
       { icon: IC.pdf, label: T("savePDF"), run: () => exportAs("PDF") },
       { icon: IC.folder, label: T("saveProject"), run: () => exportAs("JSON") },
+      "sep",
+      { icon: IC.question, label: T("openOnlineHelp"), run: openHelp },
       { icon: IC.download, label: T("constructionEvidenceExport"), run: exportConstructionEvidence },
       { icon: IC.cube, label: T("scorecardTitle"), run: openQualityScorecardModal },
       { icon: IC.printer, label: T("patternSummary"), run: exportSummary },
@@ -4002,6 +4004,18 @@ import {
   }
 
   // ================= HELP =================
+  function downloadGuidePdf(lang) {
+    const isAr = lang === "ar";
+    const file = isAr ? "BerryStudio-Arabic-Guide.pdf" : "BerryStudio-English-Guide.pdf";
+    const a = el("a");
+    a.href = "docs/" + file;
+    a.download = file;
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   function openHelp() {
     // Drawn straight from the real toolbar's own TOOLS list (above) rather
     // than a separately hand-maintained id list — every tool that actually
@@ -4009,8 +4023,22 @@ import {
     // no separate "did the help table get updated too" step whenever a
     // tool is added or removed.
     const tools = TOOLS.filter(t => t !== "sep").map(t => t.id);
-    let html = `<h3 style="margin-bottom:8px">${T("helpQuick")}</h3><ol style="padding-inline-start:20px;font-size:13px;line-height:1.7;color:var(--ink-2)">`;
+    let html = `<div style="background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:16px">
+      <div style="font-weight:800;font-size:14px;margin-bottom:4px">${T("helpGuidesTitle")}</div>
+      <div style="font-size:12.5px;color:var(--ink-2);line-height:1.6;margin-bottom:10px">${T("helpGuidesDesc")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <a class="big-btn" style="flex:1 1 170px;text-decoration:none;justify-content:center" href="docs/BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">${T("dlGuideAr")}</a>
+        <a class="big-btn" style="flex:1 1 170px;text-decoration:none;justify-content:center" href="docs/BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">${T("dlGuideEn")}</a>
+        <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="docs/user-guide.html" target="_blank" rel="noopener">${T("openOnlineHelp")}</a>
+        <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="docs/tools.html" target="_blank" rel="noopener">${T("openToolsRef")}</a>
+      </div>
+    </div>`;
+    html += `<h3 style="margin-bottom:8px">${T("helpQuick")}</h3><ol style="padding-inline-start:20px;font-size:13px;line-height:1.7;color:var(--ink-2)">`;
     html += `<li>${T("helpQ1")}</li><li>${T("helpQ2")}</li><li>${T("helpQ3")}</li></ol>`;
+    html += `<h3 style="margin:18px 0 8px">${T("helpWorkspaceTools")}</h3><ul style="padding-inline-start:20px;font-size:12.5px;line-height:1.65;color:var(--ink-2)">`;
+    ["ws_split", "ws_nest", "ws_bg", "ws_obj", "ws_meas3d", "ws_mq3d", "ws_clothlab", "ws_plotter"]
+      .forEach(k => { html += `<li style="margin-bottom:4px">${T(k)}</li>`; });
+    html += `</ul>`;
     html += `<h3 style="margin:18px 0 8px">${T("helpTools")}</h3><table style="width:100%;border-collapse:collapse;font-size:12.5px">`;
     tools.forEach(k => { html += `<tr><td style="padding:6px 8px;border-bottom:1px solid var(--line-2);font-weight:700;white-space:nowrap">${T("t_" + k)}</td><td style="padding:6px 8px;border-bottom:1px solid var(--line-2);color:var(--ink-2)">${T("tt_" + k)}</td></tr>`; });
     html += `</table><h3 style="margin:18px 0 8px">${T("helpShortcuts")}</h3><table style="width:100%;border-collapse:collapse;font-size:12.5px">`;
@@ -5091,7 +5119,8 @@ import {
   }
   function afterLoad(name, resetPrints = false) {
     syncCanvasPieceMeta(); refreshNestedCanvasOverlay();
-    hideEmpty(); renderLayersPane(); renderSizePane(); renderAIPane();
+    hideEmpty(); updateGradeLbl(); updateStageChips();
+    renderLayersPane(); renderSizePane(); renderMeasurePane(); renderAIPane();
     toast(T("patternLoaded") + " · " + name);
     if (is3DActive()) build3D(null, { resetPrints });
     if (state.view === "clothlab") syncClothLab();
@@ -6990,6 +7019,9 @@ import {
   function commands() {
     return [
       { t: T("helpTitle"), i: IC.question, run: openHelp },
+      { t: T("dlGuideAr"), i: IC.pdf, run: () => downloadGuidePdf("ar") },
+      { t: T("dlGuideEn"), i: IC.pdf, run: () => downloadGuidePdf("en") },
+      { t: T("openOnlineHelp"), i: IC.question, run: () => window.open("docs/user-guide.html", "_blank", "noopener") },
       { t: T("addLayer"), i: IC.layers, run: () => { Canvas.addPiece({ en: I18N.en.newLayer, ar: I18N.ar.newLayer }); hideEmpty(); renderLayersPane(); showPane("layers"); } },
       { t: T("newProject"), i: IC.newdoc, run: newProject },
       { t: T("importProject"), i: IC.importf, run: importProject },

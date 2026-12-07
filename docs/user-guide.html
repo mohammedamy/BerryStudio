@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="intl" data-mode="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BerryStudio Docs — Complete User &amp; Plotter Guide</title>
+<meta name="description" content="Complete bilingual BerryStudio user guide covering beginners, creating/editing patterns, saving .json, 3D Cloth Lab, A4 printing, and industrial Plotters (.PLT / DXF-AAMA).">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/styles.css">
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" href="../icons/icon-512.png" type="image/png">
+</head>
+<body class="docs">
+<div class="docs-shell">
+  <nav class="docs-side" aria-label="Docs navigation">
+    <a class="docs-brand" href="../index.html"><span class="dot"></span> BerryStudio</a>
+    <div id="docsNav" class="docs-nav"></div>
+  </nav>
+  <main class="docs-main">
+    <div class="docs-topbar"><button id="docsLangBtn" class="docs-lang-btn" type="button">العربية</button></div>
+
+    <div data-lang="en">
+      <h1>Complete User &amp; Plotter Guide</h1>
+      <p class="lede">Step-by-step online manual written for both complete beginners (zero sewing experience required) and garment studios / industrial plotters — matching the downloadable illustrated PDF books.</p>
+
+      <div class="docs-grid">
+        <a class="docs-card" href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">
+          <div class="t">⬇ Download Illustrated English PDF Catalog</div>
+          <div class="d">25-page full book with 34 screenshots, cover, TOC, and factory plotter guide.</div>
+        </a>
+        <a class="docs-card" href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">
+          <div class="t">⬇ تحميل الكتالوج العربي المصوّر (PDF)</div>
+          <div class="d">كتاب عربي متكامل من 25 صفحة لغير المتخصصين وحتى البلوتر الصناعي.</div>
+        </a>
+      </div>
+
+      <h2>1. Beginner Pattern Glossary (What Everything on Screen Means)</h2>
+      <table class="docs-table">
+        <tr><th>Element</th><th>Meaning for Beginners</th></tr>
+        <tr><td><strong>Solid Outer Line</strong></td><td>Cutting line — where fabric shears or the plotter knife cuts.</td></tr>
+        <tr><td><strong>Dashed Inner Line</strong></td><td>Sewing line (Seam Allowance margin inside, usually 1 cm seams / 3 cm hem / 0 cm fold).</td></tr>
+        <tr><td><strong>Blue Double Arrow</strong></td><td>Grainline — lay parallel to the fabric selvedge edge so garments hang straight.</td></tr>
+        <tr><td><strong>Red Wedge (Dart)</strong></td><td>Folded and stitched triangle turning flat fabric into sculpted bust/waist curves.</td></tr>
+        <tr><td><strong>Small Triangles (Notches)</strong></td><td>Match marks guiding sleeves into armholes or front to back edges.</td></tr>
+      </table>
+
+      <h2>2. How to Create a New Pattern (All 4 Workflows)</h2>
+      <ol>
+        <li><strong>Library (494 patterns):</strong> Open the <strong>Library</strong> tab, filter by Women / Men / Girls / Boys or search by garment name, and click any card to load editable panels.</li>
+        <li><strong>Quick Draft Builder:</strong> Open <strong>Quick Draft</strong>, pick Dress/Shirt/Trousers/Skirt/Coat/Suit/Robe, adjust only the required body measurements + Length/Flare/Fit/Sleeve/Fullness, and click <strong>Generate Pattern</strong>.</li>
+        <li><strong>AI Atelier &amp; Photo-to-Pattern:</strong> Describe garments in English or Arabic, answer Guided Q&amp;A tailoring questions, upload a garment/collar/sheet photo (works locally offline or with your own AI provider), or run <strong>Edit &amp; Complete</strong> to add sleeves, collars, pockets, or linings.</li>
+        <li><strong>Draft from Scratch (Vector &amp; Associative CAD):</strong> Click <span class="docs-kbd">+</span> to open a blank project tab, place <strong>Points</strong> with formulas (referencing body measurements and <strong>Custom Variables</strong> like <code>chest/4 + 2</code>), link them with Construction Lines/Arcs/Circles, and click <strong>Create Pattern Piece</strong> around the loop.</li>
+      </ol>
+
+      <h2>3. Editing Patterns &amp; Saving Before/After Edits</h2>
+      <ul>
+        <li><strong>Edit Geometry &amp; Darts:</strong> Nudge pieces (Arrows = 1 cm, <span class="docs-kbd">Shift+Arrows</span> = 0.1 cm), bend any straight edge with <strong>Curve Edge</strong>, split pieces with <strong>Knife</strong>, insert vertices with <strong>Add Point</strong>, set exact X/Y + named match points + closing edges in <strong>Edit Outline Points &amp; Edges</strong>, and <strong>Pivot / Slash &amp; Spread / Transfer</strong> darts in <strong>Edit Darts</strong>.</li>
+        <li><strong>Trace Over Real Photos:</strong> Load any pattern photo as a <strong>Background image</strong>, click <strong>Calibrate</strong> across a known ruler distance, and draw directly at 1:1 scale.</li>
+        <li><strong>Always Save Editable Masters After Editing:</strong> Edits auto-save locally in your browser immediately, and you should open <strong>Project Menu (folder icon) → Save Project (.json)</strong> (or <strong>Library → Save Current to My Patterns</strong>) so you keep an editable lossless master file alongside print PDFs/PLTs.</li>
+      </ul>
+
+      <h2>4. 3D Measurement Studio, Grading &amp; 3D Cloth Lab</h2>
+      <ul>
+        <li><strong>3D Measuring Studio:</strong> In <strong>Measures → Where these measurements are taken → Full 3D Studio</strong>, orbit a 360° mannequin showing golden tape placement and posture rules for all 11 body landmarks, plus save named Customer Profiles.</li>
+        <li><strong>Instant Grading:</strong> Grade live across <strong>XXS–6XL</strong> and <strong>Kids ages (2–16y)</strong> in International (ASTM/ISO), Egyptian, or Saudi standards, inspect concentric size growth with <strong>Grade Nest Preview</strong>, and customize per-point <strong>Grade Rules (dx/dy)</strong>.</li>
+        <li><strong>3D Preview &amp; 3D Cloth Lab:</strong> Use <strong>Split View (2D + 3D)</strong> beside your draft, choose 44 Classic or 9 Blender 5.2 rigged mannequins, style Hair/Hijab/Ghutra, add 3D buttons/zippers/belts, paint custom fabric prints, and simulate 13 physical fabrics with Fit/Strain/Pressure/X-Ray heatmaps, real stitches, and posed limbs.</li>
+      </ul>
+
+      <h2>5. Home A4 Printing &amp; Industrial Plotters (.PLT / DXF-AAMA)</h2>
+      <ol>
+        <li><strong>Home Printer (A4 / Letter):</strong> In <strong>Export</strong> select <strong>A4</strong> + <strong>PDF</strong>, enable <strong>Tiled home printing</strong> and <strong>Registration marks</strong>, print at <strong>Actual Size / 100%</strong>, and measure the <strong>5×5 cm calibration square</strong> with a ruler before taping sheets together.</li>
+        <li><strong>Marker Nesting (Save Fabric):</strong> Click <strong>Create Marker</strong>, set your real fabric roll width (e.g., 150 cm apparel or 160–180 cm plotter), run <strong>Fast preview</strong> or background <strong>Full nest</strong>, and export 1:1 Marker SVG.</li>
+        <li><strong>Factory Plotter Conversion (30 Seconds):</strong> Select Paper Size <strong>Plotter</strong> (or <strong>A0</strong> for copy shops), pick <strong>PLT</strong> / <strong>HPGL</strong> (400 plotter units/cm direct pen-cut commands) or <strong>DXF</strong> (AAMA/ASTM D6673 standard layers 1, 4, 8, 11, 13 for Gerber, Lectra, Optitex, StyleCAD &amp; CLO 3D), and click <strong>Export</strong>.</li>
+      </ol>
+    </div>
+
+    <div data-lang="ar">
+      <h1>الدليل الشامل للاستخدام والبلوتر الصناعي</h1>
+      <p class="lede">شرح خطوة بخطوة أونلاين للمبتدئين بدون أي خبرة سابقة في الخياطة وكذلك للمشاغل والمصانع — متطابق مع الكتالوجين المصوّرين القابلين للتحميل (PDF عربي وإنجليزي).</p>
+
+      <div class="docs-grid">
+        <a class="docs-card" href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">
+          <div class="t">⬇ تحميل الكتالوج العربي المصوّر (PDF)</div>
+          <div class="d">كتاب عربي كامل (25 صفحة) بـ 34 لقطة شاشة عربية، الغلاف، الفهرس، ودليل البلوتر.</div>
+        </a>
+        <a class="docs-card" href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">
+          <div class="t">⬇ Download English PDF Guide</div>
+          <div class="d">Full 25-page illustrated English guide covering every tool, saving, and plotters.</div>
+        </a>
+      </div>
+
+      <h2>١. قاموس المبتدئين: معنى كل خط على الشاشة</h2>
+      <table class="docs-table">
+        <tr><th>العنصر</th><th>معناه ببساطة لغير المتخصص</th></tr>
+        <tr><td><strong>الخط الخارجي المتصل</strong></td><td>خط القص — المسار الذي يمشي عليه المقص أو سكين البلوتر.</td></tr>
+        <tr><td><strong>الخط الداخلي المتقطع</strong></td><td>خط الخياطة الفعلي بعد ترك هامش الأمان (عادة ١ سم للحواف، ٣ سم للذيل، ٠ سم للطية).</td></tr>
+        <tr><td><strong>السهم الأزرق</strong></td><td>اتجاه النسيج (Grainline) — يوضع موازياً لحافة رول القماش حتى لا يلتوي الملبس.</td></tr>
+        <tr><td><strong>المثلث الأحمر (البنسة)</strong></td><td>طية مثلثة تُخاط فتجعل القماش المسطح يأخذ استدارة الصدر أو الخصر.</td></tr>
+        <tr><td><strong>المثلثات الصغيرة (الفورتات)</strong></td><td>علامات التطابق لإرشاد الخيّاط عند التقاء الكم مع الإبط أو الأمام مع الخلف.</td></tr>
+      </table>
+
+      <h2>٢. كيف تنشئ باتروناً جديداً؟ (الطرق الأربع)</h2>
+      <ol>
+        <li><strong>مكتبة الـ ٤٩٤ باترون جاهز:</strong> افتح تبويب <strong>المكتبة</strong>، فلتر حسب حريمي / رجالي / بناتي / ولادي أو ابحث بالاسم، واضغط على أي موديل لفتحه.</li>
+        <li><strong>المصمم السريع (Quick Draft):</strong> اختر نوع القطعة (فستان، قميص، بنطلون، تنورة، عباية، جاكيت، معطف، بدلة)، أدخل قياساتك المطلوبة والطول والاتساع والكسرات ثم اضغط <strong>إنشاء الباترون</strong>.</li>
+        <li><strong>تبويب ذكاء وقراءة الصور:</strong> اكتب وصفاً بالعربية أو الإنجليزية، استعن بالمصمم الموجّه، ارفع صورة ملابس/قطعة/باترون مسطح، أو استخدم <strong>تعديل وإكمال</strong> لإضافة الأكمام والياقة والبطانة.</li>
+        <li><strong>الرسم الهندسي من الصفر (CAD):</strong> اضغط <span class="docs-kbd">+</span> لفتح مشروع جديد، ضع <strong>نقاط الإنشاء</strong> بالمعادلات مع <strong>المتغيرات المخصصة</strong> (مثل <code>chest/4 + 2</code>)، اربطها بخطوط وأقواس ودوائر، ثم استخدم <strong>إنشاء قطعة باترون</strong> لتحويلها لقطعة حقيقية.</li>
+      </ol>
+
+      <h2>٣. تعديل الباترون وحفظ المشروع بعد التعديل</h2>
+      <ul>
+        <li><strong>أدوات التعديل الدقيقة:</strong> حرّك القطع (الأسهم ١ سم، <span class="docs-kbd">Shift+سهم</span> ٠٫١ سم)، قوّس الحواف بأداة <strong>تحويل حافة لمنحنى</strong>، افصل القطع بأداة <strong>القص/التقسيم</strong>، عدّل إحداثيات X/Y واسم نقاط التطابق وحافة الإغلاق من <strong>تعديل نقاط وحواف الحد الخارجي</strong>، ودوّر أو وسّع أو انقل البنسات من <strong>تعديل البنسات</strong>.</li>
+        <li><strong>الشفّ فوق صورة:</strong> ارفع صورة باترون مطبوع عبر <strong>صورة الخلفية</strong>، عاير المسافة بمعلومية نقطتين بأداة <strong>معايرة</strong>، وارسم فوقها بمقياس ١:١.</li>
+        <li><strong>الحفظ بعد التعديل:</strong> يحفظ التطبيق عملك تلقائياً في المتصفح، وللاحتفاظ بنسخة مصدرية قابلة للتعديل دائماً اضغط <strong>قائمة المشروع ← حفظ المشروع (.json)</strong> أو احفظها في <strong>باتروناتي</strong> داخل المكتبة.</li>
+      </ul>
+
+      <h2>٤. استوديو القياس ثلاثي الأبعاد ومعمل القماش 3D</h2>
+      <ul>
+        <li><strong>استوديو القياس التفاعلي 3D:</strong> من <strong>القياسات ← أين تؤخذ هذه القياسات ← استوديو 3D الكامل</strong> لتتعلّم موضع شريط القياس على مجسم يدور ٣٦٠° مع حفظ ملفات العملاء.</li>
+        <li><strong>التدريج الفوري:</strong> بدّل فوراً بين مقاسات <strong>XXS إلى 6XL</strong> وفئات الأطفال بالمعايير المصرية والسعودية/الخليجية والعالمية مع معاينة تعشيش التدريج وقواعد <span dir="ltr">dx/dy</span>.</li>
+        <li><strong>المعاينة 3D ومعمل القماش 3D:</strong> استخدم العرض المقسوم <span class="docs-kbd">2D+3D</span>، ٤٤ مانيكان كلاسيك + ٩ مجسمات بلندر ٥.٢، تخصيص الحجاب والغترة والإكسسوارات والرسم على القماش، ومحاكاة ١٣ خامة قماش بخرائط الشد والضغط والراحة والغرز وتحريك الذراعين والساقين.</li>
+      </ul>
+
+      <h2>٥. الطباعة المنزلية A4 ودليل البلوتر الصناعي (.PLT / DXF-AAMA)</h2>
+      <ol>
+        <li><strong>الطباعة في المنزل:</strong> من تبويب <strong>تصدير</strong> اختر مقاس <strong>A4</strong> وصيغة <strong>PDF</strong> وفعّل «طباعة منزلية مقسمة» و«علامات المحاذاة»، اطبع بمقياس <strong>100% / Actual Size</strong>، وقِس <strong>مربع المعايرة 5×5 سم</strong> بالمسطرة قبل لصق الأوراق.</li>
+        <li><strong>التعشيق (Marker) لتوفير القماش:</strong> اضغط <strong>إنشاء تخطيط قص</strong> بعرض القماش أو رول البلوتر لمعرفة الأمتار المطلوبة واستغلال القماش.</li>
+        <li><strong>التصدير لماكينة البلوتر في ٣٠ ثانية:</strong> اختر مقاس الورق <strong>Plotter</strong> (أو <strong>A0</strong> لمكاتب الطباعة الهندسية)، واختر صيغة <strong>PLT / HPGL</strong> (بمقياس ١:١ ودقة ٤٠٠ وحدة/سم) أو <strong>DXF</strong> بمعيار المصانع <strong>AAMA/ASTM D6673</strong> (بطبقات 1, 4, 8, 11, 13 لـ Gerber و Lectra و Optitex)، ثم اضغط <strong>تصدير</strong>.</li>
+      </ol>
+    </div>
+  </main>
+</div>
+<script src="docs.js"></script>
+</body>
+</html>

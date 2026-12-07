@@ -1221,8 +1221,8 @@ export function placeAttachNeck(positions2D, dims, side = 0, neckKind = null, hi
       const uLong = isLongX ? (s > 0 ? uX : 1 - uX) : uY
       const vShort = isLongX ? (uY - 0.5) : (uX - 0.5)
       const spanShoulder = Math.max(0.04, dims.shoulderHalf - dims.neckR * 1.15)
-      const x = s * (dims.neckR * 1.12 + uLong * spanShoulder * 0.92)
-      const worldY = dims.shoulderY + dims.span * lerp(dims.kid ? 0.128 : 0.120, dims.kid ? 0.054 : 0.046, uLong) + 0.008
+      const x = s * (dims.neckR * 1.12 + uLong * spanShoulder * 0.84)
+      const worldY = dims.shoulderY + dims.span * lerp(dims.kid ? 0.092 : 0.086, dims.kid ? 0.022 : 0.018, uLong) + 0.002 + 0.0025 * Math.max(0, 1 - 4 * vShort * vShort)
       const z = vShort * cm(isLongX ? height : width) * 0.95
       return [x, worldY, z]
     })
@@ -1534,6 +1534,12 @@ export function placeAttachWaist(positions2D, dims, zSign = 1, pose = 'standing'
       const phi = clamp(((xCm - cx) / rowHW) * Math.PI * 0.50, -Math.PI * 0.50, Math.PI * 0.50)
       x = baseR * Math.sin(phi)
       z = zSign * baseR * effZScale * Math.cos(phi)
+    } else if (isOuterBelt && hint?.sewnBeltClose && halfW > 1e-4) {
+      const frac = clamp((xCm - cx) / halfW, -1, 1)
+      const phi = frac * Math.PI * 0.995
+      const rOut = baseR + 0.014
+      x = rOut * Math.sin(phi)
+      z = rOut * effZScale * Math.cos(phi)
     } else if (foldAtBack && halfW > 1e-4) {
       const frac = clamp(Math.abs(xCm - cx) / halfW, 0, 1)
       const phi = (xCm >= cx ? 1 : -1) * Math.PI * (1 - frac)

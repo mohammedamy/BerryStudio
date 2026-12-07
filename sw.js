@@ -1,5 +1,5 @@
 /* BerryStudio — service worker (offline-capable, update-friendly) */
-const CACHE = "berrystudio-v133";
+const CACHE = "berrystudio-v134";
 const ASSETS = [
   "./", "./index.html",
   "./css/styles.css",
@@ -62,9 +62,9 @@ self.addEventListener("fetch", (e) => {
       // Revalidate against the server so a changed file is never served stale;
       // fall back to the cached copy only when the network is unavailable.
       fetch(req, { cache: "no-cache" }).then((res) => {
-        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        if (res && res.ok && !url.pathname.endsWith(".pdf")) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;
-      }).catch(() => caches.match(req).then((c) => c || caches.match("./index.html")))
+      }).catch(() => caches.match(req).then((c) => c || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())))
     );
   } else {
     // Cache-first for third-party assets (fonts, three.js) — safe to keep.

@@ -747,11 +747,11 @@ export function deriveCollisionRig(dims, pose = 'standing', precomputedJoints = 
     const ay = arm.elbow[1] - arm.shoulder[1]
     const az = arm.elbow[2] - arm.shoulder[2]
     const armSegLen = Math.hypot(ax, ay, az) || 1
-    const upperArmStart = lerp3(arm.shoulder, arm.elbow, Math.min(0.35, (upperR * 0.62) / armSegLen))
+    const upperArmStart = lerp3(arm.shoulder, arm.elbow, Math.min(0.35, (upperR * 0.44) / armSegLen))
     primitives.push({
       a: upperArmStart,
       b: arm.elbow,
-      ra: upperR * 1.04 + SKIN_CLEARANCE,
+      ra: upperR * 1.06 + SKIN_CLEARANCE,
       rb: upperR * 0.78 + SKIN_CLEARANCE,
       zScale: 1,
     })

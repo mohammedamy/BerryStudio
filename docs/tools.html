@@ -43,8 +43,22 @@
         <tr><td><strong>Notch</strong></td><td>Place alignment notches so pieces match when sewing.</td></tr>
         <tr><td><strong>Add Point</strong></td><td>Click any piece's outline edge to insert a new point there, splitting that edge in two.</td></tr>
         <tr><td><strong>Curve Edge</strong></td><td>Drag along any piece's edge to bow it into a real curved seam. Drag an already-curved edge again to reshape it, or click it (no drag) to revert it back to straight. Doesn't work on a piece's closing edge (the segment back to its first point).</td></tr>
+        <tr><td><strong>Add Dart</strong></td><td>Click near any pattern piece edge and drag inward to insert a contoured dart — release to set its apex, then fine-tune it in Edit Darts.</td></tr>
         <tr><td><strong>Grainline</strong></td><td>Set the grainline so fabric is cut in the right direction.</td></tr>
         <tr><td><strong>Text</strong></td><td>Click the canvas to place a formatted label; click existing text to edit it. Drag with Select to move.</td></tr>
+      </table>
+
+      <h2>Stage top-bar &amp; 2D helpers</h2>
+      <table class="docs-table">
+        <tr><th>Control</th><th>What it does</th></tr>
+        <tr><td><strong>Undo / Redo</strong></td><td>Unlimited step-by-step history (Ctrl/⌘+Z and Ctrl/⌘+Shift+Z).</td></tr>
+        <tr><td><strong>Grid &amp; Snap</strong></td><td>Toggle the centimetre/inch alignment grid and magnetic snapping to vertices and grid lines (bypass temporarily with Shift+Drag).</td></tr>
+        <tr><td><strong>Atelier Paper Mode</strong></td><td>Warm patternmaker studio board styling for long drafting sessions.</td></tr>
+        <tr><td><strong>Nested Sizes Overlay</strong></td><td>Overlay graded sizes (S/M/L/XL) directly on top of the active piece in distinct colours while drafting.</td></tr>
+        <tr><td><strong>Background Trace &amp; Calibrate</strong></td><td>Import a photo of a paper pattern or garment, click two known points to calibrate exact real-world cm scale, and draft over it.</td></tr>
+        <tr><td><strong>Object Browser</strong></td><td>Live searchable list of every construction point, line, arc, circle, piece, and text note on the canvas; click any row to focus/rename/delete.</td></tr>
+        <tr><td><strong>Snapshot</strong></td><td>Freeze the active pattern as a semi-transparent ghost overlay to compare before-and-after edits visually.</td></tr>
+        <tr><td><strong>Split View: 2D + 3D</strong></td><td>Keep a live 3D mannequin preview open right beside the 2D pattern canvas so outline edits update in 3D instantaneously.</td></tr>
       </table>
 
       <h2>Editing an outline point-by-point</h2>
@@ -70,7 +84,7 @@
       <h2>Dart manipulation &amp; drafting upgrades (WP-14)</h2>
       <table class="docs-table">
         <tr><th>Feature</th><th>What it does</th></tr>
-        <tr><td><strong>Edit Darts</strong> (Layers → piece properties)</td><td><strong>Pivot</strong> rotates a dart's legs around its apex while preserving the intake angle; <strong>Slash &amp; Spread</strong> widens a dart by a fixed amount at the apex.</td></tr>
+        <tr><td><strong>Edit Darts</strong> (Layers → piece properties)</td><td><strong>Pivot</strong> rotates a dart's legs around its apex while preserving the intake angle; <strong>Slash &amp; Spread</strong> widens a dart by a fixed amount at the apex; <strong>Transfer</strong> swings an existing dart cleanly around any picked pivot point (such as the bust apex) to a new style line.</td></tr>
         <tr><td><strong>Walk the Seam</strong> (Export pane)</td><td>Pick a declared seam pair and drag one slider to check that both edges match at every position along their length, not just at the ends — the visual, interactive front-end to the same arc-length math Check Pattern's seam-length-parity check uses.</td></tr>
         <tr><td><strong>Waist / Sleeve Cap Fullness</strong> (Quick Draft, skirts &amp; sleeved kinds)</td><td>Pick a real technique — Pleat, Gather, or Tuck — at Light or Full intensity; each adds real, computed extra fabric width to the panel or sleeve cap by its own formula, not a cosmetic label. "None" (the default) leaves the piece unchanged.</td></tr>
       </table>
@@ -87,8 +101,9 @@
         <tr><td><strong>Bill of Materials</strong></td><td>An itemized materials list (fabric, lining, interfacing, zip, buttons, thread, labels) derived from the pattern's real declared piece roles, plus a cutting list and a fabric consumption + cost estimate (USD/SAR/EGP).</td></tr>
       </table>
 
-      <h2>Other panels</h2>
-      <p><strong>Layers</strong> — add/delete/rename pieces (EN+AR), per-layer colour and fill opacity, lock/unlock, show/hide. <strong>Object Browser</strong> — a read-only list of every point/line/arc/circle/piece/text with a name filter; click a row to jump the canvas to it. <strong>Snapshot</strong> — freeze the pattern's current state as a translucent ghost layer to compare later edits against. <strong>3D Preview / 3D Cloth Lab</strong> — see the <a href="3d-troubleshooting.html">3D troubleshooting</a> page.</p>
+      <h2>Workspace Panels, 3D Studios &amp; Plotter Workflow</h2>
+      <p><strong>Library (494 patterns)</strong> — search EN/AR designs across Women/Men/Girls/Boys, save customized drafts to <strong>My Patterns</strong>, or start blank tabs for scratch CAD. <strong>AI Atelier</strong> — 1-click Couture templates, natural EN/AR text prompts, Guided Designer Q&amp;A consult, Photo-to-Pattern (full garment / single part / pattern sheet, offline or API-key connected), <strong>Edit &amp; Complete</strong> (add collars/sleeves/pockets/linings), Design Brief, Pattern Program configurators &amp; Image Studio. <strong>Layers</strong> — bilingual EN/AR piece names, 13 fabric presets + custom seamless swatches, lock/hide, and explicit Upper/Lower <strong>Body Zone</strong> placement.</p>
+      <p><strong>Measures &amp; 3D Studio</strong> — 11 working measurements, reusable Customer Profiles, and the interactive 360° <strong>3D Measuring Studio</strong> showing tape placement and common mistakes. <strong>3D Preview</strong> — 44 calibrated Classic Studio + 9 rigged Blender 5.2 GLB studio mannequins, Hair/Hijab/Khimar/Niqab/Ghutra headwear styling, 3D accessories (buttons/zippers/belts/bows/brooches), direct <strong>Draw on Cloth</strong> surface painting, and per-limb joint posing. <strong>3D Cloth Lab</strong> — 3-step Check Pieces → Sew → Try On GPU cloth simulation across 13 fabrics, High dihedral bend, Fit/Ease/Strain/Pressure/X-Ray maps, real stitch seams, posed-limb draping, and OBJ/USDZ/360° video export. <strong>Plotter (.PLT / HPGL &amp; DXF-AAMA)</strong> — pick Paper Size <strong>Plotter</strong> and Format <strong>PLT</strong>, <strong>HPGL</strong> (400 units/cm), or <strong>DXF</strong> (AAMA layers 1/4/8/11/13) — see the <a href="user-guide.html">Complete User &amp; Plotter Guide</a> and <a href="3d-troubleshooting.html">3D troubleshooting</a>.</p>
     </div>
 
     <div data-lang="ar">
@@ -115,8 +130,22 @@
         <tr><td><strong>علامة تطابق</strong></td><td>ضع علامات تطابق لتتقابل القطع أثناء الخياطة.</td></tr>
         <tr><td><strong>إضافة نقطة</strong></td><td>اضغط على حافة أي قطعة لإضافة نقطة جديدة عليها، لتقسيم تلك الحافة إلى قسمين.</td></tr>
         <tr><td><strong>تحويل حافة لمنحنى</strong></td><td>اسحب على طول أي حافة لقطعة لتحويلها إلى خط تماس منحني حقيقي. اسحب حافة منحنية بالفعل مجددًا لإعادة تشكيلها، أو اضغط عليها (بدون سحب) لإعادتها لخط مستقيم. لا تعمل على حافة إغلاق القطعة (الجزء العائد لنقطتها الأولى).</td></tr>
+        <tr><td><strong>إضافة بنس</strong></td><td>انقر قرب حافة القطعة واسحب نحو الداخل لإدراج بنسة تشكيل — حرّر الزر لتثبيت رأسها ثم اضبطها من لوحة تعديل البنسات.</td></tr>
         <tr><td><strong>خط اتجاه القماش</strong></td><td>حدد اتجاه القماش ليتم القص في الاتجاه الصحيح.</td></tr>
         <tr><td><strong>نص</strong></td><td>اضغط على اللوحة لإضافة نص منسّق؛ اضغط على نص موجود لتعديله. اسحبه بأداة التحديد لتحريكه.</td></tr>
+      </table>
+
+      <h2>أدوات الشريط العلوي للوحة ومساعدات الرسم</h2>
+      <table class="docs-table">
+        <tr><th>الأداة</th><th>ماذا تفعل</th></tr>
+        <tr><td><strong>تراجع / إعادة</strong></td><td>سجل خطوات غير محدود (<span class="docs-kbd">Ctrl/⌘+Z</span> و <span class="docs-kbd">Ctrl/⌘+Shift+Z</span>).</td></tr>
+        <tr><td><strong>الشبكة والالتقاط</strong></td><td>تفعيل شبكة السنتيمتر/البوصة والالتقاط المغناطيسي على النقاط والخطوط (يمكن تجاوزه مؤقتًا بـ <span class="docs-kbd">Shift+سحب</span>).</td></tr>
+        <tr><td><strong>وضع ورق الأتيليه</strong></td><td>خلفية لوحة الأتيليه الكلاسيكية الدافئة المريحة للعين أثناء الرسم الطويل.</td></tr>
+        <tr><td><strong>تعشيش المقاسات الحي</strong></td><td>عرض تدرّج المقاسات (S/M/L/XL) بألوان مميزة مباشرة فوق القطعة أثناء التعديل.</td></tr>
+        <tr><td><strong>صورة الخلفية والمعايرة</strong></td><td>استيراد صورة باترون ورقي أو ملبس، والنقر على نقطتين معروفة المسافة لمعايرته بمقياس 1:1 ثم الشفّ فوقه.</td></tr>
+        <tr><td><strong>متصفح العناصر</strong></td><td>قائمة حية قابلة للبحث لكل نقطة وخط وقوس ودائرة وقطعة ونص في المشروع للانتقال السريع أو إعادة التسمية أو الحذف.</td></tr>
+        <tr><td><strong>لقطة مرجعية (Snapshot)</strong></td><td>تجميد نسخة شبح شفافة من الباترون الحالي لمقارنة تعديلاتك الجديدة بالأصل بوضوح.</td></tr>
+        <tr><td><strong>عرض مقسوم: 2D + 3D</strong></td><td>عرض المانيكان ثلاثي الأبعاد مباشرة بجوار لوحة الرسم 2D لترى كل تعديل في الباترون لحظيًّا.</td></tr>
       </table>
 
       <h2>تعديل الحدود الخارجية نقطة بنقطة</h2>
@@ -142,7 +171,7 @@
       <h2>تعديل البنسات وتحسينات الرسم (WP-14)</h2>
       <table class="docs-table">
         <tr><th>الميزة</th><th>ماذا تفعل</th></tr>
-        <tr><td><strong>تعديل البنسات</strong> (الطبقات ← خصائص القطعة)</td><td><strong>Pivot</strong> يدوّر أرجل البنس حول قمته مع الحفاظ على زاوية الفتحة؛ <strong>Slash &amp; Spread</strong> يوسّع البنس بمقدار ثابت عند القمة.</td></tr>
+        <tr><td><strong>تعديل البنسات</strong> (الطبقات ← خصائص القطعة)</td><td><strong>Pivot</strong> يدوّر أرجل البنس حول قمته مع الحفاظ على زاوية الفتحة؛ <strong>Slash &amp; Spread</strong> يوسّع البنس بمقدار ثابت عند القمة؛ <strong>Transfer (النقل)</strong> ينقل البنسة بالكامل حول نقطة ارتكاز (كنقطة الصدر) إلى خط قصة آخر.</td></tr>
         <tr><td><strong>تتبّع خط الخياطة</strong> (لوحة التصدير)</td><td>اختر زوج خياطة معلن واسحب شريط تمرير للتحقق من تطابق الحافتين عند كل نقطة على طول الخياطة، وليس عند الطرفين فقط.</td></tr>
         <tr><td><strong>اتساع الخصر / رأس الكم</strong> (الرسم السريع، التنانير والأنواع ذات الكم)</td><td>اختر تقنية حقيقية — كسرة، تكشيش، أو طية مخيطة — بشدة خفيفة أو كاملة؛ كل تقنية تضيف عرض قماش إضافي محسوبًا فعليًا للبنل أو رأس الكم بصيغتها الخاصة، وليس مجرد تسمية شكلية. "بدون" (الافتراضي) يترك القطعة دون تغيير.</td></tr>
       </table>
@@ -159,8 +188,9 @@
         <tr><td><strong>قائمة المواد (BOM)</strong></td><td>قائمة مواد مفصّلة (قماش، بطانة، تقوية، سحاب، أزرار، خيط، ملصقات) مُستخرجة من أدوار القطع المُعلَنة فعليًا في الباترون، إضافة إلى قائمة قص وتقدير استهلاك قماش وتكلفة (بالدولار/الريال/الجنيه).</td></tr>
       </table>
 
-      <h2>لوحات أخرى</h2>
-      <p><strong>الطبقات</strong> — إضافة/حذف/إعادة تسمية القطع (بالإنجليزية والعربية)، لون وشفافية تعبئة لكل طبقة، قفل/فتح، إظهار/إخفاء. <strong>متصفح العناصر</strong> — قائمة للقراءة فقط بكل نقطة/خط/قوس/دائرة/قطعة/نص مع فلتر بالاسم؛ اضغط على صف للقفز إليه في اللوحة. <strong>لقطة (Snapshot)</strong> — جمّد حالة الباترون الحالية كطبقة شبح شفافة لمقارنة التعديلات اللاحقة بها. <strong>المعاينة ثلاثية الأبعاد / 3D Cloth Lab</strong> — راجع صفحة <a href="3d-troubleshooting.html">حل مشاكل العرض ثلاثي الأبعاد</a>.</p>
+      <h2>لوحات البرنامج واستوديوهات 3D والبلوتر الصناعي</h2>
+      <p><strong>المكتبة (494 باترونًا)</strong> — بحث عربي/إنجليزي عبر حريمي/رجالي/بناتي/ولادي مع حفظ تصاميمك في <strong>باتروناتي</strong>. <strong>لوحة الذكاء الاصطناعي</strong> — قوالب كوتور بضغطة زر، وصف عربي/إنجليزي، استشارة المصمم الذكي، قراءة الصور (ملابس كاملة / جزء واحد / ورقة باترون) محليًا أو عبر مزوّد AI، ووضع <strong>تعديل وإكمال</strong>، إضافةً لاستوديو الصور والموجز والمكوّنات البرمجية. <strong>الطبقات</strong> — أسماء ثنائية اللغة، 13 خامة + رفع صور أقمشة، القفل/الإخفاء، وتحديد <strong>منطقة الجسم</strong> (أعلى/أسفل الجسم).</p>
+      <p><strong>القياسات واستوديو 3D</strong> — 11 قياسًا مخصصًا، ملفات قياسات العملاء، و<strong>استوديو القياس ثلاثي الأبعاد التفاعلي</strong> (٣٦٠°) لشرح وضع شريط القياس. <strong>المعاينة 3D</strong> — 44 مانيكان كلاسيك + 9 مجسمات بلندر ٥.٢، تخصيص الشعر والحجاب والخمار والنقاب والغترة، الإكسسوارات (أزرار/سحاب/حزام/فيونكة/بروش)، الرسم على القماش، وتحريك الأطراف. <strong>معمل القماش 3D</strong> — خطوات مراجعة القطع ← الخياطة ← التجربة بـ13 خامة فيزيائية وخرائط الراحة والشد والضغط وX-Ray والغرز وتصدير OBJ/USDZ/360°. <strong>البلوتر (.PLT / HPGL و DXF-AAMA)</strong> — اختر مقاس <strong>Plotter</strong> وصيغة <strong>PLT</strong> أو <strong>HPGL</strong> (400 وحدة/سم) أو <strong>DXF</strong> — راجع <a href="user-guide.html">الدليل الشامل والبلوتر</a> و<a href="3d-troubleshooting.html">حل مشاكل العرض ثلاثي الأبعاد</a>.</p>
     </div>
   </main>
 </div>
