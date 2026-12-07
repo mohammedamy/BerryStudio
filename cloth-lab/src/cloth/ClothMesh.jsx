@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { TSHIRT_PIECES, TSHIRT_SEAMS } from '../pattern/tshirt'
@@ -40,6 +40,18 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
     if (!lp || !hasActiveLimbPose(lp)) return ''
     return LIMB_POSE_BODY_KEYS.map((k) => Number(lp[k]) || 0).join(',')
   }, [limbPose])
+  const [settledLimbPose, setSettledLimbPose] = useState(() => ({ key: limbPoseKey, pose: limbPose }))
+  useEffect(() => {
+    if (limbPoseKey === settledLimbPose.key) return
+    if (!limbPoseKey) {
+      setSettledLimbPose({ key: '', pose: latestLimbPoseRef.current })
+      return
+    }
+    const timer = setTimeout(() => {
+      setSettledLimbPose({ key: limbPoseKey, pose: latestLimbPoseRef.current })
+    }, 140)
+    return () => clearTimeout(timer)
+  }, [limbPoseKey, settledLimbPose.key])
   // Keep the current texture bound across first compile and fabric-map recompiles.
   const positionUniform = useRef({ value: null })
   const fitMapUniform = useRef({ value: 0 })
@@ -59,7 +71,7 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
 
   const assembled = useMemo(() => {
     const restPose = (pose === 'walk' || pose === 'catwalk') ? 'standing' : pose
-    const mountLimbPose = (pose === 'walk' || pose === 'catwalk') ? null : latestLimbPoseRef.current
+    const mountLimbPose = (pose === 'walk' || pose === 'catwalk') ? null : settledLimbPose.pose
     const trunkNeutralLimbPose = hasActiveLimbPose(mountLimbPose)
       ? {
         ...mountLimbPose,
@@ -94,7 +106,7 @@ export default function ClothMesh({ paused = false, dims, pose = 'standing', lim
       initialPinTransforms: baseTrunkJoints.pinTransforms || null,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion, limbPoseKey])
+  }, [dims, pieces, seams, pose, qualityTier, glbRigVersion, settledLimbPose.key])
 
   const normalizedStitch = useMemo(() => normalizeStitchConfig(stitchConfig), [stitchConfig])
   const stitchPartUniform = useRef({ value: [1, 1, 1, 1, 1, 1] })

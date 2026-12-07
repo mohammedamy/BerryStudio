@@ -10,6 +10,7 @@
 const DEG2RAD = Math.PI / 180;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const lerp = (a, b, t) => a + (b - a) * t;
 
 export const LIMB_POSE_GROUPS = Object.freeze([
   {
@@ -1327,6 +1328,65 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
   const seenPos = new Set();
   let anyShoulderFFD = false;
 
+  const effShoulderScale = shoulderBand.count > 0 ? shoulderScale : 1;
+  const lArmBone = findHumanoidBone(scene, "leftArm", null);
+  const lForeBone = findHumanoidBone(scene, "leftFore", null);
+  const rArmBone = findHumanoidBone(scene, "rightArm", null);
+  const rForeBone = findHumanoidBone(scene, "rightFore", null);
+
+  const buildArmChain = (armB, foreB) => {
+    if (!armB || !foreB) return null;
+    const origin = new THREE.Vector3();
+    const forePos = new THREE.Vector3();
+    armB.getWorldPosition(origin);
+    foreB.getWorldPosition(forePos);
+    const upperVec = forePos.clone().sub(origin);
+    const upperLen = Math.max(1e-4, upperVec.length());
+    const dir = upperVec.clone().divideScalar(upperLen);
+    return { origin, dir, upperLen };
+  };
+  const armChainL = buildArmChain(lArmBone, lForeBone);
+  const armChainR = buildArmChain(rArmBone, rForeBone);
+  const armCenterX = (armChainL && armChainR) ? 0.5 * (armChainL.origin.x + armChainR.origin.x) : 0;
+
+  let bicepScale = 1;
+  if ((armChainL || armChainR) && Number.isFinite(dims.upperR)) {
+    let rSum = 0, rCount = 0;
+    const pickChain = (vx) => {
+      if (armChainL && armChainR) return ((vx >= armCenterX) === (armChainL.origin.x >= armCenterX)) ? armChainL : armChainR;
+      return armChainL || armChainR;
+    };
+    for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
+      const { mesh, armW } = meshList[mIdx];
+      if (!armW) continue;
+      const pos = mesh.geometry.attributes.position;
+      const mw = mesh.matrixWorld;
+      for (let i = 0; i < pos.count; i++) {
+        if (armW[i] <= 0.65) continue;
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+        const ch = pickChain(v.x);
+        const dx = v.x - ch.origin.x, dy = v.y - ch.origin.y, dz = v.z - ch.origin.z;
+        const proj = dx * ch.dir.x + dy * ch.dir.y + dz * ch.dir.z;
+        const uUp = proj / ch.upperLen;
+        if (uUp < 0.25 || uUp > 0.70) continue;
+        const rx = dx - ch.dir.x * proj;
+        const ry = dy - ch.dir.y * proj;
+        const rz = dz - ch.dir.z * proj;
+        const rad = Math.hypot(rx, ry, rz);
+        if (rad > 0.012 && rad < 0.14) {
+          rSum += rad;
+          rCount++;
+        }
+      }
+    }
+    if (rCount > 0) {
+      const measuredUpperR = rSum / rCount;
+      bicepScale = clamp(dims.upperR / measuredUpperR, 0.86, 1.32);
+    }
+  }
+  const hasBicepFFD = Boolean(armChainL || armChainR) && Math.abs(bicepScale - 1) > 1e-3;
+  const vOrig = new THREE.Vector3();
+
   for (let mIdx = 0; mIdx < meshList.length; mIdx++) {
     const { mesh, armW } = meshList[mIdx];
     const pos = mesh.geometry.attributes.position;
@@ -1343,81 +1403,142 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
     invMat.copy(mesh.matrixWorld).invert();
     let touched = false;
 
+    // Exclude ForeArm/Hand vertices from radial bicep editing so distal bones stay pixel-identical in bind space
+    let foreHandW = null;
+    if (hasBicepFFD && mesh.isSkinnedMesh && mesh.skeleton?.bones && mesh.geometry?.attributes?.skinIndex && mesh.geometry?.attributes?.skinWeight) {
+      const isDistal = mesh.skeleton.bones.map((b) => /forearm|hand|wrist|finger|thumb|index|middle|ring|pinky/i.test(b?.name || ""));
+      if (isDistal.some(Boolean)) {
+        const si = mesh.geometry.attributes.skinIndex;
+        const sw = mesh.geometry.attributes.skinWeight;
+        foreHandW = new Float32Array(pos.count);
+        for (let i = 0; i < pos.count; i++) {
+          let w = 0;
+          for (let k = 0; k < 4; k++) {
+            const bi = si.getComponent(i, k);
+            if (bi >= 0 && bi < isDistal.length && isDistal[bi]) w += sw.getComponent(i, k);
+          }
+          foreHandW[i] = w;
+        }
+      }
+    }
+
     for (let i = 0; i < pos.count; i++) {
-      const torsoFactor = armW ? 1 - armW[i] : 1;
-      if (torsoFactor <= 1e-4) continue;
+      const aw = armW ? armW[i] : 0;
+      const torsoFactor = armW ? 1 - aw : 1;
+      const distalGate = foreHandW ? (1 - clamp(foreHandW[i] * 2.5, 0, 1)) : 1;
+      const bicepEligible = hasBicepFFD && aw > 1e-4 && distalGate > 1e-4;
+      if (torsoFactor <= 1e-4 && !bicepEligible) continue;
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      vOrig.copy(v);
 
-      const useDenseTorso = hasDenseTorso && activeTorso[0] && activeTorso[1] && activeTorso[2];
       let txNum = 0, tzNum = 0, czNum = 0, tDen = 0;
-      if (useDenseTorso) {
-        const yBot = denseData.yBot;
-        const yTop = denseData.yTop;
-        let fade = 1;
-        if (v.y < yBot) fade = falloff(yBot - v.y, 0.085);
-        else if (v.y > yTop) fade = falloff(v.y - yTop, 0.08);
-        if (fade > 0) {
-          const nSeg = denseProfile.length - 1;
-          const u = clamp(((v.y - yBot) / Math.max(1e-5, yTop - yBot)) * nSeg, 0, nSeg);
-          const k0 = Math.min(nSeg - 1, Math.floor(u));
-          const f = u - k0;
-          const p0 = denseProfile[k0];
-          const p1 = denseProfile[k0 + 1];
-          const sx = p0.sx + (p1.sx - p0.sx) * f;
-          const sz = p0.sz + (p1.sz - p0.sz) * f;
-          const cz = p0.cz + (p1.cz - p0.cz) * f;
-          txNum = fade * sx;
-          tzNum = fade * sz;
-          czNum = fade * cz;
-          tDen = fade;
-        }
-      } else {
-        for (let b = 0; b < torsoBands.length; b++) {
-          if (!activeTorso[b]) continue;
-          const w = falloff(v.y - torsoBands[b].y, TORSO_HALF);
-          if (w <= 0) continue;
-          txNum += w * torsoBands[b].scaleX;
-          tzNum += w * torsoBands[b].scaleZ;
-          czNum += w * torsoBands[b].cz;
-          tDen += w;
-        }
-      }
-
-      const neckGate = v.y <= neckGateY0 ? 1 : (v.y >= neckGateY1 ? 0 : 1 - smoothstep01((v.y - neckGateY0) / Math.max(1e-4, neckGateY1 - neckGateY0)));
-      const wSh = activeShoulder ? falloff(v.y - shoulderBand.y, TORSO_HALF) * neckGate : 0;
-
+      let useDenseTorso = false;
+      let wSh = 0;
       let wThigh = 0;
-      if (activeThigh && Math.abs(thighScale - 1) > 1e-4 && v.y < dims.hipY + 0.015 && v.y > ankleCutY) {
-        const fTh = legRadialWeight(v.y);
-        if (fTh > 0) {
-          const pelvDrop = smoothstep01((dims.hipY + 0.015 - v.y) / 0.085);
-          const med = 0.35 + 0.65 * smoothstep01((Math.abs(v.x) - 0.018) / 0.045);
-          // Prevent upper-thigh double scaling while torso FFD is still active
-          const torsoSuppress = useDenseTorso ? (1 - tDen * 0.85) : 1;
-          wThigh = fTh * pelvDrop * med * torsoSuppress;
+
+      if (torsoFactor > 1e-4) {
+        useDenseTorso = hasDenseTorso && activeTorso[0] && activeTorso[1] && activeTorso[2];
+        if (useDenseTorso) {
+          const yBot = denseData.yBot;
+          const yTop = denseData.yTop;
+          let fade = 1;
+          if (v.y < yBot) fade = falloff(yBot - v.y, 0.085);
+          else if (v.y > yTop) fade = falloff(v.y - yTop, 0.08);
+          if (fade > 0) {
+            const nSeg = denseProfile.length - 1;
+            const u = clamp(((v.y - yBot) / Math.max(1e-5, yTop - yBot)) * nSeg, 0, nSeg);
+            const k0 = Math.min(nSeg - 1, Math.floor(u));
+            const f = u - k0;
+            const p0 = denseProfile[k0];
+            const p1 = denseProfile[k0 + 1];
+            const sx = p0.sx + (p1.sx - p0.sx) * f;
+            const sz = p0.sz + (p1.sz - p0.sz) * f;
+            const cz = p0.cz + (p1.cz - p0.cz) * f;
+            txNum = fade * sx;
+            tzNum = fade * sz;
+            czNum = fade * cz;
+            tDen = fade;
+          }
+        } else {
+          for (let b = 0; b < torsoBands.length; b++) {
+            if (!activeTorso[b]) continue;
+            const w = falloff(v.y - torsoBands[b].y, TORSO_HALF);
+            if (w <= 0) continue;
+            txNum += w * torsoBands[b].scaleX;
+            tzNum += w * torsoBands[b].scaleZ;
+            czNum += w * torsoBands[b].cz;
+            tDen += w;
+          }
+        }
+
+        const neckGate = v.y <= neckGateY0 ? 1 : (v.y >= neckGateY1 ? 0 : 1 - smoothstep01((v.y - neckGateY0) / Math.max(1e-4, neckGateY1 - neckGateY0)));
+        wSh = activeShoulder ? falloff(v.y - shoulderBand.y, TORSO_HALF) * neckGate : 0;
+
+        if (activeThigh && Math.abs(thighScale - 1) > 1e-4 && v.y < dims.hipY + 0.015 && v.y > ankleCutY) {
+          const fTh = legRadialWeight(v.y);
+          if (fTh > 0) {
+            const pelvDrop = smoothstep01((dims.hipY + 0.015 - v.y) / 0.085);
+            const med = 0.35 + 0.65 * smoothstep01((Math.abs(v.x) - 0.018) / 0.045);
+            // Prevent upper-thigh double scaling while torso FFD is still active
+            const torsoSuppress = useDenseTorso ? (1 - tDen * 0.85) : 1;
+            wThigh = fTh * pelvDrop * med * torsoSuppress;
+          }
         }
       }
 
-      if (tDen === 0 && wSh === 0 && wThigh === 0) continue;
+      let armRadialW = 0;
+      let armCh = null, armDx = 0, armDy = 0, armDz = 0, armProj = 0;
+      if (bicepEligible) {
+        armCh = (armChainL && armChainR)
+          ? (((vOrig.x >= armCenterX) === (armChainL.origin.x >= armCenterX)) ? armChainL : armChainR)
+          : (armChainL || armChainR);
+        armDx = vOrig.x - armCh.origin.x;
+        armDy = vOrig.y - armCh.origin.y;
+        armDz = vOrig.z - armCh.origin.z;
+        armProj = armDx * armCh.dir.x + armDy * armCh.dir.y + armDz * armCh.dir.z;
+        const uUp = armProj / armCh.upperLen;
+        if (uUp > 0 && uUp < 0.88) {
+          const elbowFade = 1 - smoothstep01((uUp - 0.48) / 0.40);
+          const socketRamp = smoothstep01(uUp / 0.14);
+          armRadialW = socketRamp * elbowFade * aw * distalGate;
+        }
+      }
+
+      if (tDen === 0 && wSh === 0 && wThigh === 0 && armRadialW <= 1e-4) continue;
       touched = true;
 
-      if (tDen > 0) {
-        const sxTorso = 1 + (txNum - tDen * 1) * torsoFactor / (useDenseTorso ? 1 : tDen);
-        const szTorso = 1 + (tzNum - tDen * 1) * torsoFactor / (useDenseTorso ? 1 : tDen);
-        const cz = czNum / tDen;
-        v.x *= sxTorso;
-        v.z = cz + (v.z - cz) * szTorso;
+      if (torsoFactor > 1e-4) {
+        const rawDeltaX = tDen > 0 ? ((txNum - tDen) / (useDenseTorso ? 1 : tDen)) : 0;
+        const rawSxTorso = 1 + rawDeltaX;
+        if (tDen > 0) {
+          const szTorso = 1 + (tzNum - tDen * 1) * torsoFactor / (useDenseTorso ? 1 : tDen);
+          const cz = czNum / tDen;
+          v.z = cz + (v.z - cz) * szTorso;
+        }
+        if (wSh > 0) {
+          const targetSh = lerp(1, shoulderScale, wSh);
+          const combinedRaw = lerp(rawSxTorso, targetSh, clamp(wSh * 0.85, 0, 1));
+          v.x *= 1 + (combinedRaw - 1) * torsoFactor;
+        } else if (tDen > 0) {
+          v.x *= 1 + rawDeltaX * torsoFactor;
+        }
+        if (wThigh > 0) {
+          const sTh = 1 + (thighScale - 1) * wThigh * torsoFactor;
+          const [cxAtY, czAtY] = legCenterAtY(v.y);
+          const anchorX = (v.x >= 0 ? 1 : -1) * cxAtY;
+          v.x = anchorX + (v.x - anchorX) * sTh;
+          v.z = czAtY + (v.z - czAtY) * sTh;
+        }
       }
-      if (wSh > 0) {
-        const sLat = 1 + (shoulderScale - 1) * wSh * torsoFactor;
-        v.x *= sLat;
-      }
-      if (wThigh > 0) {
-        const sTh = 1 + (thighScale - 1) * wThigh * torsoFactor;
-        const [cxAtY, czAtY] = legCenterAtY(v.y);
-        const anchorX = (v.x >= 0 ? 1 : -1) * cxAtY;
-        v.x = anchorX + (v.x - anchorX) * sTh;
-        v.z = czAtY + (v.z - czAtY) * sTh;
+
+      if (armRadialW > 1e-4 && armCh) {
+        const radScale = (bicepScale - 1) * armRadialW;
+        const rx = armDx - armCh.dir.x * armProj;
+        const ry = armDy - armCh.dir.y * armProj;
+        const rz = armDz - armCh.dir.z * armProj;
+        v.x += rx * radScale;
+        v.y += ry * radScale;
+        v.z += rz * radScale;
       }
 
       v.applyMatrix4(invMat);
@@ -1430,8 +1551,8 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
   }
   weldSeamNormals(THREE, meshList.map((e) => e.mesh));
 
-  // Shift articulated arm bone sockets laterally on wide FFD sizes (XL-6XL) without mutating bind arm geometry
-  if (anyShoulderFFD && Math.abs(shoulderScale - 1) > 1e-3) {
+  // Shift articulated arm bone sockets laterally on wide FFD sizes (XL-6XL) matching shoulder lateral FFD
+  if (anyShoulderFFD && Math.abs(effShoulderScale - 1) > 1e-3) {
     scene.updateMatrixWorld(true);
     const lArmB = findHumanoidBone(scene, "leftArm", null);
     const rArmB = findHumanoidBone(scene, "rightArm", null);
@@ -1454,7 +1575,7 @@ export function applyHumanoidFFD(THREE, scene, dims, opts = {}) {
       armB.getWorldPosition(wPos);
       const dx = wPos.x - cArmPos.x;
       if (Math.abs(dx) < 0.04) continue;
-      const worldShiftX = dx * (shoulderScale - 1) * 0.28;
+      const worldShiftX = dx * (effShoulderScale - 1) * 0.85;
       linInv.setFromMatrix4(armB.parent.matrixWorld).invert();
       const localDelta = new THREE.Vector3(worldShiftX, 0, 0).applyMatrix3(linInv);
       armB.position.add(localDelta);

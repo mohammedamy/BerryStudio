@@ -187,10 +187,10 @@ export function computeResponsiveHeadDims(category, opts = {}) {
   if (morph && morph.headRatio > 0) {
     baseRatio = morph.headRatio;
   } else if (kid) {
-    baseRatio = clamp(0.142 - 0.046 * ((heightCm - ref.height) / 100), 0.131, 0.162);
+    baseRatio = clamp(0.146 - 0.030 * ((heightCm - ref.height) / 100), 0.136, 0.162);
   }
 
-  const maxRatio = (1 - shoulderYFrac) - (kid ? 0.032 : 0.038);
+  const maxRatio = (1 - shoulderYFrac) - (kid ? 0.026 : 0.038);
   const headRatio = clamp(baseRatio * Math.pow(girthRel, 0.34), 0.118, maxRatio);
   const headH = H * headRatio;
   const headWidthScale = ref.widthScale * clamp(Math.pow(girthRel, 0.28), 0.93, 1.12);
@@ -228,7 +228,7 @@ export function computeHumanBodyDims(category, measurementsOrDims, landmarks, mo
 
   const H = cm(heightCm);
   const kidMature = kid ? clamp((heightCm - 108) / 56, 0, 1) : 1;
-  const shoulderYFrac = landmarks ? landmarks.shoulderYFrac : (kid ? (0.810 + kidMature * 0.012) : 0.822);
+  const shoulderYFrac = landmarks ? landmarks.shoulderYFrac : (kid ? (0.816 + kidMature * 0.012) : 0.822);
   const { headH, headWidthScale, headDepthScale } = computeResponsiveHeadDims(category, {
     heightCm,
     shoulderCm,
@@ -2670,11 +2670,11 @@ function populateHeadFeatures(THREE, headBone, headH, category, customHairColor,
       const hv = headVertsLocal[j];
       const hr = Math.hypot(hv[0], hv[1], hv[2]) || 1;
       const dot = (hv[0] * ux + hv[1] * uy + hv[2] * uz) / hr;
-      if (dot > 0.87 && hr > maxProj) maxProj = hr;
+      if (dot > 0.90 && hr > maxProj) maxProj = hr;
     }
     for (let i = 0; i < cranialTris.length; i++) {
       const tri = cranialTris[i];
-      if (tri[9] * ux + tri[10] * uy + tri[11] * uz < 0.52) continue;
+      if (tri[9] * ux + tri[10] * uy + tri[11] * uz < 0.20) continue;
       const ax = tri[0], ay = tri[1], az = tri[2];
       const e1x = tri[3] - ax, e1y = tri[4] - ay, e1z = tri[5] - az;
       const e2x = tri[6] - ax, e2y = tri[7] - ay, e2z = tri[8] - az;
@@ -7508,7 +7508,7 @@ export function attachGLBHeadStyling(THREE, scene, category = "women", dims = nu
       browThicknessScale: hasNose ? (isMaleGLB ? 1.22 : 1.18) : 1.0,
       lipDepthScale: isMaleGLB ? 1.18 : 1.24,
       hairlineOffsetFrac,
-      skullLoftBoost: 0.028,
+      skullLoftBoost: 0.036,
       lipClearanceFrac: 0.0026,
       lipDomeFrac: 0.0036,
       dims,

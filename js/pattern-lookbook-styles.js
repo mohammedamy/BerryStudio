@@ -1010,11 +1010,11 @@ export const PATTERN_LOOKBOOK_STYLES = {
     accessories: { buttons: { enabled: true, style: "matte_black", placement: "front_placket", count: 3 } },
   },
   bf11: {
-    primaryColor: "#d2b48c", secondaryColor: "#1f2937",
-    partColors: { bodice: "#1f2937", sleeve: "#d2b48c", trousers: "#1f2937", outer: "#d2b48c" },
+    primaryColor: "#d2b48c", secondaryColor: "#b89466", trimColor: "#c4a173",
+    partColors: { bodice: "#d2b48c", sleeve: "#d2b48c", trousers: "#1f2937", outer: "#d2b48c", trim: "#c4a173" },
     fabric: "cotton",
     silhouette: {
-      outerLayer: { enabled: true, style: "trench", openFront: false, lapelStyle: "notched", color: "#d2b48c", fabric: "cotton", innerColor: "#1f2937", innerNeckline: "collar", lengthStyle: "coat" },
+      outerLayer: { enabled: true, style: "trench", openFront: false, lapelStyle: "notched", color: "#d2b48c", fabric: "cotton", innerColor: "#b89466", innerNeckline: "collar", lengthStyle: "coat" },
     },
     accessories: {
       buttons: { enabled: true, style: "tortoise", placement: "double_breasted", count: 6 },

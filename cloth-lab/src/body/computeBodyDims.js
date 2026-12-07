@@ -20,7 +20,7 @@ export function computeBodyDims(measurements, category, morph = null) {
 
   const H = cm(m.height)
   const kidMature = kid ? Math.max(0, Math.min(1, ((m.height || 135) - 108) / 56)) : 1
-  const shoulderYFrac = kid ? (0.810 + kidMature * 0.012) : 0.822
+  const shoulderYFrac = kid ? (0.816 + kidMature * 0.012) : 0.822
   const { headH, headWidthScale, headDepthScale } = computeResponsiveHeadDims(category, {
     heightCm: m.height,
     shoulderCm: m.shoulder,
