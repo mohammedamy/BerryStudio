@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <!-- Core Application & Interactive Workspaces -->
+  <url>
+    <loc>https://berrystudio.org/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/body.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/cloth-lab/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/3d-test.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/privacy.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+  </url>
+
+  <!-- Bilingual Online Documentation & Illustrated PDF Guides -->
+  <url>
+    <loc>https://berrystudio.org/docs/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/user-guide.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/user-guide.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/user-guide.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/user-guide.html" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/tools.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/tools.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/tools.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/tools.html" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/BerryStudio-Arabic-Guide.pdf</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/BerryStudio-English-Guide.pdf</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/shortcuts.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/shortcuts.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/shortcuts.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/shortcuts.html" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/faq.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/faq.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/faq.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/faq.html" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/3d-troubleshooting.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://berrystudio.org/docs/3d-troubleshooting.html" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://berrystudio.org/docs/3d-troubleshooting.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://berrystudio.org/docs/3d-troubleshooting.html" />
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+
+  <!-- AI Provider Setup Guides -->
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/openai.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/anthropic.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/gemini.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/ollama.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/lmstudio.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/llamacpp-vllm.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/openai-compatible.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://berrystudio.org/docs/ai-setup/proxy.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+</urlset>
