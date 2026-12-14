@@ -4,7 +4,7 @@
   "description": "Bilingual fashion pattern design & grading — draft, grade, preview in 3D and export print-ready patterns.",
   "lang": "en",
   "dir": "auto",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
@@ -16,7 +16,7 @@
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "shortcuts": [
-    { "name": "New Pattern", "url": "./index.html?new=1" },
-    { "name": "3D Preview", "url": "./index.html?view=3d" }
+    { "name": "New Pattern", "url": "./?new=1" },
+    { "name": "3D Preview", "url": "./?view=3d" }
   ]
 }

@@ -1,10 +1,12 @@
 <!doctype html>
-<html lang="en" dir="ltr" data-theme="intl" data-mode="light">
+<html lang="en" dir="ltr" data-doclang="en" data-theme="intl" data-mode="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BerryStudio Docs — Quick start</title>
 <meta name="description" content="Quick start guide for BerryStudio, the bilingual fashion pattern design & grading app.">
+<link rel="canonical" href="https://berrystudio.org/docs/">
+<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../css/styles.css">
 <link rel="stylesheet" href="docs.css">
@@ -13,8 +15,33 @@
 <body class="docs">
 <div class="docs-shell">
   <nav class="docs-side" aria-label="Docs navigation">
-    <a class="docs-brand" href="../index.html"><span class="dot"></span> BerryStudio</a>
-    <div id="docsNav" class="docs-nav"></div>
+    <a class="docs-brand" href="../"><span class="dot"></span> BerryStudio</a>
+    <div id="docsNav" class="docs-nav">
+      <div class="grp">Get started</div>
+      <a href="./" class="current" aria-current="page">Quick start</a>
+      <a href="user-guide.html">Complete user &amp; plotter guide</a>
+      <div class="grp">Reference</div>
+      <a href="tools.html">Tool reference</a>
+      <a href="shortcuts.html">Keyboard shortcuts</a>
+      <div class="grp">Bring your own AI</div>
+      <a href="ai-setup/">AI setup overview</a>
+      <a href="ai-setup/anthropic.html">Anthropic (Claude)</a>
+      <a href="ai-setup/openai.html">OpenAI</a>
+      <a href="ai-setup/gemini.html">Google Gemini</a>
+      <a href="ai-setup/openai-compatible.html">OpenAI-compatible</a>
+      <a href="ai-setup/ollama.html">Ollama (local)</a>
+      <a href="ai-setup/lmstudio.html">LM Studio (local)</a>
+      <a href="ai-setup/llamacpp-vllm.html">llama.cpp / vLLM (local)</a>
+      <a href="ai-setup/proxy.html">Your own proxy</a>
+      <div class="grp">Help</div>
+      <a href="3d-troubleshooting.html">3D troubleshooting</a>
+      <a href="faq.html">FAQ</a>
+      <div class="docs-pdf-box">
+        <div class="grp">Illustrated PDF Guides</div>
+        <a class="docs-dl-btn" href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf" hreflang="ar" type="application/pdf"><span>Arabic PDF Guide</span><span>⬇ PDF</span></a>
+        <a class="docs-dl-btn" href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf" hreflang="en" type="application/pdf"><span>English PDF Guide</span><span>⬇ PDF</span></a>
+      </div>
+    </div>
   </nav>
   <main class="docs-main">
     <div class="docs-topbar"><button id="docsLangBtn" class="docs-lang-btn" type="button">العربية</button></div>
@@ -23,7 +50,7 @@
       <h1>Quick start</h1>
       <p class="lede">Three steps from a blank tab to a graded, exportable pattern.</p>
       <ol>
-        <li><strong>Pick a pattern</strong> from the Library (494 pre-designed patterns across Women/Men/Girls/Boys, including 100 4K Couture Varieties, the 64-design Fancy Collection, a 100-pattern Gymnastics Leotards collection, 44 Underwear &amp; Bra designs, and the Abaya collection), or describe one in the AI tab — either your own offline heuristic reading of a photo, or a configured AI provider (see <a href="ai-setup/index.html">Bring your own AI</a>).</li>
+        <li><strong>Pick a pattern</strong> from the Library (494 pre-designed patterns across Women/Men/Girls/Boys, including 100 4K Couture Varieties, the 64-design Fancy Collection, a 100-pattern Gymnastics Leotards collection, 44 Underwear &amp; Bra designs, and the Abaya collection), or describe one in the AI tab — either your own offline heuristic reading of a photo, or a configured AI provider (see <a href="ai-setup/">Bring your own AI</a>).</li>
         <li><strong>Choose the category, size, standard, or custom measurements</strong> — the pattern regrades instantly, live, with no re-generation step.</li>
         <li><strong>Refine with the tools</strong> (see the <a href="tools.html">tool reference</a>), check it in 3D Preview or the 3D Cloth Lab, then print or export from the Project menu — SVG, DXF, HPGL, PNG/JPEG, tiled PDF, or AI.</li>
       </ol>
@@ -40,7 +67,7 @@
 
       <div class="docs-callout"><strong>Local-first, with feature-specific access.</strong> Core drafting runs in your browser. Some features currently require sign-in and trial access; cloud AI requires a configured provider and an internet connection. Offline availability depends on cached assets and the feature you use.</div>
 
-      <div class="docs-callout"><strong>Complete Illustrated User &amp; Plotter Guide:</strong> Read our <a href="user-guide.html">step-by-step online manual</a> or download the offline illustrated books: <a href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">English PDF Guide</a> · <a href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">Arabic PDF Guide</a> (covering zero-experience basics, editing, saving <code>.json</code>, 3D Cloth Lab, A4 printing &amp; factory <code>.PLT/.DXF</code> plotters).</div>
+      <div class="docs-callout"><strong>Complete Illustrated User &amp; Plotter Guide:</strong> Read our <a href="user-guide.html">step-by-step online manual</a> or download the offline illustrated books: <a href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf" hreflang="en" type="application/pdf">English PDF Guide</a> · <a href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf" hreflang="ar" type="application/pdf">Arabic PDF Guide</a> (covering zero-experience basics, editing, saving <code>.json</code>, 3D Cloth Lab, A4 printing &amp; factory <code>.PLT/.DXF</code> plotters).</div>
 
       <h2>Automation</h2>
       <p>Everything above is also scriptable: open the browser console on the running app and call <code>window.BerryStudio.generate/grade/nest/export/validate(...)</code> directly. See the main <a href="https://github.com/mohammedamy/BerryStudio/blob/main/README.md">README</a>'s Automation API section for runnable examples.</p>
@@ -50,7 +77,7 @@
       <h1>البداية السريعة</h1>
       <p class="lede">ثلاث خطوات من تبويب فارغ إلى باترون متدرّج وجاهز للتصدير.</p>
       <ol>
-        <li><strong>اختر باترونًا</strong> من المكتبة (494 تصميمًا جاهزًا عبر نساء/رجال/بنات/أولاد، بما يشمل 100 تصميم كوتور بدقة 4K ومجموعة Fancy من 64 تصميمًا و100 تصميم ملابس جمباز و44 تصميم ملابس داخلية وحمالات صدر ومجموعة عبايات)، أو صِفه في تبويب الذكاء الاصطناعي — إمّا بالتحليل التلقائي غير المتصل للصورة، أو عبر مزوّد ذكاء اصطناعي تُعِدّه بنفسك (راجع <a href="ai-setup/index.html">استخدم ذكاءك الاصطناعي</a>).</li>
+        <li><strong>اختر باترونًا</strong> من المكتبة (494 تصميمًا جاهزًا عبر نساء/رجال/بنات/أولاد، بما يشمل 100 تصميم كوتور بدقة 4K ومجموعة Fancy من 64 تصميمًا و100 تصميم ملابس جمباز و44 تصميم ملابس داخلية وحمالات صدر ومجموعة عبايات)، أو صِفه في تبويب الذكاء الاصطناعي — إمّا بالتحليل التلقائي غير المتصل للصورة، أو عبر مزوّد ذكاء اصطناعي تُعِدّه بنفسك (راجع <a href="ai-setup/">استخدم ذكاءك الاصطناعي</a>).</li>
         <li><strong>اختر الفئة والمقاس والمعيار أو قياسات مخصّصة</strong> — يتدرّج الباترون فورًا دون أي خطوة إعادة توليد.</li>
         <li><strong>عدّل بالأدوات</strong> (راجع <a href="tools.html">دليل الأدوات</a>)، عاينه في المعاينة ثلاثية الأبعاد أو في 3D Cloth Lab، ثم اطبع أو صدّر من قائمة المشروع — SVG أو DXF أو HPGL أو PNG/JPEG أو PDF مُقسّم للطباعة المنزلية، أو AI.</li>
       </ol>
@@ -67,7 +94,7 @@
 
       <div class="docs-callout"><strong>محلي أولًا، مع شروط وصول حسب الميزة.</strong> يعمل الرسم الأساسي في متصفحك. تتطلب بعض الميزات حاليًا تسجيل الدخول والوصول التجريبي؛ ويتطلب الذكاء الاصطناعي السحابي إعداد مزوّد واتصالًا بالإنترنت. يعتمد العمل دون اتصال على الملفات المخزنة مؤقتًا والميزة المستخدمة.</div>
 
-      <div class="docs-callout"><strong>الكتالوج والدليل الكامل بالصور:</strong> تصفح <a href="user-guide.html">الدليل الشامل والبلوتر أونلاين</a> أو نزّل النسخة المصوّرة الكاملة: <a href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">تحميل الدليل العربي PDF</a> · <a href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">تحميل الدليل الإنجليزي PDF</a> (يشمل أساسيات المبتدئين، التعديل، الحفظ بصيغة <code>.json</code>، معمل القماش 3D، والطباعة على البلوتر <code>.PLT/.DXF</code>).</div>
+      <div class="docs-callout"><strong>الكتالوج والدليل الكامل بالصور:</strong> تصفح <a href="user-guide.html">الدليل الشامل والبلوتر أونلاين</a> أو نزّل النسخة المصوّرة الكاملة: <a href="BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf" hreflang="ar" type="application/pdf">تحميل الدليل العربي PDF</a> · <a href="BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf" hreflang="en" type="application/pdf">تحميل الدليل الإنجليزي PDF</a> (يشمل أساسيات المبتدئين، التعديل، الحفظ بصيغة <code>.json</code>، معمل القماش 3D، والطباعة على البلوتر <code>.PLT/.DXF</code>).</div>
 
       <h2>الأتمتة</h2>
       <p>كل ما سبق قابل للبرمجة أيضًا: افتح طرفية المتصفح (console) في التطبيق قيد التشغيل ونادِ <code>window.BerryStudio.generate/grade/nest/export/validate(...)</code> مباشرة. راجع قسم "Automation API" في <a href="https://github.com/mohammedamy/BerryStudio/blob/main/README.md">README</a> الرئيسي لأمثلة قابلة للتشغيل.</p>

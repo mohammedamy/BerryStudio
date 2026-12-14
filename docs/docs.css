@@ -13,11 +13,11 @@ body.docs {
 }
 html[data-doclang="ar"] body.docs { font-family: var(--font-ar); direction: rtl; }
 
-/* bilingual content blocks: exactly one language visible at a time */
+/* bilingual content blocks: English visible by default before JS hydration */
 [data-lang] { display: none; }
-html[data-doclang="en"] [data-lang="en"] { display: block; }
+html:not([data-doclang="ar"]) [data-lang="en"],
 html[data-doclang="ar"] [data-lang="ar"] { display: block; }
-html[data-doclang="en"] span[data-lang="en"],
+html:not([data-doclang="ar"]) span[data-lang="en"],
 html[data-doclang="ar"] span[data-lang="ar"] { display: inline; }
 
 .docs-shell { display: flex; min-height: 100%; }

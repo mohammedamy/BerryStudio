@@ -1,10 +1,12 @@
 <!doctype html>
-<html lang="en" dir="ltr" data-theme="intl" data-mode="light">
+<html lang="en" dir="ltr" data-doclang="en" data-theme="intl" data-mode="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BerryStudio Docs — OpenAI-compatible provider setup</title>
 <meta name="description" content="Configure an OpenAI-compatible provider (OpenRouter, Groq, Together, Mistral, Azure, DeepSeek...) in BerryStudio.">
+<link rel="canonical" href="https://berrystudio.org/docs/ai-setup/openai-compatible.html">
+<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../../css/styles.css">
 <link rel="stylesheet" href="../docs.css">
@@ -13,8 +15,33 @@
 <body class="docs">
 <div class="docs-shell">
   <nav class="docs-side" aria-label="Docs navigation">
-    <a class="docs-brand" href="../../index.html"><span class="dot"></span> BerryStudio</a>
-    <div id="docsNav" class="docs-nav"></div>
+    <a class="docs-brand" href="../../"><span class="dot"></span> BerryStudio</a>
+    <div id="docsNav" class="docs-nav">
+      <div class="grp">Get started</div>
+      <a href="../">Quick start</a>
+      <a href="../user-guide.html">Complete user &amp; plotter guide</a>
+      <div class="grp">Reference</div>
+      <a href="../tools.html">Tool reference</a>
+      <a href="../shortcuts.html">Keyboard shortcuts</a>
+      <div class="grp">Bring your own AI</div>
+      <a href="./">AI setup overview</a>
+      <a href="anthropic.html">Anthropic (Claude)</a>
+      <a href="openai.html">OpenAI</a>
+      <a href="gemini.html">Google Gemini</a>
+      <a href="openai-compatible.html" class="current" aria-current="page">OpenAI-compatible</a>
+      <a href="ollama.html">Ollama (local)</a>
+      <a href="lmstudio.html">LM Studio (local)</a>
+      <a href="llamacpp-vllm.html">llama.cpp / vLLM (local)</a>
+      <a href="proxy.html">Your own proxy</a>
+      <div class="grp">Help</div>
+      <a href="../3d-troubleshooting.html">3D troubleshooting</a>
+      <a href="../faq.html">FAQ</a>
+      <div class="docs-pdf-box">
+        <div class="grp">Illustrated PDF Guides</div>
+        <a class="docs-dl-btn" href="../BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf" hreflang="ar" type="application/pdf"><span>Arabic PDF Guide</span><span>⬇ PDF</span></a>
+        <a class="docs-dl-btn" href="../BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf" hreflang="en" type="application/pdf"><span>English PDF Guide</span><span>⬇ PDF</span></a>
+      </div>
+    </div>
   </nav>
   <main class="docs-main">
     <div class="docs-topbar"><button id="docsLangBtn" class="docs-lang-btn" type="button">العربية</button></div>
@@ -33,7 +60,7 @@
         <li>In BerryStudio: Settings → AI Provider → choose <strong>OpenAI-compatible</strong>.</li>
         <li>Enter the base URL and key, fetch or type a model name, then <strong>Test Connection</strong>.</li>
       </ol>
-      <div class="docs-callout warn">Because this adapter accepts <em>any</em> URL you type, BerryStudio's CSP allows outbound requests to <code>https:</code> generally (plus <code>localhost</code>) rather than a short fixed list — see the <a href="index.html">AI setup overview</a>'s security note.</div>
+      <div class="docs-callout warn">Because this adapter accepts <em>any</em> URL you type, BerryStudio's CSP allows outbound requests to <code>https:</code> generally (plus <code>localhost</code>) rather than a short fixed list — see the <a href="./">AI setup overview</a>'s security note.</div>
     </div>
 
     <div data-lang="ar">
@@ -50,7 +77,7 @@
         <li>في BerryStudio: الإعدادات ← مزوّد الذكاء الاصطناعي ← اختر <strong>متوافق مع OpenAI</strong>.</li>
         <li>أدخل العنوان الأساسي والمفتاح، اجلب أو اكتب اسم نموذج، ثم <strong>Test Connection</strong>.</li>
       </ol>
-      <div class="docs-callout warn">بما أن هذا المحوّل يقبل <em>أي</em> عنوان تكتبه، فإن سياسة أمان المحتوى في BerryStudio تسمح بطلبات صادرة إلى <code>https:</code> عمومًا (إضافة إلى <code>localhost</code>) بدلًا من قائمة قصيرة ثابتة — راجع ملاحظة الأمان في <a href="index.html">نظرة عامة على إعداد الذكاء الاصطناعي</a>.</div>
+      <div class="docs-callout warn">بما أن هذا المحوّل يقبل <em>أي</em> عنوان تكتبه، فإن سياسة أمان المحتوى في BerryStudio تسمح بطلبات صادرة إلى <code>https:</code> عمومًا (إضافة إلى <code>localhost</code>) بدلًا من قائمة قصيرة ثابتة — راجع ملاحظة الأمان في <a href="./">نظرة عامة على إعداد الذكاء الاصطناعي</a>.</div>
     </div>
   </main>
 </div>

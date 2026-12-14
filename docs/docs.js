@@ -10,13 +10,13 @@
 
   const NAV = [
     { grp: { en: "Get started", ar: "البداية" } },
-    { href: "index.html", en: "Quick start", ar: "البداية السريعة" },
+    { href: "", en: "Quick start", ar: "البداية السريعة" },
     { href: "user-guide.html", en: "Complete user & plotter guide", ar: "الدليل الشامل والبلوتر" },
     { grp: { en: "Reference", ar: "المرجع" } },
     { href: "tools.html", en: "Tool reference", ar: "دليل الأدوات" },
     { href: "shortcuts.html", en: "Keyboard shortcuts", ar: "اختصارات لوحة المفاتيح" },
     { grp: { en: "Bring your own AI", ar: "استخدم ذكاءك الاصطناعي" } },
-    { href: "ai-setup/index.html", en: "AI setup overview", ar: "نظرة عامة على الإعداد" },
+    { href: "ai-setup/", en: "AI setup overview", ar: "نظرة عامة على الإعداد" },
     { href: "ai-setup/anthropic.html", en: "Anthropic (Claude)", ar: "Anthropic (Claude)" },
     { href: "ai-setup/openai.html", en: "OpenAI", ar: "OpenAI" },
     { href: "ai-setup/gemini.html", en: "Google Gemini", ar: "Google Gemini" },
@@ -52,25 +52,36 @@
     return location.pathname.includes("/ai-setup/") ? 1 : 0;
   }
 
+  function resolveHref(itemHref) {
+    if (depth() === 1) {
+      if (itemHref === "") return "../";
+      if (itemHref === "ai-setup/") return "./";
+      if (itemHref.startsWith("ai-setup/")) return itemHref.slice("ai-setup/".length);
+      return `../${itemHref}`;
+    }
+    return itemHref === "" ? "./" : itemHref;
+  }
+
   function renderNav(lang) {
     const mount = document.getElementById("docsNav");
     if (!mount) return;
     const up = depth() === 1 ? "../" : "";
-    const here = location.pathname.split("/").pop() || "index.html";
-    const hereFull = (depth() === 1 ? "ai-setup/" : "") + here;
+    const rawLeaf = location.pathname.split("/").pop();
+    const leaf = !rawLeaf || rawLeaf === "index.html" ? "" : rawLeaf;
+    const hereFull = (depth() === 1 ? "ai-setup/" : "") + leaf;
     let html = "";
     NAV.forEach((item) => {
       if (item.grp) { html += `<div class="grp">${item.grp[lang]}</div>`; return; }
       const active = item.href === hereFull;
-      html += `<a href="${up}${item.href}"${active ? ' class="current" aria-current="page"' : ""}>${item[lang]}</a>`;
+      html += `<a href="${resolveHref(item.href)}"${active ? ' class="current" aria-current="page"' : ""}>${item[lang]}</a>`;
     });
     html += `
       <div class="docs-pdf-box">
         <div class="grp">${lang === "ar" ? "كتالوج PDF المصوّر" : "Illustrated PDF Guides"}</div>
-        <a class="docs-dl-btn" href="${up}BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf">
+        <a class="docs-dl-btn" href="${up}BerryStudio-Arabic-Guide.pdf" download="BerryStudio-Arabic-Guide.pdf" hreflang="ar" type="application/pdf">
           <span>${lang === "ar" ? "الدليل العربي الكامل" : "Arabic PDF Guide"}</span><span>⬇ PDF</span>
         </a>
-        <a class="docs-dl-btn" href="${up}BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">
+        <a class="docs-dl-btn" href="${up}BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf" hreflang="en" type="application/pdf">
           <span>${lang === "ar" ? "الدليل الإنجليزي الكامل" : "English PDF Guide"}</span><span>⬇ PDF</span>
         </a>
       </div>`;
@@ -86,12 +97,16 @@
     arLink.className = "docs-top-dl";
     arLink.href = `${up}BerryStudio-Arabic-Guide.pdf`;
     arLink.download = "BerryStudio-Arabic-Guide.pdf";
+    arLink.hreflang = "ar";
+    arLink.type = "application/pdf";
     arLink.textContent = lang === "ar" ? "⬇ تحميل الكتالوج العربي PDF" : "⬇ Arabic Guide PDF";
 
     const enLink = document.createElement("a");
     enLink.className = "docs-top-dl";
     enLink.href = `${up}BerryStudio-English-Guide.pdf`;
     enLink.download = "BerryStudio-English-Guide.pdf";
+    enLink.hreflang = "en";
+    enLink.type = "application/pdf";
     enLink.textContent = lang === "ar" ? "⬇ الدليل الإنجليزي PDF" : "⬇ English Guide PDF";
 
     bar.insertBefore(enLink, bar.firstChild);

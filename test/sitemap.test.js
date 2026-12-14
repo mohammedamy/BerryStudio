@@ -52,3 +52,68 @@ test('robots.txt, index.html, and deploy-pages.yml expose and deploy sitemap.xml
   assert.match(deployYml, /\bsitemap\.xml\b/);
   assert.match(deployYml, /\brobots\.txt\b/);
 });
+
+function collectDocsHtmlFiles(dirRel) {
+  const absDir = path.join(ROOT.pathname, dirRel);
+  const out = [];
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const rel = path.join(dirRel, entry.name);
+    if (entry.isDirectory()) out.push(...collectDocsHtmlFiles(rel));
+    else if (entry.name.endsWith('.html')) out.push(rel);
+  }
+  return out.sort();
+}
+
+test('every HTML entry in sitemap.xml declares matching canonical and sitemap links without self-duplicate hreflang', () => {
+  const xml = fs.readFileSync(new URL('../sitemap.xml', import.meta.url), 'utf8');
+  assert.doesNotMatch(xml, /<xhtml:link\b/, 'sitemap.xml must not emit self-referential duplicate hreflang tags');
+
+  const locs = [...xml.matchAll(/<loc>(https:\/\/berrystudio\.org[^<]*)<\/loc>/g)].map((m) => m[1]);
+  for (const loc of locs) {
+    if (loc.endsWith('.pdf')) continue;
+    const rel = new URL(loc).pathname.slice(1);
+    const localRel = rel === '' ? 'index.html' : (rel.endsWith('/') ? `${rel}index.html` : rel);
+    const html = fs.readFileSync(path.join(ROOT.pathname, localRel), 'utf8');
+    assert.ok(
+      html.includes(`<link rel="canonical" href="${loc}"`),
+      `${localRel} must declare <link rel="canonical" href="${loc}">`,
+    );
+    assert.match(html, /<link\s+rel="sitemap"[^>]*href="(?:\/|https:\/\/berrystudio\.org\/)sitemap\.xml"/, `${localRel} must link to sitemap.xml`);
+  }
+});
+
+test('internal navigation avoids non-canonical index.html links and docs pages remain statically crawlable', () => {
+  const docsFiles = collectDocsHtmlFiles('docs');
+  assert.equal(docsFiles.length, 15);
+
+  const htmlFiles = ['index.html', 'body.html', '3d-test.html', 'privacy.html', 'cloth-lab/index.html', ...docsFiles];
+  for (const rel of htmlFiles) {
+    const html = fs.readFileSync(path.join(ROOT.pathname, rel), 'utf8');
+    assert.doesNotMatch(html, /\bhref=["'][^"']*index\.html(?:[#?][^"']*)?["']/, `${rel} contains non-canonical index.html href`);
+  }
+
+  const docsJs = fs.readFileSync(new URL('../docs/docs.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(docsJs, /\bhref:\s*["'][^"']*index\.html["']/, 'docs/docs.js NAV must use directory URLs');
+
+  const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.doesNotMatch(manifest.start_url, /index\.html/);
+  for (const shortcut of manifest.shortcuts || []) {
+    assert.doesNotMatch(shortcut.url, /index\.html/);
+  }
+
+  for (const rel of docsFiles) {
+    const html = fs.readFileSync(path.join(ROOT.pathname, rel), 'utf8');
+    assert.match(html, /<html\b[^>]*\bdata-doclang="en"/, `${rel} must default data-doclang="en" for static crawling`);
+    const navMatch = html.match(/<div id="docsNav" class="docs-nav">([\s\S]*?)<\/div>\s*<\/nav>/);
+    assert.ok(navMatch, `${rel} missing #docsNav container`);
+    assert.match(navMatch[1], /<a\b[^>]*href="[^"]*faq\.html"/, `${rel} #docsNav missing static faq.html link`);
+    assert.match(navMatch[1], /<a\b[^>]*href="[^"]*BerryStudio-Arabic-Guide\.pdf"/, `${rel} #docsNav missing static Arabic PDF link`);
+  }
+
+  const faqHtml = fs.readFileSync(new URL('../docs/faq.html', import.meta.url), 'utf8');
+  const jsonLd = faqHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(jsonLd, 'docs/faq.html must include FAQPage JSON-LD');
+  const parsed = JSON.parse(jsonLd);
+  assert.equal(parsed['@type'], 'FAQPage');
+  assert.ok(Array.isArray(parsed.mainEntity) && parsed.mainEntity.length >= 7);
+});

@@ -1,6 +1,6 @@
 // P7-01 machine-readable release truth & compatibility manifest.
 
-export const RELEASE_CACHE_VERSION = 'berrystudio-v136';
+export const RELEASE_CACHE_VERSION = 'berrystudio-v137';
 
 export function buildReleaseManifest({ generatedAt = new Date().toISOString() } = {}) {
   return JSON.parse(JSON.stringify({
