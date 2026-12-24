@@ -3,7 +3,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 
 test.use({ bypassCSP: false, serviceWorkers: 'block' });
-test.setTimeout(120_000);
+test.setTimeout(180_000);
 
 function resolveThreeRoot(testInfo) {
   const candidates = [

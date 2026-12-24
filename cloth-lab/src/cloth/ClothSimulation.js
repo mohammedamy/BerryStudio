@@ -1397,7 +1397,7 @@ export class ClothSimulation {
     this.isSoftwareRenderer = isSoftwareWebGL(renderer)
     this.substeps = this.isSoftwareRenderer ? 2 : SUBSTEPS_START
     this.budget = this.isSoftwareRenderer
-      ? new FrameBudgetController({ min: 2, max: 4, start: 2, targetMs: SUBSTEP_TARGET_MS })
+      ? new FrameBudgetController({ min: 1, max: 2, start: 2, targetMs: SUBSTEP_TARGET_MS })
       : new FrameBudgetController({ min: SUBSTEPS_MIN, max: SUBSTEPS_MAX, start: SUBSTEPS_START, targetMs: SUBSTEP_TARGET_MS })
     // WP-35: only 'high' with real hinge data actually turns the tier on —
     // a caller that asks for 'high' against neighbors from an older/other
@@ -1731,7 +1731,7 @@ export class ClothSimulation {
   // catch-up-stepping. WP-7.3: substep COUNT is adaptive (see class header
   // comment); `delta` itself is still never used to size a substep.
   step(delta) {
-    if (delta > 0.5) return
+    if (delta > (this.isSoftwareRenderer ? 5.0 : 0.5)) return
     this.frameCount++
     const gravityRamp = Math.min(1, this.frameCount / GRAVITY_RAMP_FRAMES)
     const u = this.posVar.material.uniforms

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { OrbitControls, Environment } from '@react-three/drei'
@@ -36,6 +36,31 @@ function CatwalkStageController({ groupRef, bodyColliderRef, active }) {
     groupRef.current.rotation.y = cw?.yawRad || 0
     groupRef.current.position.z = cw?.zOffsetM || 0
   })
+  return null
+}
+
+function SoftwareFramePacer() {
+  const setFrameloop = useThree((s) => s.setFrameloop)
+  const invalidate = useThree((s) => s.invalidate)
+  const timerRef = useRef(null)
+
+  useEffect(() => {
+    setFrameloop('demand')
+    invalidate()
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+      setFrameloop('always')
+    }
+  }, [setFrameloop, invalidate])
+
+  useFrame(() => {
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      invalidate()
+    }, 70)
+  })
+
   return null
 }
 
@@ -77,7 +102,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
   return (
     <>
       <color attach="background" args={['#1b1d24']} />
-      <hemisphereLight args={['#dce6f7', '#483a32', 0.30]} />
+      <hemisphereLight args={['#dce6f7', '#483a32', softwareGL ? 0.65 : 0.30]} />
       <directionalLight position={[2.4, 3.6, 2.8]} intensity={0.90} color="#fff7ee" castShadow={!softwareGL} shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} />
       <directionalLight position={[-2.8, 2.0, 1.8]} intensity={0.38} color="#d6e4ff" />
       <directionalLight position={[-0.6, 2.9, -2.9]} intensity={0.48} color="#ffe8d6" />
@@ -87,7 +112,7 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
           third-party GitHub-raw proxy with no SLA) so this has zero live
           network dependency during a demo. Doesn't touch the scene background
           (set above) — reflections/lighting only. */}
-      <Environment files={`${getAssetBase()}env/studio_small_08_1k.hdr`} background={false} environmentIntensity={0.42} />
+      {!softwareGL && <Environment files={`${getAssetBase()}env/studio_small_08_1k.hdr`} background={false} environmentIntensity={0.42} />}
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
         <planeGeometry args={[6, 6]} />
@@ -149,10 +174,11 @@ export default function Scene({ paused = false, dims, lang = 'en', debugView, fa
       <OrbitControls
         ref={controlsRef}
         target={[0, dims.H * 0.55, 0]} minDistance={0.6} maxDistance={4}
-        enableDamping dampingFactor={0.1} enabled={!dragging}
+        enableDamping={!softwareGL} dampingFactor={0.1} enabled={!dragging}
       />
       {!softwareGL && <PostFX />}
       <AdaptiveDpr softwareGL={softwareGL} />
+      {softwareGL && <SoftwareFramePacer />}
       {exportRef && <ExportControls exportRef={exportRef} turntableGroupRef={turntableGroupRef} />}
     </>
   )
