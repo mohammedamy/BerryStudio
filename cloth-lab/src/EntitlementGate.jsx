@@ -71,24 +71,41 @@ export default function EntitlementGate() {
   // this harmlessly clamps to the origin root instead — there's no real
   // "root app" one level up from a bare dev server to link to anyway.
   return (
-    <div style={styles.wrap}>
-      <div style={styles.card}>
-        <h1 style={styles.title}>3D Cloth Lab</h1>
+    <main style={styles.wrap}>
+      <article style={styles.card}>
+        <h1 style={styles.title}>3D Cloth Lab &amp; Fit Studio</h1>
         <p style={styles.note}>
           {state.signedIn
             ? 'Your free trial has ended. Subscribe in BerryStudio to keep using Cloth Lab.'
             : 'Sign in from BerryStudio to start a 30-day free trial of Cloth Lab.'}
         </p>
+        <p style={styles.desc}>
+          Interactive GPU WebGL2 cloth draping and sewing simulation for BerryStudio&apos;s 494 fashion patterns — preview real-time fit before cutting fabric.
+        </p>
+        <ul style={styles.list}>
+          <li>Live Strain %, Pressure, and translucent X-Ray fit inspection maps</li>
+          <li>44 XXS–6XL studio mannequins and Blender 5.2 rigged avatars</li>
+          <li>Runway, editorial, arms-up, walk, and 180° catwalk pose testing</li>
+        </ul>
         <a style={styles.btn} href="../">Open BerryStudio</a>
-      </div>
-    </div>
+        <nav aria-label="Related BerryStudio pages" style={styles.links}>
+          <a style={styles.link} href="../body.html">BodyForm 3D Avatar</a>
+          <a style={styles.link} href="../docs/user-guide.html">User Guide</a>
+          <a style={styles.link} href="../docs/3d-troubleshooting.html">3D Troubleshooting</a>
+        </nav>
+      </article>
+    </main>
   )
 }
 
 const styles = {
-  wrap: { position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0d0f16', color: '#eef0f7', fontFamily: 'Inter, system-ui, sans-serif' },
-  card: { maxWidth: 360, textAlign: 'center', padding: 24 },
-  title: { fontSize: 20, fontWeight: 800, margin: '0 0 12px' },
-  note: { fontSize: 14, lineHeight: 1.6, color: '#9aa2b8', margin: '0 0 18px' },
+  wrap: { position: 'fixed', inset: 0, overflowY: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0d0f16', color: '#eef0f7', fontFamily: 'Inter, system-ui, sans-serif', padding: 24 },
+  card: { maxWidth: 480, textAlign: 'center', padding: 24 },
+  title: { fontSize: 22, fontWeight: 800, margin: '0 0 12px' },
+  note: { fontSize: 14, lineHeight: 1.6, color: '#d0d5e4', margin: '0 0 14px' },
+  desc: { fontSize: 13.5, lineHeight: 1.6, color: '#9aa2b8', margin: '0 0 12px' },
+  list: { textAlign: 'start', fontSize: 13, lineHeight: 1.6, color: '#9aa2b8', margin: '0 auto 20px', paddingInlineStart: 20, maxWidth: 400 },
   btn: { display: 'inline-block', padding: '10px 22px', borderRadius: 10, background: '#8b7dff', color: '#0d0f16', fontWeight: 700, textDecoration: 'none' },
+  links: { marginTop: 18, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 14, fontSize: 13 },
+  link: { color: '#a99eff', textDecoration: 'underline' },
 }

@@ -316,7 +316,7 @@ test('BodyForm generates an avatar, exports GLB/OBJ, and hands off to Fit Studio
   expect(objDownload.suggestedFilename()).toMatch(/\.obj$/);
 
   await page.getByRole('button', { name: 'Open in Fit Studio' }).click();
-  await expect(page).toHaveURL(/index\.html\?fromBodyForm=1/);
+  await expect(page).toHaveURL(/\/\?fromBodyForm=1$/);
 
   // Lands directly on the Cloth Lab view, not the usual 2D-pattern boot screen.
   await expect(page.locator('#viewToggle button.active')).toHaveText('3D Cloth Lab');
@@ -324,7 +324,7 @@ test('BodyForm generates an avatar, exports GLB/OBJ, and hands off to Fit Studio
   expect(state.category).toBe('men');
   expect(Number(state.custom.chest)).toBe(123);
   // The handoff URL flag is consumed exactly once (history.replaceState).
-  await expect(page).toHaveURL(/index\.html$/);
+  await expect(page).toHaveURL(/\/$/);
 
   expect(errors, `Console errors:\n${errors.join('\n')}`).toEqual([]);
 });

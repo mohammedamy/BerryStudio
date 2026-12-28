@@ -156,7 +156,7 @@ import { saveBodyFormHandoff, HANDOFF_URL_FLAG } from './body-handoff.js';
       measurements: currentMeas(),
       avatarUrl: avatarGLB[category] || null,
     });
-    location.href = `index.html?${HANDOFF_URL_FLAG}=1`;
+    location.href = `./?${HANDOFF_URL_FLAG}=1`;
   };
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.data?.type !== "clothlab:avatarGLB") return;

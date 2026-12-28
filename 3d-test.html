@@ -32,13 +32,38 @@
   td:first-child { color: #888; white-space: nowrap; padding-inline-end: 16px; }
   .ok { color: #7ee2a0; } .warnc { color: #f0c05a; } .failc { color: #f28080; }
   code { font-size: 0.85em; opacity: 0.8; }
+  .nav { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.9rem; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid rgba(128,128,128,0.25); }
+  .nav a { color: #8b7dff; text-decoration: none; }
+  .nav a:hover { text-decoration: underline; }
+  h2 { font-size: 1.08rem; margin: 28px 0 8px; }
+  p, li { font-size: 0.95rem; opacity: 0.92; }
+  ul { padding-inline-start: 20px; }
+  li { margin-bottom: 6px; }
 </style>
 </head>
 <body>
-  <h1>BerryStudio 3D Capability Check</h1>
-  <p>Checks whether this browser/device can run the GPU cloth solver (WebGL2 <code>GPUComputationRenderer</code>) the 3D Cloth Lab depends on.</p>
-  <div id="verdict" class="verdict">Checking…</div>
-  <table id="details"></table>
+  <nav class="nav" aria-label="Page navigation">
+    <a href="./">← Back to BerryStudio</a>
+    <a href="body.html">BodyForm 3D Avatar</a>
+    <a href="docs/3d-troubleshooting.html">3D Troubleshooting Guide</a>
+  </nav>
+  <main>
+    <h1>BerryStudio 3D Capability Check</h1>
+    <p>Checks whether this browser/device can run the GPU cloth solver (WebGL2 <code>GPUComputationRenderer</code>) the 3D Cloth Lab depends on.</p>
+    <div id="verdict" class="verdict">Checking…</div>
+    <table id="details"></table>
+
+    <h2>What this check verifies</h2>
+    <ul>
+      <li><strong>WebGL2 context:</strong> Required for the GPU-accelerated physics pipeline used to simulate fabric drape, sewing assembly, and body collisions in real time.</li>
+      <li><strong>Float render targets (<code>EXT_color_buffer_float</code>):</strong> Allows the solver's ping-pong textures to store high-precision particle positions and velocities directly on the GPU.</li>
+      <li><strong>Max texture size (<code>MAX_TEXTURE_SIZE</code>):</strong> Determines the upper limit on simulated cloth particles; real garments typically require 1,500–3,000 particles.</li>
+      <li><strong>WebGPU (local AI models only):</strong> Optional capability probed for running browser-local AI models. It is not required by the 3D Cloth Lab or 3D Preview.</li>
+    </ul>
+
+    <h2>Using BerryStudio on devices without GPU cloth support</h2>
+    <p>If this device reports that the GPU cloth solver cannot run, core BerryStudio workflows remain fully available in any modern browser: 2D CAD pattern drafting, live grading across XXS–6XL and custom measurements, Check Pattern geometry validation, fabric marker nesting, SVG/DXF/HPGL/PDF export, and the standard 3D Preview. See the <a href="docs/3d-troubleshooting.html">3D Troubleshooting Guide</a> for browser and hardware-acceleration tips, or return to <a href="./">BerryStudio</a>.</p>
+  </main>
 
   <script type="module" src="js/capability-check-3d.js"></script>
 </body>

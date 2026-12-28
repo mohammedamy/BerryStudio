@@ -144,7 +144,7 @@ button { cursor: pointer; border: none; background: none; }
 }
 .brand .logo img { width: 34px; height: 34px; display: block; }
 .brand .logo svg { width: 20px; height: 20px; }
-.brand-name { font-size: 15px; line-height: 1; }
+.brand-name { font-size: 15px; line-height: 1; margin: 0; display: inline; font-weight: inherit; }
 .brand-sub { font-size: 10.5px; color: var(--ink-2); font-weight: 600; margin-top: 2px; }
 .spacer { flex: 1; }
 

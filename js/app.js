@@ -4031,6 +4031,8 @@ import {
         <a class="big-btn" style="flex:1 1 170px;text-decoration:none;justify-content:center" href="docs/BerryStudio-English-Guide.pdf" download="BerryStudio-English-Guide.pdf">${T("dlGuideEn")}</a>
         <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="docs/user-guide.html" target="_blank" rel="noopener">${T("openOnlineHelp")}</a>
         <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="docs/tools.html" target="_blank" rel="noopener">${T("openToolsRef")}</a>
+        <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="body.html">${T("bodyFormTitle")}</a>
+        <a class="big-btn ghost" style="flex:1 1 150px;text-decoration:none;justify-content:center" href="privacy.html" target="_blank" rel="noopener">${state.lang === "ar" ? "سياسة الخصوصية" : "Privacy Policy"}</a>
       </div>
     </div>`;
     html += `<h3 style="margin-bottom:8px">${T("helpQuick")}</h3><ol style="padding-inline-start:20px;font-size:13px;line-height:1.7;color:var(--ink-2)">`;
@@ -6857,6 +6859,9 @@ import {
       return;
     }
     body.appendChild(el("div", "help-note", T("accountNotice")));
+    const privacyRow = el("div", null, `<a href="privacy.html" target="_blank" rel="noopener" style="font-size:12px;color:var(--brand)">${state.lang === "ar" ? "سياسة الخصوصية" : "Privacy Policy"}</a>`);
+    privacyRow.style.marginTop = "6px";
+    body.appendChild(privacyRow);
     if (currentSession && currentSession.user) {
       const row = el("div", "field"); row.style.marginTop = "12px";
       row.innerHTML = `<label>${T("signedInAs").replace("{email}", currentSession.user.email || "")}</label>`;
