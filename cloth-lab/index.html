@@ -10,7 +10,26 @@
     <link rel="sitemap" type="application/xml" title="Sitemap" href="https://berrystudio.org/sitemap.xml" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 20px;background:#0d0f16;color:#eef0f7;font-family:Inter,system-ui,sans-serif">
+        <article style="max-width:560px;line-height:1.65">
+          <h1 style="font-size:26px;font-weight:800;margin:0 0 12px">BerryStudio — 3D Cloth Lab &amp; Fit Studio</h1>
+          <p style="color:#b8c0d4;margin:0 0 16px">Simulate real-time GPU WebGL2 cloth draping and sewing assembly across BerryStudio's 494 fashion patterns before cutting fabric. Review drape, volume, and movement directly on posed mannequins inside the browser.</p>
+          <ul style="color:#b8c0d4;margin:0 0 22px;padding-inline-start:20px">
+            <li>GPU WebGL2 cloth simulation and multi-piece seam sewing assembly</li>
+            <li>Live Strain %, Pressure, and translucent X-Ray fit inspection maps</li>
+            <li>44 XXS–6XL studio mannequins and Blender 5.2 rigged avatars</li>
+            <li>Runway, editorial, arms-up, walk, and 180° catwalk pose testing</li>
+          </ul>
+          <nav aria-label="Cloth Lab links" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+            <a href="../" style="display:inline-block;padding:10px 20px;border-radius:10px;background:#8b7dff;color:#0d0f16;font-weight:700;text-decoration:none">Open BerryStudio</a>
+            <a href="../body.html" style="color:#a99eff">BodyForm 3D Avatar</a>
+            <a href="../docs/user-guide.html" style="color:#a99eff">User Guide</a>
+            <a href="../docs/3d-troubleshooting.html" style="color:#a99eff">3D Troubleshooting</a>
+          </nav>
+        </article>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

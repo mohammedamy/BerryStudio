@@ -56,11 +56,11 @@
 <div id="bfApp">
   <header class="bf-header">
     <a class="bf-back" href="./" title="Back" data-i18n-title="backToStudio">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
     </a>
     <span style="display:inline-flex"><img src="icons/icon-192.png" alt="" width="34" height="34" style="border-radius:10px"></span>
     <span>
-      <span style="font-weight:800;font-size:15px" data-i18n="bodyFormTitle">BodyForm</span><br>
+      <h1 style="font-weight:800;font-size:15px;margin:0;display:inline;line-height:inherit" data-i18n="bodyFormTitle">BodyForm</h1><br>
       <span style="font-size:11px;color:var(--ink-2)" data-i18n="bodyFormTagline">Build a 3D avatar from your measurements</span>
     </span>
     <div style="flex:1"></div>
@@ -70,6 +70,7 @@
       <button data-cat="girls" data-i18n="girls">Girls</button>
       <button data-cat="boys" data-i18n="boys">Boys</button>
     </div>
+    <a class="bf-back" href="docs/user-guide.html" title="User Guide" aria-label="User Guide">?</a>
   </header>
 
   <div class="bf-body">

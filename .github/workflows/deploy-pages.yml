@@ -167,6 +167,7 @@ jobs:
           set -e
           mkdir -p _site
           cp -r index.html body.html 3d-test.html privacy.html sitemap.xml robots.txt css icons js env schema manifest.webmanifest sw.js docs avatars assets models _site/
+          rm -rf _site/docs/audits _site/docs/*.md
           mkdir -p _site/cloth-lab
           cp -r cloth-lab/dist/. _site/cloth-lab/
           mkdir -p _site/cloth-lab/dist-embed

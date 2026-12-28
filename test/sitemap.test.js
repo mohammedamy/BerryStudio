@@ -99,6 +99,7 @@ test('internal navigation avoids non-canonical index.html links and docs pages r
   assert.doesNotMatch(manifest.start_url, /index\.html/);
   for (const shortcut of manifest.shortcuts || []) {
     assert.doesNotMatch(shortcut.url, /index\.html/);
+    assert.doesNotMatch(shortcut.url, /\?/, `manifest shortcut ${shortcut.url} must not use unhandled query parameters`);
   }
 
   for (const rel of docsFiles) {
@@ -116,4 +117,40 @@ test('internal navigation avoids non-canonical index.html links and docs pages r
   const parsed = JSON.parse(jsonLd);
   assert.equal(parsed['@type'], 'FAQPage');
   assert.ok(Array.isArray(parsed.mainEntity) && parsed.mainEntity.length >= 7);
+});
+
+test('sw.js, js/, top-level pages, and deploy-pages.yml prevent canonical leaks and orphan pages', () => {
+  const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(sw, /\.\/index\.html/, 'sw.js must not precache or fall back to ./index.html');
+
+  const jsDir = path.join(ROOT.pathname, 'js');
+  for (const entry of fs.readdirSync(jsDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+    const src = fs.readFileSync(path.join(jsDir, entry.name), 'utf8');
+    const codeLines = src.split('\n').filter((line) => !line.trimStart().startsWith('//'));
+    for (const line of codeLines) {
+      assert.doesNotMatch(
+        line,
+        /(?:location\.href\s*=|window\.open\(|\.href\s*=)[^\n;]*index\.html/,
+        `js/${entry.name} navigates to non-canonical index.html: ${line.trim()}`,
+      );
+    }
+  }
+
+  const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const target of ['docs/', 'body.html', 'privacy.html']) {
+    assert.ok(
+      indexHtml.includes(`href="${target}"`),
+      `index.html must statically link to ${target}`,
+    );
+  }
+
+  for (const rel of ['index.html', 'body.html', '3d-test.html', 'privacy.html']) {
+    const html = fs.readFileSync(path.join(ROOT.pathname, rel), 'utf8');
+    const h1Count = (html.match(/<h1\b/gi) || []).length;
+    assert.equal(h1Count, 1, `${rel} must declare exactly one <h1>, found ${h1Count}`);
+  }
+
+  const deployYml = fs.readFileSync(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
+  assert.match(deployYml, /rm\s+-rf\s+_site\/docs\/audits\s+_site\/docs\/\*\.md/);
 });

@@ -16,7 +16,7 @@
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "shortcuts": [
-    { "name": "New Pattern", "url": "./?new=1" },
-    { "name": "3D Preview", "url": "./?view=3d" }
+    { "name": "BodyForm 3D Avatar", "url": "./body.html" },
+    { "name": "Documentation & Guides", "url": "./docs/" }
   ]
 }
